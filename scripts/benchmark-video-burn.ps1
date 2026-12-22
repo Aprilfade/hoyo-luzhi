@@ -70,7 +70,7 @@ $ReportDirectory = (Resolve-Path $ReportDirectory).Path
 $cases = if ($Case -eq "both") { @("normal", "dense") } else { @($Case) }
 $runModes = if ($IncludeHotProgress) { @("without-hot", "with-hot") } else { @("without-hot") }
 
- . (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
+. (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
 
 
 Push-Location (Join-Path $repoRoot "packages/shared")
