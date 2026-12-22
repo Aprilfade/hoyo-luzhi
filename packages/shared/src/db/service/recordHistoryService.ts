@@ -100,6 +100,10 @@ export default class RecordHistoryService {
    * @param options 查询参数
    * @returns 总时长（秒）
    */
+  getDashboardStats(options?: { startTime?: number; endTime?: number }) {
+    return this.recordHistoryModel.getDashboardStats(options);
+  }
+
   getTotalDuration(options?: {
     streamerId?: number;
     startTime?: number;
