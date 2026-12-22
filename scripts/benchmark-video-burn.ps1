@@ -296,15 +296,18 @@ try {
         Write-Host ("  SSIM vs serial reference: {0:N6}" -f
           $worker.Value.qualityComparison.ssimAll)
         $stats = $worker.Value.runTelemetryStats
-        Write-Host ("  Telemetry reliability: {0} ({1}/{2} accepted); elapsed median {3:N0} ± {4:N0}ms; GPU avg power median {5:N1}W; peak temp median {6:N1}C; peak VRAM median {7:N0}MiB" -f
+        Write-Host ("  Repeats: {0} ({1} runs); telemetry: {2} ({3}/{4} accepted)" -f
+          $stats.runCountStatus,
+          $stats.runCount,
           $stats.reliabilityStatus,
           $stats.telemetryAcceptedRunCount,
-          $stats.runCount,
+          $stats.runCount)
+        Write-Host ("  Elapsed median: {0:N0} ± {1:N0}ms; GPU avg power median: {2}W; peak temp median: {3}C; peak VRAM median: {4}MiB" -f
           $stats.elapsedMs.median,
           $stats.elapsedMs.standardDeviation,
-          $stats.gpuAveragePowerW.median,
-          $stats.gpuPeakTemperatureC.median,
-          $stats.gpuPeakVramMiB.median)
+          $(if ($null -ne $stats.gpuAveragePowerW.median) { "{0:N1}" -f $stats.gpuAveragePowerW.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakTemperatureC.median) { "{0:N1}" -f $stats.gpuPeakTemperatureC.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakVramMiB.median) { "{0:N0}" -f $stats.gpuPeakVramMiB.median } else { "n/a" }))
       }
       foreach ($worker in $result.workloadBalanced.PSObject.Properties) {
         Write-Host ("{0} workers workload-balanced (actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
@@ -319,23 +322,29 @@ try {
           $worker.Value.qualityComparison.ssimAll,
           $worker.Value.qualityComparison.ssimVsUniformAll)
         $stats = $worker.Value.runTelemetryStats
-        Write-Host ("  Telemetry reliability: {0} ({1}/{2} accepted); elapsed median {3:N0} ± {4:N0}ms; GPU avg power median {5:N1}W; peak temp median {6:N1}C; peak VRAM median {7:N0}MiB" -f
+        Write-Host ("  Repeats: {0} ({1} runs); telemetry: {2} ({3}/{4} accepted)" -f
+          $stats.runCountStatus,
+          $stats.runCount,
           $stats.reliabilityStatus,
           $stats.telemetryAcceptedRunCount,
-          $stats.runCount,
+          $stats.runCount)
+        Write-Host ("  Elapsed median: {0:N0} ± {1:N0}ms; GPU avg power median: {2}W; peak temp median: {3}C; peak VRAM median: {4}MiB" -f
           $stats.elapsedMs.median,
           $stats.elapsedMs.standardDeviation,
-          $stats.gpuAveragePowerW.median,
-          $stats.gpuPeakTemperatureC.median,
-          $stats.gpuPeakVramMiB.median)
+          $(if ($null -ne $stats.gpuAveragePowerW.median) { "{0:N1}" -f $stats.gpuAveragePowerW.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakTemperatureC.median) { "{0:N1}" -f $stats.gpuPeakTemperatureC.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakVramMiB.median) { "{0:N0}" -f $stats.gpuPeakVramMiB.median } else { "n/a" }))
         $comparison = $worker.Value.telemetryComparisonVsUniform
         if ($null -ne $comparison) {
-          Write-Host ("  Telemetry comparison vs uniform: {0}; elapsed {1:N1}% ; GPU power {2:N1}W; peak temp {3:N1}C; peak VRAM {4:N0}MiB" -f
-            $comparison.status,
-            $comparison.elapsedMedianDeltaPercent,
-            $comparison.gpuAveragePowerMedianDeltaW,
-            $comparison.gpuPeakTemperatureMedianDeltaC,
-            $comparison.gpuPeakVramMedianDeltaMiB)
+          if ($comparison.status -eq "comparable") {
+            Write-Host ("  Telemetry comparison vs uniform: comparable; elapsed {0:N1}%; GPU power {1:N1}W; peak temp {2:N1}C; peak VRAM {3:N0}MiB" -f
+              $comparison.elapsedMedianDeltaPercent,
+              $comparison.gpuAveragePowerMedianDeltaW,
+              $comparison.gpuPeakTemperatureMedianDeltaC,
+              $comparison.gpuPeakVramMedianDeltaMiB)
+          } else {
+            Write-Host ("  Telemetry comparison vs uniform: {0}; deltas suppressed" -f $comparison.status)
+          }
         }
       }
     }
