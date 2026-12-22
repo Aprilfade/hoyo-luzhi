@@ -208,7 +208,8 @@ function ConvertTo-GpuTimestampUtc([string]$Value) {
 function ConvertTo-GpuNumber([string]$Value) {
   if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
   $parsed = 0.0
-  if ([double]::TryParse($Value.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+  if ([double]::TryParse($Value.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed) -and
+      -not [double]::IsNaN($parsed) -and -not [double]::IsInfinity($parsed)) {
     return $parsed
   }
   return $null
@@ -233,17 +234,28 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     }
   }
 
-  $selected = @($Rows | Where-Object {
+  $rawSelected = @($Rows | Where-Object {
     $null -ne $_.timestampUtc -and
     ($null -eq $windowStart -or $_.timestampUtc -ge $windowStart) -and
     ($null -eq $windowEnd -or $_.timestampUtc -le $windowEnd)
-  })
+  } | Sort-Object timestampUtc)
+  # Keep one observation per timestamp so duplicate nvidia-smi rows cannot overweight a sample.
+  $uniqueSelected = New-Object 'System.Collections.Generic.List[object]'
+  $seenTimestamps = New-Object 'System.Collections.Generic.HashSet[long]'
+  foreach ($row in $rawSelected) {
+    if ($seenTimestamps.Add([long]$row.timestampUtc.Ticks)) {
+      $uniqueSelected.Add($row)
+    }
+  }
+  $selected = @($uniqueSelected.ToArray())
+  $duplicateCount = $rawSelected.Count - $selected.Count
   $summaryStatus = if ($selected.Count -gt 0) { "available" } else { "no-samples" }
   $summaryStartedAt = if ($StartedAtIso) { $StartedAtIso } else { $null }
   $summaryFinishedAt = if ($FinishedAtIso) { $FinishedAtIso } else { $null }
   $summary = [ordered]@{
     status = $summaryStatus
     sampleCount = $selected.Count
+    duplicateSampleCount = $duplicateCount
     invalidTimestampCount = 0
     invalidMetricCount = 0
     startedAtIso = $summaryStartedAt
@@ -274,7 +286,11 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     @{ field = "temperatureC"; max = "maxTemperatureC"; avg = "averageTemperatureC" }
   )
   foreach ($metric in $metrics) {
-    $values = @($selected | ForEach-Object { $_.metrics[$metric.field] } | Where-Object { $null -ne $_ })
+    $values = @($selected | ForEach-Object { $_.metrics[$metric.field] } | Where-Object {
+      $null -ne $_ -and
+      [double]::IsNaN([double]$_) -eq $false -and
+      [double]::IsInfinity([double]$_) -eq $false
+    })
     $summary.metricSampleCounts[$metric.field] = $values.Count
     $summary.invalidMetricCount += ($selected.Count - $values.Count)
     if ($values.Count -gt 0) {
