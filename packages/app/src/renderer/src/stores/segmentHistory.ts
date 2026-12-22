@@ -56,3 +56,5 @@ export function reconcileSelectedSegmentId<T extends { id: string }>(
   }
   return segments[segments.length - 1]?.id ?? null;
 }
+
+export default useHistoryStore;
