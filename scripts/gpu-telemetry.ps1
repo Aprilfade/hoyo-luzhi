@@ -106,9 +106,9 @@ function Assert-BenchmarkReportCompleteness(
   [int]$ExpectedRunCount = 3,
   [int[]]$ExpectedWorkerLimits = @(2, 4, 6, 8, 10)
 ) {
-  # Schema v5-v7 add diagnostics while retaining the v4 report fields used here.
-  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 7) {
-    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 7."
+  # Schema v5-v8 add diagnostics while retaining the v4 report fields used here.
+  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 8) {
+    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 8."
   }
   if ($ExpectedRunCount -le 0 -or $ExpectedWorkerLimits.Count -eq 0) {
     throw "Expected run count and worker limits must be non-empty positive values."
@@ -135,6 +135,12 @@ function Assert-BenchmarkReportCompleteness(
             $null -eq $sample.elapsedMs -or $sample.elapsedMs -le 0) {
           throw "Benchmark report $groupName/$($tier.Name) contains a sample without a valid timed window."
         }
+        if ([int]$Report.schemaVersion -ge 8) {
+          $preparationMs = if ($null -eq $sample.launchPreparationElapsedMs) { [double]::NaN } else { [double]$sample.launchPreparationElapsedMs }
+          if ([double]::IsNaN($preparationMs) -or [double]::IsInfinity($preparationMs) -or $preparationMs -le 0) {
+            throw "Benchmark report $groupName/$($tier.Name) contains a sample without valid launch preparation timing."
+          }
+        }
         if ($null -eq $sample.workerLimit -or [int]$sample.workerLimit -ne $workerLimit) {
           throw "Benchmark report $groupName/$($tier.Name) contains a sample with a mismatched worker limit."
         }
@@ -142,6 +148,17 @@ function Assert-BenchmarkReportCompleteness(
             [int]$sample.actualWorkerCount -lt 1 -or
             [int]$sample.actualWorkerCount -gt $workerLimit) {
           throw "Benchmark report $groupName/$($tier.Name) contains an invalid actual worker count."
+        }
+      }
+      if ([int]$Report.schemaVersion -ge 8) {
+        $preparationSummary = $tier.Value.launchPreparationTimingSummary
+        $preparationValues = @($samples | ForEach-Object { [double]$_.launchPreparationElapsedMs } | Sort-Object)
+        $expectedPreparationMedian = [double]$preparationValues[[int][math]::Floor($preparationValues.Count / 2)]
+        if ($null -eq $preparationSummary -or
+            $null -eq $preparationSummary.medianMs -or
+            [int]$preparationSummary.sampleCount -ne $samples.Count -or
+            [math]::Abs([double]$preparationSummary.medianMs - $expectedPreparationMedian) -gt 0.001) {
+          throw "Benchmark report $groupName/$($tier.Name) has a launch preparation summary inconsistent with its samples."
         }
       }
       if ([int]$Report.schemaVersion -ge 7) {
