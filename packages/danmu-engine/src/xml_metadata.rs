@@ -106,7 +106,6 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
     let mut buffer = Vec::with_capacity(8 * 1024);
     let mut result = XmlMetadata::default();
     let mut content_seen = false;
-    let mut platform_seen = false;
     let mut timestamp_priority = usize::MAX;
     let mut room_id_priority = usize::MAX;
     let mut title_priority = usize::MAX;
@@ -167,8 +166,19 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 let value = decoded.trim();
                 if !value.is_empty() {
                     content_seen = true;
-                    text_content.push_str(value);
-                    text_content.push('\n');
+                    const LEGACY_MARKERS: [&str; 7] = [
+                        "录制时间: ", "start_time: ", "直播标题: ", "title: ",
+                        "主播名: ", "user_name: ", "channel: ",
+                    ];
+                    if LEGACY_MARKERS.iter().any(|marker| value.contains(marker))
+                        || !text_content.is_empty()
+                    {
+                        let remaining = 16 * 1024usize.saturating_sub(text_content.len());
+                        if remaining > 0 {
+                            text_content.push_str(&value[..value.len().min(remaining)]);
+                            text_content.push('\n');
+                        }
+                    }
                     if let Some((_, accumulated)) = active_text.as_mut() {
                         if !accumulated.is_empty() {
                             accumulated.push(' ');
@@ -202,9 +212,8 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                             "room_title" => set_prioritized_string(&mut result.title, &mut title_priority, value, 1),
                             "user_name" => set_prioritized_string(&mut result.username, &mut username_priority, value, 0),
                             "platform" => {
-                                if result.platform.is_none() {
+                                if result.platform.is_none() && !value.is_empty() {
                                     result.platform = Some(value.to_lowercase());
-                                    platform_seen = true;
                                 }
                             }
                             "BililiveRecorderVersion" | "version" => {
@@ -252,7 +261,7 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
     }
 
     if result.platform.is_none() && content_seen {
-        result.platform = Some(if platform_seen { String::new() } else { "unknown".to_owned() });
+        result.platform = Some("unknown".to_owned());
     }
     Ok(result)
 }
@@ -297,7 +306,7 @@ mod tests {
 
     #[test]
     fn reads_legacy_video_comment_text_fallbacks() {
-        let xml = "<i><comment>录制时间: 2024-11-06T15:14:02.000Z&#10;直播标题: Evening stream&#10;主播名: live-user&#10;channel: 789</comment></i>";
+        let xml = "<i><comment>录制时间: 2024-11-06T15:14:02.000Z\n直播标题: Evening stream\n主播名: live-user\nchannel: 789</comment></i>";
         let metadata = parse_xml_metadata(Cursor::new(xml.as_bytes())).unwrap();
         assert_eq!(metadata.start_timestamp, Some(1730906042));
         assert_eq!(metadata.title.as_deref(), Some("Evening stream"));
