@@ -279,6 +279,16 @@ try {
           $worker.Value.speedupVsSerial)
         Write-Host ("  SSIM vs serial reference: {0:N6}" -f
           $worker.Value.qualityComparison.ssimAll)
+        $stats = $worker.Value.runTelemetryStats
+        Write-Host ("  Telemetry reliability: {0} ({1}/{2} accepted); elapsed median {3:N0} ± {4:N0}ms; GPU avg power median {5:N1}W; peak temp median {6:N1}C; peak VRAM median {7:N0}MiB" -f
+          $stats.reliabilityStatus,
+          $stats.telemetryAcceptedRunCount,
+          $stats.runCount,
+          $stats.elapsedMs.median,
+          $stats.elapsedMs.standardDeviation,
+          $stats.gpuAveragePowerW.median,
+          $stats.gpuPeakTemperatureC.median,
+          $stats.gpuPeakVramMiB.median)
       }
       foreach ($worker in $result.workloadBalanced.PSObject.Properties) {
         Write-Host ("{0} workers workload-balanced (actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
@@ -292,6 +302,16 @@ try {
         Write-Host ("  SSIM vs serial: {0:N6}; SSIM vs uniform: {1:N6}" -f
           $worker.Value.qualityComparison.ssimAll,
           $worker.Value.qualityComparison.ssimVsUniformAll)
+        $stats = $worker.Value.runTelemetryStats
+        Write-Host ("  Telemetry reliability: {0} ({1}/{2} accepted); elapsed median {3:N0} ± {4:N0}ms; GPU avg power median {5:N1}W; peak temp median {6:N1}C; peak VRAM median {7:N0}MiB" -f
+          $stats.reliabilityStatus,
+          $stats.telemetryAcceptedRunCount,
+          $stats.runCount,
+          $stats.elapsedMs.median,
+          $stats.elapsedMs.standardDeviation,
+          $stats.gpuAveragePowerW.median,
+          $stats.gpuPeakTemperatureC.median,
+          $stats.gpuPeakVramMiB.median)
       }
     }
   }
