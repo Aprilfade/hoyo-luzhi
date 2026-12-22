@@ -177,3 +177,5 @@ This is a protocol/lifecycle prototype, not yet the production Electron adapter.
 
 
 A Node client prototype lives at `packages/shared/src/task/danmuEngineSidecar.ts`. It starts `--server`, correlates records by requestId, dispatches streamed events, applies per-request timeouts, rejects pending calls on process exit, and performs bounded graceful shutdown. A timeout only stops waiting; it does not cancel an in-flight Rust operation. Windows CI builds the sidecar before shared tests and runs a real client/server integration test. The client remains opt-in and is not imported by the production conversion flow.
+
+The Node client also enforces the 8 MiB request-line limit before writing to stdin. `RestartingDanmuSidecar` is an opt-in supervisor: it lazily starts the process and can retry one unexpected crash only when the caller explicitly opts in and the operation is replay-safe. For streamed XML it will not retry after any event has already been delivered, avoiding duplicate partial callbacks. This is recovery scaffolding, not a production integration; restart behavior still needs end-to-end fault-injection tests in the packaged Windows app.
