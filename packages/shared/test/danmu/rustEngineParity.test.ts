@@ -28,7 +28,7 @@ type ParityFixtures = {
 };
 
 const fixtures = JSON.parse(
-  await readFile(new URL("./fixtures/danmu-engine-parity.json", import.meta.url), "utf8"),
+  await readFile(new URL("../fixtures/danmu-engine-parity.json", import.meta.url), "utf8"),
 ) as ParityFixtures;
 
 describe("TypeScript/Rust shared parity fixtures", () => {
