@@ -258,6 +258,34 @@ describe("analyzeAssWorkloadWindows", () => {
     });
   });
 
+  it("跨越切片边界的 ASS Dialogue 会完整计入边界两侧且不重复计时", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:09.00,0:00:11.00,Default,,0,0,0,,AB",
+    ].join("\\n");
+
+    const windows = analyzeAssWorkloadWindows(ass, 20, 10);
+    expect(windows).toHaveLength(2);
+    expect(windows[0].workload).toEqual({
+      eventCount: 1,
+      avgActive: 0.1,
+      maxActive: 1,
+      charSecPerSec: 0.2,
+      characterSeconds: 2,
+    });
+    expect(windows[1].workload).toEqual({
+      eventCount: 1,
+      avgActive: 0.1,
+      maxActive: 1,
+      charSecPerSec: 0.2,
+      characterSeconds: 2,
+    });
+    expect(
+      windows.reduce((sum, window) => sum + window.workload.characterSeconds, 0),
+    ).toBe(4);
+  });
+
   it("空事件保留零负载窗口，并拒绝非法时间窗参数", () => {
     expect(analyzeAssWorkloadWindows("[Events]", 21, 10)).toEqual([
       { start: 0, end: 10, workload: ZERO_WORKLOAD },
