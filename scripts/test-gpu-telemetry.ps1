@@ -210,6 +210,8 @@ $uniformComparisonStats = [ordered]@{
 }
 $workloadComparisonStats = [ordered]@{
   reliabilityStatus = "reliable"
+  runCount = 3
+  telemetryAcceptedRunCount = 3
   actualWorkerCount = @{ count = 3; min = 4.0; max = 4.0; median = 4.0 }
   elapsedMs = @{ median = 900.0 }
   gpuAveragePowerW = @{ median = 65.0 }
