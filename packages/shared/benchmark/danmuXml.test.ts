@@ -103,7 +103,7 @@ async function measure(name: string, operation: () => unknown | Promise<unknown>
   };
 }
 
-describe.skipIf(process.env.DANMU_XML_BENCH_COUNT === undefined)(
+describe.skipIf(!process.argv.some((arg) => arg.replaceAll("\\\\", "/").endsWith("benchmark/danmuXml.test.ts")) )(
   "Danmu XML profiling (synthetic; no production behavior changes)",
   () => {
     beforeAll(async () => {
