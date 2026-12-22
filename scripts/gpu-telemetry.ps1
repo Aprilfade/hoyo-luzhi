@@ -96,22 +96,36 @@ function Get-GpuTelemetryProcessStatus([bool]$Started, [bool]$ExitedUnexpectedly
 
 function Get-GpuTelemetryCoverage($Rows, [string]$StartedAtIso, [string]$FinishedAtIso, [int]$IntervalMs) {
   if ($IntervalMs -le 0) {
-    return [ordered]@{ status = "invalid-interval"; expectedSampleCount = $null; sampleCount = 0; coveragePercent = $null; medianIntervalMs = $null; maxGapMs = $null }
+    return [ordered]@{ status = "invalid-interval"; expectedSampleCount = $null; sampleCount = 0; duplicateSampleCount = 0; coveragePercent = $null; medianIntervalMs = $null; maxGapMs = $null }
   }
   try {
     $start = [DateTimeOffset]::Parse($StartedAtIso).UtcDateTime
     $finish = [DateTimeOffset]::Parse($FinishedAtIso).UtcDateTime
     if ($finish -lt $start) { throw "Reversed telemetry window." }
   } catch {
-    return [ordered]@{ status = "invalid-window"; expectedSampleCount = $null; sampleCount = 0; coveragePercent = $null; medianIntervalMs = $null; maxGapMs = $null }
+    return [ordered]@{ status = "invalid-window"; expectedSampleCount = $null; sampleCount = 0; duplicateSampleCount = 0; coveragePercent = $null; medianIntervalMs = $null; maxGapMs = $null }
   }
-  $selected = @($Rows | Where-Object { $null -ne $_.timestampUtc -and $_.timestampUtc -ge $start -and $_.timestampUtc -le $finish } | Sort-Object timestampUtc)
+
+  $rawSelected = @($Rows | Where-Object { $null -ne $_.timestampUtc -and $_.timestampUtc -ge $start -and $_.timestampUtc -le $finish } | Sort-Object timestampUtc)
+  $uniqueSelected = New-Object 'System.Collections.Generic.List[object]'
+  $seenTimestamps = New-Object 'System.Collections.Generic.HashSet[long]'
+  foreach ($row in $rawSelected) {
+    $ticks = [long]$row.timestampUtc.Ticks
+    if ($seenTimestamps.Add($ticks)) { $uniqueSelected.Add($row) }
+  }
+  $selected = @($uniqueSelected.ToArray())
+  $duplicateCount = $rawSelected.Count - $selected.Count
   $durationMs = ($finish - $start).TotalMilliseconds
   $expected = [math]::Max(1, [math]::Floor($durationMs / $IntervalMs) + 1)
   $coverage = if ($expected -gt 0) { [math]::Round([math]::Min(100, ($selected.Count / $expected) * 100), 2) } else { $null }
+
   $gaps = @()
-  for ($i = 1; $i -lt $selected.Count; $i++) {
-    $gaps += ($selected[$i].timestampUtc - $selected[$i - 1].timestampUtc).TotalMilliseconds
+  if ($selected.Count -gt 0) {
+    $gaps += ($selected[0].timestampUtc - $start).TotalMilliseconds
+    for ($i = 1; $i -lt $selected.Count; $i++) {
+      $gaps += ($selected[$i].timestampUtc - $selected[$i - 1].timestampUtc).TotalMilliseconds
+    }
+    $gaps += ($finish - $selected[$selected.Count - 1].timestampUtc).TotalMilliseconds
   }
   $medianGap = $null
   $maxGap = $null
@@ -128,6 +142,7 @@ function Get-GpuTelemetryCoverage($Rows, [string]$StartedAtIso, [string]$Finishe
     status = $status
     expectedSampleCount = [int]$expected
     sampleCount = $selected.Count
+    duplicateSampleCount = $duplicateCount
     coveragePercent = $coverage
     medianIntervalMs = $medianGap
     maxGapMs = $maxGap
