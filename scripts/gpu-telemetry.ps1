@@ -16,17 +16,17 @@ function Get-BenchmarkPhaseTimingSummary($Tier) {
 
 function Get-BenchmarkWorkerFrameSummary($Samples) {
   $sampleFrameTotals = @()
-  $workerFrameRates = @()
+  $workerEncodeRates = @()
   $sampleCount = @($Samples).Count
   if ($sampleCount -eq 0) {
     return [pscustomobject]@{
       frameMetricsStatus = "missing"
       frameSampleCount = 0
       medianEncodedFramesPerRun = $null
-      medianWorkerFramesPerSecond = $null
-      minWorkerFramesPerSecond = $null
-      maxWorkerFramesPerSecond = $null
-      workerFramesPerSecondRange = $null
+      medianWorkerEncodeFps = $null
+      minWorkerEncodeFps = $null
+      maxWorkerEncodeFps = $null
+      workerEncodeFpsRange = $null
     }
   }
 
@@ -38,34 +38,36 @@ function Get-BenchmarkWorkerFrameSummary($Samples) {
         frameMetricsStatus = "incomplete"
         frameSampleCount = 0
         medianEncodedFramesPerRun = $null
-        medianWorkerFramesPerSecond = $null
-        minWorkerFramesPerSecond = $null
-        maxWorkerFramesPerSecond = $null
-        workerFramesPerSecondRange = $null
+        medianWorkerEncodeFps = $null
+        minWorkerEncodeFps = $null
+        maxWorkerEncodeFps = $null
+        workerEncodeFpsRange = $null
       }
     }
 
     $sampleTotal = 0
     foreach ($worker in $workers) {
       $frameValue = if ($null -eq $worker.frameCount) { [double]::NaN } else { [double]$worker.frameCount }
-      $durationValue = if ($null -eq $worker.sourceDurationSeconds) { [double]::NaN } else { [double]$worker.sourceDurationSeconds }
+      $elapsedValue = if ($null -eq $worker.elapsedMs) { [double]::NaN } else { [double]$worker.elapsedMs }
       if ([double]::IsNaN($frameValue) -or [double]::IsInfinity($frameValue) -or
           $frameValue -lt 0 -or $frameValue -ne [math]::Floor($frameValue) -or
-          [double]::IsNaN($durationValue) -or [double]::IsInfinity($durationValue) -or
-          $durationValue -le 0) {
+          [double]::IsNaN($elapsedValue) -or [double]::IsInfinity($elapsedValue) -or
+          $elapsedValue -le 0) {
         return [pscustomobject]@{
           frameMetricsStatus = "incomplete"
           frameSampleCount = 0
           medianEncodedFramesPerRun = $null
-          medianWorkerFramesPerSecond = $null
-          minWorkerFramesPerSecond = $null
-          maxWorkerFramesPerSecond = $null
-          workerFramesPerSecondRange = $null
+          medianWorkerEncodeFps = $null
+          minWorkerEncodeFps = $null
+          maxWorkerEncodeFps = $null
+          workerEncodeFpsRange = $null
         }
       }
       $frameCount = $frameValue
       $sampleTotal += $frameCount
-      $workerFrameRates += ($frameCount / $durationValue)
+      # Normalize encoded frames by the worker's measured wall-clock duration,
+      # not source duration (which only reproduces the video's nominal FPS).
+      $workerEncodeRates += ($frameCount * 1000 / $elapsedValue)
     }
     $sampleFrameTotals += $sampleTotal
   }
@@ -78,7 +80,7 @@ function Get-BenchmarkWorkerFrameSummary($Samples) {
     ([double]$sortedTotals[$middleTotal - 1] + [double]$sortedTotals[$middleTotal]) / 2
   }
 
-  $sortedRates = @($workerFrameRates | Sort-Object)
+  $sortedRates = @($workerEncodeRates | Sort-Object)
   $middleRate = [int][math]::Floor($sortedRates.Count / 2)
   $medianRate = if ($sortedRates.Count % 2 -eq 1) {
     [double]$sortedRates[$middleRate]
@@ -92,10 +94,10 @@ function Get-BenchmarkWorkerFrameSummary($Samples) {
     frameMetricsStatus = "available"
     frameSampleCount = $sampleCount
     medianEncodedFramesPerRun = $medianTotal
-    medianWorkerFramesPerSecond = $medianRate
-    minWorkerFramesPerSecond = $minimumRate
-    maxWorkerFramesPerSecond = $maximumRate
-    workerFramesPerSecondRange = $maximumRate - $minimumRate
+    medianWorkerEncodeFps = $medianRate
+    minWorkerEncodeFps = $minimumRate
+    maxWorkerEncodeFps = $maximumRate
+    workerEncodeFpsRange = $maximumRate - $minimumRate
   }
 }
 
