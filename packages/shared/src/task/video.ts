@@ -37,7 +37,7 @@ import {
 } from "./parallelBurn.js";
 import { isEmptyDanmu, convertXml2Ass, genHotProgress } from "./danmu.js";
 import { recordHistoryService } from "../db/index.js";
-import { matchDanmaTimestamp, matchRoomId, matchTitle, matchUser } from "./videoMetadata.js";
+import { matchDanmaTimestamp, matchPlatform, matchRoomId, matchTitle, matchUser } from "./videoMetadata.js";
 export { matchDanmaTimestamp, matchPlatform, matchRoomId, matchTitle, matchTimestamp, matchUser } from "./videoMetadata.js";
 
 import type {
