@@ -7,7 +7,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
-import { analyzeAssWorkloadWindows } from "../../src/task/parallelBurn.js";
+import {
+  analyzeAssWorkloadWindows,
+  planParallelSegments,
+  planParallelSegmentsByWorkload,
+} from "../../src/task/parallelBurn.js";
 import { ParallelFFmpegTask } from "../../src/task/parallelTask.js";
 import { mergeAssMp4, promiseTask } from "../../src/task/video.js";
 import * as utils from "../../src/utils/index.js";
@@ -33,6 +37,7 @@ type ProbeStream = {
   width?: number;
   height?: number;
   duration?: string;
+  start_time?: string;
 };
 
 type ProbeResult = {
@@ -75,6 +80,48 @@ function probeMedia(filePath: string): {
     audio: (parsed.streams ?? [])
       .filter((stream) => stream.codec_type === "audio")
       .map((stream) => ({ codec: stream.codec_name ?? "unknown" })),
+  };
+}
+
+function probeKeyframes(filePath: string): number[] {
+  const raw = execFileSync(
+    ffprobePath,
+    [
+      "-v", "error",
+      "-select_streams", "v:0",
+      "-skip_frame", "nokey",
+      "-show_entries", "frame=best_effort_timestamp_time",
+      "-of", "csv=p=0",
+      filePath,
+    ],
+    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+  );
+  return raw
+    .split(/\\r?\\n/)
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isFinite(value));
+}
+
+function summarizeSegmentWork(
+  starts: number[],
+  ends: number[],
+  windows: ReturnType<typeof analyzeAssWorkloadWindows>,
+) {
+  const loads = starts.map((start, index) =>
+    windows.reduce((sum, window) => {
+      const overlap = Math.max(0, Math.min(ends[index], window.end) - Math.max(start, window.start));
+      return sum + overlap * window.workload.charSecPerSec;
+    }, 0),
+  );
+  const mean = loads.reduce((sum, value) => sum + value, 0) / Math.max(1, loads.length);
+  const variance = loads.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
+    Math.max(1, loads.length);
+  const nonZero = loads.filter((value) => value > 0);
+  return {
+    segmentLoads: loads,
+    meanLoad: mean,
+    coefficientOfVariation: mean > 0 ? Math.sqrt(variance) / mean : 0,
+    maxToMinRatio: nonZero.length > 0 ? Math.max(...nonZero) / Math.min(...nonZero) : 0,
   };
 }
 
@@ -210,6 +257,43 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       const sourceMedia = probeMedia(video);
       const assContent = await fs.promises.readFile(ass, "utf8");
       const assWindows = analyzeAssWorkloadWindows(assContent, sourceMedia.durationSeconds, 30);
+      const sourceProbe = JSON.parse(execFileSync(
+        ffprobePath,
+        ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=start_time", "-of", "json", video],
+        { encoding: "utf8", maxBuffer: 1024 * 1024 },
+      )) as { streams?: Array<{ start_time?: string }> };
+      const videoStartTime = Number(sourceProbe.streams?.[0]?.start_time ?? 0) || 0;
+      const keyframeTimes = probeKeyframes(video);
+      const segmentPlanningComparison = Object.fromEntries(
+        workerCounts.map((workerLimit) => {
+          const planOptions = {
+            duration: sourceMedia.durationSeconds,
+            startTime: videoStartTime,
+            keyframeTimes,
+            maxSegments: workerLimit,
+            minSegmentDuration: 3,
+          };
+          const uniform = planParallelSegments(planOptions);
+          const balanced = planParallelSegmentsByWorkload(planOptions, assWindows);
+          return [
+            String(workerLimit),
+            {
+              uniform: uniform
+                ? summarizeSegmentWork(uniform.starts, uniform.ends, assWindows)
+                : null,
+              workloadBalanced: balanced
+                ? summarizeSegmentWork(balanced.starts, balanced.ends, assWindows)
+                : null,
+              uniformBoundaries: uniform?.starts ?? null,
+              workloadBalancedBoundaries: balanced?.starts ?? null,
+              plannerChangedBoundaries: Boolean(
+                uniform && balanced &&
+                uniform.starts.some((value, index) => Math.abs(value - balanced.starts[index]) > 0.001),
+              ),
+            },
+          ];
+        }),
+      );
       const assWindowSummary = {
         windowSeconds: 30,
         windowCount: assWindows.length,
@@ -364,6 +448,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         },
         sourceMedia,
         assWindowSummary,
+        segmentPlanningComparison,
         videoBytes: (await fs.promises.stat(video)).size,
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
