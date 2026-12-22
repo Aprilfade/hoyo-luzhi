@@ -84,7 +84,7 @@ if ($LASTEXITCODE -ne 0 -or $ffmpegEncoders -notmatch "(?m)^\\s*V.....\\s+h264_n
   throw "Selected FFmpeg does not advertise the h264_nvenc encoder: $FfmpegPath"
 }
 $ffmpegFilters = (& $FfmpegPath -hide_banner -filters 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0 -or $ffmpegFilters -notmatch "(?m)^\\s*..C\\s+subtitles\\b") {
+if ($LASTEXITCODE -ne 0 -or $ffmpegFilters -notmatch "(?m)\\bsubtitles\\b") {
   throw "Selected FFmpeg does not advertise the subtitles/libass filter: $FfmpegPath"
 }
 Write-Host "FFmpeg capabilities verified: CUDA hwaccel, h264_nvenc and subtitles filter."
@@ -120,6 +120,20 @@ try {
       if ($prefix.StartsWith("version https://git-lfs.github.com/spec/v1")) {
         throw "Git LFS pointer detected instead of real file: $input. Run 'git lfs pull' in the fixture repository."
       }
+    }
+
+    # Capability-list checks are not enough: exercise the selected FFmpeg binary
+    # against the real fixture and the RTX 4060 before starting the long matrix.
+    Write-Host "Smoke-testing CUDA decode against $caseName fixture..."
+    & $FfmpegPath -hide_banner -loglevel error -hwaccel cuda -i $video -map 0:v:0 -frames:v 1 -f null NUL
+    if ($LASTEXITCODE -ne 0) {
+      throw "FFmpeg CUDA decode smoke test failed for $video."
+    }
+
+    Write-Host "Smoke-testing NVENC encode..."
+    & $FfmpegPath -hide_banner -loglevel error -f lavfi -i "color=c=black:s=1280x720:d=0.04" -frames:v 1 -an -c:v h264_nvenc -preset p1 -f null NUL
+    if ($LASTEXITCODE -ne 0) {
+      throw "FFmpeg h264_nvenc encode smoke test failed."
     }
 
     foreach ($runMode in $runModes) {
