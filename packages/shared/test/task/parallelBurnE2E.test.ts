@@ -58,7 +58,7 @@ function probeMedia(filePath: string): {
       "-v", "error",
       "-count_frames",
       "-show_entries",
-      "format=duration:stream=codec_type,codec_name,width,height,nb_read_frames,start_time",
+      "format=duration:stream=codec_type,codec_name,width,height,nb_read_frames,start_time,duration",
       "-of", "json",
       filePath,
     ],
