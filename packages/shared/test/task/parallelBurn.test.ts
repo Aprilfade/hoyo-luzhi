@@ -446,6 +446,66 @@ describe("planParallelSegmentsByWorkload", () => {
     expect(Math.max(...loads)).toBeCloseTo(26, 8);
   });
 
+  it("matches an exhaustive minimax oracle across irregular workload profiles", () => {
+    const profiles = [
+      { weights: [0, 9, 0, 12, 4, 1, 7, 0, 3], segmentCounts: [3, 4] },
+      { weights: [4, 0, 0, 15, 1, 1, 0, 8, 0], segmentCounts: [2, 3, 4] },
+      { weights: [1, 10, 20, 20, 5, 0, 1, 20, 5, 1], segmentCounts: [3, 4, 5] },
+    ];
+
+    for (const { weights, segmentCounts } of profiles) {
+      const duration = weights.length;
+      const windows = weights.map((weight, index) => ({
+        start: index,
+        end: index + 1,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: weight },
+      }));
+
+      for (const segmentCount of segmentCounts) {
+        const options = {
+          duration,
+          startTime: 0,
+          keyframeTimes: Array.from({ length: duration + 1 }, (_, index) => index),
+          maxSegments: segmentCount,
+          minSegmentDuration: 1,
+        };
+        const plan = planParallelSegmentsByWorkload(options, windows);
+        expect(plan).not.toBeNull();
+
+        const actualLoads = plan!.starts.map((start, index) =>
+          windows.reduce((sum, window) => {
+            const overlap = Math.max(
+              0,
+              Math.min(plan!.ends[index], window.end) - Math.max(start, window.start),
+            );
+            return sum + overlap * window.workload.charSecPerSec;
+          }, 0),
+        );
+
+        let optimalMaximum = Number.POSITIVE_INFINITY;
+        const visit = (previousCut: number, cutsRemaining: number, cuts: number[]) => {
+          if (cutsRemaining === 0) {
+            const starts = [0, ...cuts];
+            const ends = [...cuts, duration];
+            const maximum = Math.max(
+              ...starts.map((start, index) =>
+                weights.slice(start, ends[index]).reduce((sum, weight) => sum + weight, 0),
+              ),
+            );
+            optimalMaximum = Math.min(optimalMaximum, maximum);
+            return;
+          }
+          for (let cut = previousCut + 1; cut <= duration - cutsRemaining; cut++) {
+            visit(cut, cutsRemaining - 1, [...cuts, cut]);
+          }
+        };
+        visit(0, segmentCount - 1, []);
+
+        expect(plan!.starts).toHaveLength(segmentCount);
+        expect(Math.max(...actualLoads)).toBeCloseTo(optimalMaximum, 8);
+      }
+    }
+  });
   it("falls back to uniform planning when workload windows overlap", () => {
     const options = {
       duration: 120,
