@@ -382,6 +382,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       await execute("serial", 0);
       for (const workerLimit of workerCounts) {
         await execute("parallel", 0, workerLimit);
+        await execute("parallel-workload", 0, workerLimit);
       }
 
       const videoOnly = [];
@@ -496,6 +497,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             ? Math.max(0, (serialMedianMs - videoOnlyMedianMs) / serialMedianMs) * 100
             : null,
         parallel: parallelResults,
+        workloadBalanced: workloadBalancedResults,
       };
       const reportPath = process.env.BILI_E2E_REPORT_PATH;
       if (reportPath) {
