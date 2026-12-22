@@ -1,6 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -17,7 +17,7 @@ const itemCount = Math.max(100, Number(process.env.DANMU_XML_BENCH_COUNT ?? 10_0
 const rawPayloadBytes = Math.max(0, Number(process.env.DANMU_XML_BENCH_RAW_BYTES ?? 128));
 const iterations = Math.max(1, Number(process.env.DANMU_XML_BENCH_ITERATIONS ?? 5));
 const rawPayload = "x".repeat(rawPayloadBytes);
-const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;
+const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;\nconst reportPath = process.env.DANMU_XML_BENCH_REPORT_PATH;
 const parser = new XMLParser({
   ignoreAttributes: ["raw"],
   parseTagValue: false,
@@ -29,7 +29,7 @@ let singleLinePath = "";
 let multiLinePath = "";
 let xml = "";
 let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
-let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
+let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];\nlet benchmarkEnvironment: Record<string, unknown> = {};\nconst benchmarkResults: Record<string, unknown>[] = [];\nlet finalMemory: ReturnType<typeof memorySnapshot> | undefined;
 
 const writeChunk = async (stream: ReturnType<typeof createWriteStream>, chunk: string) => {
   if (!stream.write(chunk)) await once(stream, "drain");
@@ -230,7 +230,7 @@ describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
         ...parsed.guard.map((item) => ({ sourceType: "guard" as const, item })),
         ...parsed.gift.map((item) => ({ sourceType: "gift" as const, item })),
       ];
-      console.info("[danmu-xml-profile] environment", {
+      benchmarkEnvironment = {
         node: process.version,
         platform: process.platform,
         arch: process.arch,
@@ -247,10 +247,27 @@ describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
           gift: parsed.gift.length,
         },
         memoryAfterFixtureParse: memorySnapshot(),
-      });
+      };
+      console.info("[danmu-xml-profile] environment", benchmarkEnvironment);
     });
 
     afterAll(async () => {
+      finalMemory = memorySnapshot();
+      if (reportPath) {
+        await writeFile(
+          reportPath,
+          JSON.stringify(
+            {
+              environment: benchmarkEnvironment,
+              results: benchmarkResults,
+              finalMemory,
+            },
+            null,
+            2,
+          ),
+          "utf8",
+        );
+      }
       if (workspace) await rm(workspace, { recursive: true, force: true });
     });
 
@@ -282,12 +299,12 @@ describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
 
     for (const [name, operation] of cases) {
       it(`profiles: ${name}`, async () => {
-        console.info("[danmu-xml-profile] result", await measure(name, operation));
+        const result = await measure(name, operation);\n        benchmarkResults.push(result);\n        console.info("[danmu-xml-profile] result", result);
       });
     }
 
     it("reports final memory snapshot", () => {
-      console.info("[danmu-xml-profile] memory after measurements", memorySnapshot());
+      finalMemory = memorySnapshot();\n      console.info("[danmu-xml-profile] memory after measurements", finalMemory);
     });
   },
 );
