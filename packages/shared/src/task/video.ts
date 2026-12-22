@@ -32,8 +32,10 @@ import { taskQueue, FFmpegTask, AbstractTask } from "./task.js";
 import { ParallelFFmpegTask } from "./parallelTask.js";
 import {
   analyzeAssWorkload,
+  analyzeAssWorkloadWindows,
   parseKeyframeTimes,
   planParallelSegments,
+  planParallelSegmentsByWorkload,
 } from "./parallelBurn.js";
 import { isEmptyDanmu, convertXml2Ass, genHotProgress } from "./danmu.js";
 import { recordHistoryService } from "../db/index.js";
@@ -933,6 +935,8 @@ async function prepareParallelBurn(
   options: {
     limitTime?: [] | [string, string];
     parallelBurnMaxWorkers?: number;
+    /** Benchmark-only opt-in: balance keyframe segments using ASS window workload. */
+    parallelBurnStrategy?: "uniform" | "workload";
   },
   ffmpegOptions: FfmpegOptions,
 ): Promise<ParallelBurnLaunchPlan | null> {
@@ -1026,13 +1030,24 @@ async function prepareParallelBurn(
   ) {
     maxSegments = Math.min(maxSegments, Math.max(2, Math.floor(options.parallelBurnMaxWorkers)));
   }
-  const plan = planParallelSegments({
+  const planOptions = {
     duration,
     startTime,
     keyframeTimes,
     maxSegments,
     minSegmentDuration: 3,
-  });
+  };
+  const plan =
+    options.parallelBurnStrategy === "workload"
+      ? planParallelSegmentsByWorkload(
+          planOptions,
+          analyzeAssWorkloadWindows(assContent, duration).map((window) => ({
+            ...window,
+            start: window.start + startTime,
+            end: window.end + startTime,
+          })),
+        )
+      : planParallelSegments(planOptions);
   log.debug("prepareParallelBurn plan", {
     startTime,
     duration,
@@ -1167,6 +1182,8 @@ export const mergeAssMp4 = async (
     disableParallelBurn?: boolean;
     /** Benchmark/testing override: cap adaptive parallel burn worker count. */
     parallelBurnMaxWorkers?: number;
+    /** Benchmark-only opt-in; production default remains uniform keyframe planning. */
+    parallelBurnStrategy?: "uniform" | "workload";
   } = {
     removeOrigin: false,
     startTimestamp: 0,
