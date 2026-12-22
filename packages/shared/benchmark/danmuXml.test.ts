@@ -113,9 +113,9 @@ async function runRustXmlStream(filePath: string) {
   try {
     for await (const line of lines) {
       if (!line) continue;
-      const record = JSON.parse(line) as { type?: string; counts?: Record<string, number> };
+      const record = JSON.parse(line) as {\n        type?: string;\n        counts?: Record<string, number>;\n        processMemory?: Record<string, number> | null;\n      };
       if (record.type === "summary") {
-        summary = record.counts;
+        summary = record;
         continue;
       }
       const key = record.type === "d" ? "danmu" : record.type;
@@ -133,11 +133,11 @@ async function runRustXmlStream(filePath: string) {
   if (code !== 0) {
     throw new Error(`Rust XML sidecar exited with code ${code} (signal ${signal}): ${stderr}`);
   }
-  if (!summary || JSON.stringify(summary) !== JSON.stringify(counts)) {
+  if (!summary || JSON.stringify(summary.counts) !== JSON.stringify(counts)) {
     throw new Error(`Rust XML sidecar summary mismatch: ${JSON.stringify({ counts, summary })}`);
   }
 
-  const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
+  if (!summary.processMemory) {\n    throw new Error("Rust XML sidecar did not report Windows process memory metrics");\n  }\n\n  const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
   if (JSON.stringify(counts) !== JSON.stringify(expected)) {
     throw new Error(`Rust XML sidecar event count mismatch: ${JSON.stringify({ counts, expected })}`);
   }
