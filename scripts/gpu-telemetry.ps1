@@ -47,11 +47,12 @@ function Get-BenchmarkWorkerFrameSummary($Samples) {
 
     $sampleTotal = 0
     foreach ($worker in $workers) {
-      if ($null -eq $worker.frameCount -or
-          [double]$worker.frameCount -lt 0 -or
-          [double]$worker.frameCount -ne [math]::Floor([double]$worker.frameCount) -or
-          $null -eq $worker.sourceDurationSeconds -or
-          [double]$worker.sourceDurationSeconds -le 0) {
+      $frameValue = if ($null -eq $worker.frameCount) { [double]::NaN } else { [double]$worker.frameCount }
+      $durationValue = if ($null -eq $worker.sourceDurationSeconds) { [double]::NaN } else { [double]$worker.sourceDurationSeconds }
+      if ([double]::IsNaN($frameValue) -or [double]::IsInfinity($frameValue) -or
+          $frameValue -lt 0 -or $frameValue -ne [math]::Floor($frameValue) -or
+          [double]::IsNaN($durationValue) -or [double]::IsInfinity($durationValue) -or
+          $durationValue -le 0) {
         return [pscustomobject]@{
           frameMetricsStatus = "incomplete"
           frameSampleCount = 0
@@ -62,9 +63,9 @@ function Get-BenchmarkWorkerFrameSummary($Samples) {
           workerFramesPerSecondRange = $null
         }
       }
-      $frameCount = [double]$worker.frameCount
+      $frameCount = $frameValue
       $sampleTotal += $frameCount
-      $workerFrameRates += ($frameCount / [double]$worker.sourceDurationSeconds)
+      $workerFrameRates += ($frameCount / $durationValue)
     }
     $sampleFrameTotals += $sampleTotal
   }
