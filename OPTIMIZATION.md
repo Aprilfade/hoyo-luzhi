@@ -341,3 +341,27 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 ```
 
 其中 `-MinSegmentSeconds` 范围 1–60，`-EncoderThreads` 范围 1–16；报告会再次核对实际写入的 tuning 值，避免参数没有传入测试却误收结果。建议在同一台 RTX 4060 Laptop、同一电源/显示/FFmpeg/素材条件下，先固定 encoderThreads=6，依次运行 min segment 3/6/10/15 秒；每组保留 1 次预热 + 3 次正式测量。随后选出表现较好的分段时长，再对 encoderThreads=2/4/6/8 做小范围复核。每组都必须检查实际 worker 数、SSIM、帧数/时长、输出体积和遥测可靠性；只有真实 GPU 报告才能形成性能结论。
+
+
+### Worker × encoder thread 组合矩阵运行器
+
+新增 `scripts/benchmark-video-burn-thread-matrix.ps1`，用于在同一台 RTX 4060 Laptop、同一素材、同一 FFmpeg 和同一 Worker 上限下，顺序运行多个编码线程配置。它对每个线程配置调用现有 GPU 基准脚本，分别写入独立子目录，并汇总 uniform / workload-balanced 各 Worker 档位的耗时中位数、加速比、SSIM 和遥测可靠性。
+
+示例（默认依次测试 2/4/6/8 个请求编码线程）：
+
+```powershell
+.\\scripts\\benchmark-video-burn-thread-matrix.ps1 `
+  -FixtureRoot ..\\biliLive-test-fixtures `
+  -FfmpegPath .\\resources\\ffmpeg.exe `
+  -FfprobePath .\\resources\\ffprobe.exe `
+  -Case dense `
+  -WorkerCounts "2,4,6,8" `
+  -EncoderThreadMatrix "2,4,6,8" `
+  -MinSegmentSeconds 3
+```
+
+- 每个线程配置独立运行完整的预热 + 三次测量，避免不同线程设置共用输出文件。
+- 汇总输出 `encoder-thread-matrix-summary.csv/json`，原始 JSON 和 GPU CSV 保留在各自的 `threads-N` 子目录。
+- 允许的线程值为 1–16，拒绝非法值和重复值；单次配置失败时立即停止，不生成“完整矩阵”结论。
+- 矩阵脚本和底层脚本均通过 Windows PowerShell 5.1 语法解析后，才能视为 CI 验收通过。
+- 这只是让真实机器实验可重复、易比较的工具，不会改变生产线程策略，也不会自动推荐某个配置。云端 CI 没有目标 GPU，不能替代 RTX 4060 实测。
