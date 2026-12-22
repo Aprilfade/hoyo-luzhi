@@ -97,7 +97,7 @@ function probeKeyframes(filePath: string): number[] {
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   return raw
-    .split(/\\r?\\n/)
+    .split(/\r?\n/)
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isFinite(value));
 }
