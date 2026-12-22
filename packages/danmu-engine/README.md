@@ -59,8 +59,15 @@ The `parseXmlStream` CLI operation returns per-type counts. The `streamXmlEvents
 event elements, and can optionally preserve the `raw` attribute.
 
 This is a compatibility prototype only. It does not replace
-`fast-xml-parser`, does not yet reproduce the full recorder metadata object,
-and does not generate merged XML. Do not route user conversions through it until differential fixtures cover real recorder files and the Windows performance/memory benchmark is complete. The NDJSON protocol is an integration seam only; no production task currently launches it.
+`fast-xml-parser` or generate merged XML. The separate experimental
+`parseXmlMetadata` operation covers common BililiveRecorder attributes,
+BLREC-style child elements, timestamp formats, platform/version fields, and
+legacy plain-text comment aliases. It is checked against a shared fixture and
+the existing TypeScript matchers, but real recorder-file parity remains open.
+Do not route user conversions through it until differential fixtures cover
+real recorder files and the Windows performance/memory benchmark is complete.
+The NDJSON protocol is an integration seam only; no production task currently
+launches it.
 
 ## Migration boundary
 
