@@ -347,6 +347,26 @@ describe("planParallelSegmentsByWorkload", () => {
     });
   });
 
+  it("balances a large keyframe set without scanning every candidate for each boundary", () => {
+    const options = {
+      duration: 10_000,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 20_001 }, (_, index) => index * 0.5),
+      maxSegments: 8,
+      minSegmentDuration: 10,
+    };
+    const windows = [
+      { start: 0, end: 2_000, workload: { ...ZERO_WORKLOAD, charSecPerSec: 10 } },
+      { start: 2_000, end: 10_000, workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 } },
+    ];
+
+    expect(planParallelSegmentsByWorkload(options, windows)).toEqual({
+      starts: [0, 350, 700, 1_050, 1_400, 1_750, 3_000, 6_500],
+      ends: [350, 700, 1_050, 1_400, 1_750, 3_000, 6_500, 10_000],
+      durations: [350, 350, 350, 350, 350, 1_250, 3_500, 3_500],
+    });
+  });
+
   it("falls back to uniform planning when workload windows overlap", () => {
     const options = {
       duration: 120,
