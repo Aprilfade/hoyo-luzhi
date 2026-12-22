@@ -159,6 +159,7 @@ foreach ($segmentSeconds in $segmentValues) {
         $phaseSummary = Get-BenchmarkPhaseTimingSummary $worker.Value
         $workerBatchMedianMs = $phaseSummary.workerBatchMedianMs
         $concatMedianMs = $phaseSummary.concatMedianMs
+        $frameSummary = Get-BenchmarkWorkerFrameSummary $samples
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
           parallelWorkerThreads = $parallelWorkerThreads
@@ -172,6 +173,13 @@ foreach ($segmentSeconds in $segmentValues) {
           medianMs = $worker.Value.medianMs
           workerBatchMedianMs = $workerBatchMedianMs
           concatMedianMs = $concatMedianMs
+          frameMetricsStatus = $frameSummary.frameMetricsStatus
+          frameSampleCount = $frameSummary.frameSampleCount
+          medianEncodedFramesPerRun = $frameSummary.medianEncodedFramesPerRun
+          medianWorkerFramesPerSecond = $frameSummary.medianWorkerFramesPerSecond
+          minWorkerFramesPerSecond = $frameSummary.minWorkerFramesPerSecond
+          maxWorkerFramesPerSecond = $frameSummary.maxWorkerFramesPerSecond
+          workerFramesPerSecondRange = $frameSummary.workerFramesPerSecondRange
           speedupVsSerial = $worker.Value.speedupVsSerial
           ssimAll = $worker.Value.qualityComparison.ssimAll
           telemetryReliability = $telemetryReliability
@@ -199,4 +207,4 @@ Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
   Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, speedupVsSerial, telemetryReliability -AutoSize
+  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, medianWorkerFramesPerSecond, workerFramesPerSecondRange, speedupVsSerial, telemetryReliability -AutoSize

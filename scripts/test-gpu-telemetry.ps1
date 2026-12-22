@@ -640,3 +640,45 @@ try { [void](Assert-BenchmarkReportCompleteness $wrongWorkerReport 3 @(4)) } cat
 Assert-Equal $wrongWorkerRejected $true "Sample worker limit mismatch is rejected"
 
 Write-Host "GPU telemetry helper tests passed."
+
+
+$frameSummary = Get-BenchmarkWorkerFrameSummary @(
+  [pscustomobject]@{
+    actualWorkerCount = 2
+    workerTimings = @(
+      [pscustomobject]@{ frameCount = 300; sourceDurationSeconds = 10 }
+      [pscustomobject]@{ frameCount = 600; sourceDurationSeconds = 20 }
+    )
+  },
+  [pscustomobject]@{
+    actualWorkerCount = 2
+    workerTimings = @(
+      [pscustomobject]@{ frameCount = 330; sourceDurationSeconds = 10 }
+      [pscustomobject]@{ frameCount = 570; sourceDurationSeconds = 20 }
+    )
+  }
+)
+Assert-Equal $frameSummary.frameMetricsStatus "available" "Worker frame summary status"
+Assert-Equal $frameSummary.frameSampleCount 2 "Worker frame summary sample count"
+Assert-Equal $frameSummary.medianEncodedFramesPerRun 900 "Median encoded frames per run"
+Assert-Equal $frameSummary.medianWorkerFramesPerSecond 30.0 "Median worker frame rate"
+Assert-Equal $frameSummary.minWorkerFramesPerSecond 28.5 "Minimum worker frame rate"
+Assert-Equal $frameSummary.maxWorkerFramesPerSecond 33.0 "Maximum worker frame rate"
+Assert-Equal $frameSummary.workerFramesPerSecondRange 4.5 "Worker frame rate range"
+
+$missingFrameSummary = Get-BenchmarkWorkerFrameSummary @(
+  [pscustomobject]@{ actualWorkerCount = 2; workerTimings = @() }
+)
+Assert-Equal $missingFrameSummary.frameMetricsStatus "incomplete" "Missing worker frame timings must be explicit"
+Assert-Equal $missingFrameSummary.medianEncodedFramesPerRun $null "Missing frame totals must remain null"
+
+$invalidFrameSummary = Get-BenchmarkWorkerFrameSummary @(
+  [pscustomobject]@{
+    actualWorkerCount = 1
+    workerTimings = @(
+      [pscustomobject]@{ frameCount = [double]::PositiveInfinity; sourceDurationSeconds = 10 }
+    )
+  }
+)
+Assert-Equal $invalidFrameSummary.frameMetricsStatus "incomplete" "Non-finite frame counts must be rejected"
+Assert-Equal $invalidFrameSummary.medianWorkerFramesPerSecond $null "Invalid frame rates must remain null"

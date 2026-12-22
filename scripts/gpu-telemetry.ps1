@@ -13,6 +13,92 @@ function Get-BenchmarkPhaseTimingSummary($Tier) {
   }
 }
 
+
+function Get-BenchmarkWorkerFrameSummary($Samples) {
+  $sampleFrameTotals = @()
+  $workerFrameRates = @()
+  $sampleCount = @($Samples).Count
+  if ($sampleCount -eq 0) {
+    return [pscustomobject]@{
+      frameMetricsStatus = "missing"
+      frameSampleCount = 0
+      medianEncodedFramesPerRun = $null
+      medianWorkerFramesPerSecond = $null
+      minWorkerFramesPerSecond = $null
+      maxWorkerFramesPerSecond = $null
+      workerFramesPerSecondRange = $null
+    }
+  }
+
+  foreach ($sample in @($Samples)) {
+    $workers = @($sample.workerTimings)
+    if ($workers.Count -eq 0 -or $null -eq $sample.actualWorkerCount -or
+        $workers.Count -ne [int]$sample.actualWorkerCount) {
+      return [pscustomobject]@{
+        frameMetricsStatus = "incomplete"
+        frameSampleCount = 0
+        medianEncodedFramesPerRun = $null
+        medianWorkerFramesPerSecond = $null
+        minWorkerFramesPerSecond = $null
+        maxWorkerFramesPerSecond = $null
+        workerFramesPerSecondRange = $null
+      }
+    }
+
+    $sampleTotal = 0
+    foreach ($worker in $workers) {
+      $frameValue = if ($null -eq $worker.frameCount) { [double]::NaN } else { [double]$worker.frameCount }
+      $durationValue = if ($null -eq $worker.sourceDurationSeconds) { [double]::NaN } else { [double]$worker.sourceDurationSeconds }
+      if ([double]::IsNaN($frameValue) -or [double]::IsInfinity($frameValue) -or
+          $frameValue -lt 0 -or $frameValue -ne [math]::Floor($frameValue) -or
+          [double]::IsNaN($durationValue) -or [double]::IsInfinity($durationValue) -or
+          $durationValue -le 0) {
+        return [pscustomobject]@{
+          frameMetricsStatus = "incomplete"
+          frameSampleCount = 0
+          medianEncodedFramesPerRun = $null
+          medianWorkerFramesPerSecond = $null
+          minWorkerFramesPerSecond = $null
+          maxWorkerFramesPerSecond = $null
+          workerFramesPerSecondRange = $null
+        }
+      }
+      $frameCount = $frameValue
+      $sampleTotal += $frameCount
+      $workerFrameRates += ($frameCount / $durationValue)
+    }
+    $sampleFrameTotals += $sampleTotal
+  }
+
+  $sortedTotals = @($sampleFrameTotals | Sort-Object)
+  $middleTotal = [int][math]::Floor($sortedTotals.Count / 2)
+  $medianTotal = if ($sortedTotals.Count % 2 -eq 1) {
+    [double]$sortedTotals[$middleTotal]
+  } else {
+    ([double]$sortedTotals[$middleTotal - 1] + [double]$sortedTotals[$middleTotal]) / 2
+  }
+
+  $sortedRates = @($workerFrameRates | Sort-Object)
+  $middleRate = [int][math]::Floor($sortedRates.Count / 2)
+  $medianRate = if ($sortedRates.Count % 2 -eq 1) {
+    [double]$sortedRates[$middleRate]
+  } else {
+    ([double]$sortedRates[$middleRate - 1] + [double]$sortedRates[$middleRate]) / 2
+  }
+  $minimumRate = [double]$sortedRates[0]
+  $maximumRate = [double]$sortedRates[$sortedRates.Count - 1]
+
+  return [pscustomobject]@{
+    frameMetricsStatus = "available"
+    frameSampleCount = $sampleCount
+    medianEncodedFramesPerRun = $medianTotal
+    medianWorkerFramesPerSecond = $medianRate
+    minWorkerFramesPerSecond = $minimumRate
+    maxWorkerFramesPerSecond = $maximumRate
+    workerFramesPerSecondRange = $maximumRate - $minimumRate
+  }
+}
+
 function Assert-BenchmarkReportCompleteness(
   $Report,
   [int]$ExpectedRunCount = 3,
