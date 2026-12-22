@@ -457,6 +457,18 @@ export const useSegmentStore = defineStore("segment", () => {
   const recordHistory = () => {
     historyStore.add(getHistorySnapshot());
   };
+  let suppressSubtitleHistory = false;
+  const withSuppressedSubtitleHistory = (callback: () => void) => {
+    suppressSubtitleHistory = true;
+    try {
+      callback();
+    } finally {
+      suppressSubtitleHistory = false;
+    }
+  };
+  subtitleStore.onChange(() => {
+    if (!suppressSubtitleHistory) recordHistory();
+  });
   const clearHistory = () => {
     historyStore.clear();
   };
@@ -465,7 +477,7 @@ export const useSegmentStore = defineStore("segment", () => {
     const snapshot = historyStore.state.value;
     if (!snapshot) return;
     rawCuts.value = snapshot.segments;
-    subtitleStore.replaceAll(snapshot.subtitles);
+    withSuppressedSubtitleHistory(() => subtitleStore.replaceAll(snapshot.subtitles));
     index.value = reconcileNextSegmentIndex(index.value, rawCuts.value);
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
@@ -525,7 +537,7 @@ export const useSegmentStore = defineStore("segment", () => {
 
     if (subtitles) {
       const loadedSubtitles = typeof subtitles === "function" ? subtitles(loadedSegments) : subtitles;
-      subtitleStore.replaceAll(loadedSubtitles);
+      withSuppressedSubtitleHistory(() => subtitleStore.replaceAll(loadedSubtitles));
     }
 
     // Project loading is a replacement, not a sequence of user edits.
@@ -596,7 +608,7 @@ export const useSegmentStore = defineStore("segment", () => {
         }
       }
       // 级联删除关联的字幕
-      subtitleStore.removeBySourceId(id);
+      withSuppressedSubtitleHistory(() => subtitleStore.removeBySourceId(id));
 
       recordHistory();
       emit("remove", { id });
@@ -641,17 +653,19 @@ export const useSegmentStore = defineStore("segment", () => {
     if (!currentSegment.name && previousSegment.name) {
       currentSegment.name = previousSegment.name;
     }
-    const previousSegmentLyrics = subtitleStore.getBySourceId(previousSegment.id)?.[0]?.content;
-    if (previousSegmentLyrics) {
-      const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
-      subtitleStore.setForSegment(
-        currentSegment.id,
-        previousSegmentLyrics + (currentSegmentLyrics ? `\n${currentSegmentLyrics}` : ""),
-      );
-    }
+    withSuppressedSubtitleHistory(() => {
+      const previousSegmentLyrics = subtitleStore.getBySourceId(previousSegment.id)?.[0]?.content;
+      if (previousSegmentLyrics) {
+        const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
+        subtitleStore.setForSegment(
+          currentSegment.id,
+          previousSegmentLyrics + (currentSegmentLyrics ? `\n${currentSegmentLyrics}` : ""),
+        );
+      }
 
-    // Remove the merged segment's subtitle link; its text is now part of the current segment.
-    subtitleStore.removeBySourceId(previousSegment.id);
+      // Remove the merged segment's subtitle link; its text is now part of the current segment.
+      subtitleStore.removeBySourceId(previousSegment.id);
+    });
 
     // 删除前一个片段
     rawCuts.value.splice(currentIndex - 1, 1);
@@ -677,17 +691,19 @@ export const useSegmentStore = defineStore("segment", () => {
     if (!currentSegment.name && nextSegment.name) {
       currentSegment.name = nextSegment.name;
     }
-    const nextSegmentLyrics = subtitleStore.getBySourceId(nextSegment.id)?.[0]?.content;
-    if (nextSegmentLyrics) {
-      const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
-      subtitleStore.setForSegment(
-        currentSegment.id,
-        currentSegmentLyrics ? `${currentSegmentLyrics}\n${nextSegmentLyrics}` : nextSegmentLyrics,
-      );
-    }
+    withSuppressedSubtitleHistory(() => {
+      const nextSegmentLyrics = subtitleStore.getBySourceId(nextSegment.id)?.[0]?.content;
+      if (nextSegmentLyrics) {
+        const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
+        subtitleStore.setForSegment(
+          currentSegment.id,
+          currentSegmentLyrics ? `${currentSegmentLyrics}\n${nextSegmentLyrics}` : nextSegmentLyrics,
+        );
+      }
 
-    // Remove the merged segment's subtitle link; its text is now part of the current segment.
-    subtitleStore.removeBySourceId(nextSegment.id);
+      // Remove the merged segment's subtitle link; its text is now part of the current segment.
+      subtitleStore.removeBySourceId(nextSegment.id);
+    });
 
     // 删除后一个片段
     rawCuts.value.splice(currentIndex + 1, 1);
