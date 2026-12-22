@@ -327,7 +327,7 @@ describe("analyzeAssWorkloadWindows", () => {
       "Dialogue: 0,0:00:05.00,0:00:10.00,Default,,0,0,0,,D",
       "Dialogue: 0,0:00:10.00,0:00:15.00,Default,,0,0,0,,E",
       "Dialogue: 0,0:00:10.00,0:00:15.00,Default,,0,0,0,,F",
-    ].join("\\n");
+    ].join("\n");
 
     const windows = analyzeAssWorkloadWindows(ass, 20, 10);
     expect(windows.map((window) => window.workload.maxActive)).toEqual([2, 2]);
