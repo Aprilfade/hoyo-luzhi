@@ -157,6 +157,28 @@ export async function removeRecords(channelId: string, providerId: string) {
   return true;
 }
 
+export function getStreamerLeaderboard(options: {
+  page?: number;
+  pageSize?: number;
+  startTime?: number;
+  endTime?: number;
+  orderBy?: "sessionCount" | "totalDuration" | "totalDanmaNum" | "totalInteractNum";
+}) {
+  const page = Number.isInteger(options.page) && (options.page ?? 0) > 0 ? options.page! : 1;
+  const pageSize =
+    Number.isInteger(options.pageSize) && (options.pageSize ?? 0) > 0
+      ? Math.min(options.pageSize!, 100)
+      : 20;
+  const orderBy = options.orderBy ?? "totalDuration";
+  return recordHistoryService.getStreamerLeaderboard({
+    page,
+    pageSize,
+    startTime: options.startTime,
+    endTime: options.endTime,
+    orderBy,
+  });
+}
+
 export function getRecord(data: { file: string; live_id?: string }) {
   return recordHistoryService.query({ video_file: data.file, live_id: data.live_id });
 }
@@ -231,4 +253,5 @@ export default {
   getRecord,
   getRecordById,
   getLastRecordTimesByChannels,
+  getStreamerLeaderboard,
 };
