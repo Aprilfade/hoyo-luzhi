@@ -389,8 +389,8 @@ $schemaV7Tier = [pscustomobject]@{
   samples = $schemaV7Samples
   qualityComparison = @{ ssimAll = 0.99 }
   phaseTimingSummary = @{
-    "worker-batch" = @{ medianMs = 800 }
-    concat = @{ medianMs = 200 }
+    "worker-batch" = @{ sampleCount = 3; medianMs = 800 }
+    concat = @{ sampleCount = 3; medianMs = 200 }
   }
 }
 $schemaV7Report = [pscustomobject]@{
@@ -464,6 +464,23 @@ $outOfWindowReport = [pscustomobject]@{
 $outOfWindowRejected = $false
 try { [void](Assert-BenchmarkReportCompleteness $outOfWindowReport 3 @(4)) } catch { $outOfWindowRejected = $true }
 Assert-Equal $outOfWindowRejected $true "Schema v7 report with phase outside sample window is rejected"
+$inconsistentSummaryTier = [pscustomobject]@{
+  samples = $schemaV7Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = @{
+    "worker-batch" = @{ sampleCount = 3; medianMs = 999 }
+    concat = @{ sampleCount = 3; medianMs = 200 }
+  }
+}
+$inconsistentSummaryReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $inconsistentSummaryTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$inconsistentSummaryRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $inconsistentSummaryReport 3 @(4)) } catch { $inconsistentSummaryRejected = $true }
+Assert-Equal $inconsistentSummaryRejected $true "Schema v7 report with a phase summary inconsistent with samples is rejected"
+
 $overlappingPhaseSamples = @(
   $schemaV7Samples[0],
   $schemaV7Samples[1],
