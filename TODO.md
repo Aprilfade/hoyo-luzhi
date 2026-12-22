@@ -148,5 +148,6 @@ ffmpeg支持8.0
 - [x] 增加 opt-in RestartingDanmuSidecar：仅对显式允许的纯操作在意外退出后重试一次；流式事件已交付后不重试，避免重复回调。
 - [x] Node 端写入前限制请求体 8 MiB；Rust 服务端改为有界逐行读取，超限行被完整丢弃后继续处理下一条请求。
 - [x] 修复 manager shutdown 与崩溃恢复竞态：close() 开始后，仍在途请求即使随后遇到进程退出也不会重新拉起 Sidecar；增加回归测试。
-- [ ] 对 sidecar 崩溃重启策略做 Windows 故障注入验收，并完成 Electron resources/installer 集成。
+- [x] 增加 Windows Sidecar 故障注入集成测试：主动终止真实子进程，验证默认不重试、显式重试可恢复，以及两个并发请求只创建一个替代进程；等待最新 CI 通过。
+- [ ] 完成 Electron resources/installer 集成及打包应用生命周期验收。
 - [ ] 完成以上生命周期验收前，生产仍使用 TypeScript。
