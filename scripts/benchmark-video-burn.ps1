@@ -247,13 +247,13 @@ try {
         note = "Whole-GPU idle-window reference; includes OS, display, and background activity."
       }) -Force
 
-      Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
-      Add-GpuTelemetryToSamples @($result.serial) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+      Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs
+      Add-GpuTelemetryToSamples @($result.serial) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs
       foreach ($groupName in @("parallel", "workloadBalanced")) {
         $group = $result.$groupName
         if ($null -eq $group) { continue }
         foreach ($workerGroup in $group.PSObject.Properties) {
-          Add-GpuTelemetryToSamples @($workerGroup.Value.samples) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+          Add-GpuTelemetryToSamples @($workerGroup.Value.samples) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs
         }
       }
 
