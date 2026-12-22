@@ -154,6 +154,24 @@ describe("WebhookHandler", () => {
       webhookHandler = new WebhookHandler(appConfig);
       webhookHandler.liveData = [];
 
+      // The event buffer deliberately dispatches matched-pair processing in a
+      // microtask so the accepted history state is persisted first. Await that
+      // exact asynchronous operation rather than polling a side effect.
+      const originalHandleMatchedPair = (webhookHandler as any).handleMatchedPair.bind(
+        webhookHandler,
+      );
+      let resolveMatchedPair!: () => void;
+      const matchedPairProcessed = new Promise<void>((resolve) => {
+        resolveMatchedPair = resolve;
+      });
+      vi.spyOn(webhookHandler as any, "handleMatchedPair").mockImplementation(async (pair) => {
+        try {
+          await originalHandleMatchedPair(pair);
+        } finally {
+          resolveMatchedPair();
+        }
+      });
+
       vi.spyOn(utils, "getFileSize").mockResolvedValue(20 * 1024 * 1024); // 10MB
       // @ts-ignore
       vi.spyOn(fs, "pathExists").mockResolvedValue(true);
@@ -199,17 +217,13 @@ describe("WebhookHandler", () => {
         },
       );
 
-      // utils.sleep is mocked to resolve immediately in this test suite.
-      // Poll the observable state instead of relying on a mocked delay while
-      // the matched-pair handler performs asynchronous file validation.
-      await vi.waitFor(
-        () => {
-          const currentLiveData = webhookHandler.liveData;
-          expect(currentLiveData).toHaveLength(1);
-          expect(currentLiveData[0].parts[0].recordStatus).toBe("recorded");
-        },
-        { timeout: 5_000, interval: 20 },
-      );
+      // Wait for the matched-pair handler itself; it includes asynchronous
+      // file validation and the live/part state transition.
+      await matchedPairProcessed;
+
+      const currentLiveData = webhookHandler.liveData;
+      expect(currentLiveData).toHaveLength(1);
+      expect(currentLiveData[0].parts[0].recordStatus).toBe("recorded");
     });
   });
 
