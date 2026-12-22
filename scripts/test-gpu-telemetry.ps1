@@ -30,6 +30,8 @@ Assert-Equal $window.maxGpuUtilizationPercent 80.0 "Window max utilization"
 Assert-Equal $window.averagePowerDrawW 55.0 "Window average power"
 Assert-Equal $window.maxVramUsedMiB 5000.0 "Window max VRAM"
 Assert-Equal $window.maxTemperatureC 75.0 "Window max temperature"
+Assert-Equal $window.metricSampleCounts.gpuUtilizationPercent 2 "Window utilization metric sample count"
+Assert-Equal $window.metricSampleCounts.powerDrawW 2 "Window power metric sample count"
 
 $empty = Get-GpuTelemetrySummary $rows "test.csv" "2026-12-23T10:00:00Z" "2026-12-23T10:00:01Z"
 Assert-Equal $empty.status "no-samples" "Empty window status"
@@ -51,6 +53,8 @@ $partial = Get-GpuTelemetrySummary $partialRows "test.csv" "2026-12-23T09:00:00Z
 Assert-Equal $partial.status "available" "Partial telemetry status"
 Assert-Equal $partial.invalidMetricCount 2 "Missing metric count"
 Assert-Equal $partial.averagePowerDrawW $null "Missing power remains null"
+Assert-Equal $partial.metricSampleCounts.gpuUtilizationPercent 1 "Partial utilization metric count"
+Assert-Equal $partial.metricSampleCounts.powerDrawW 0 "Partial power metric count"
 
 Assert-Equal (ConvertTo-GpuNumber " 12.5 ") 12.5 "Invariant numeric parsing"
 Assert-Equal (ConvertTo-GpuNumber "N/A") $null "Unavailable numeric parsing"
@@ -165,21 +169,21 @@ $runStats = Get-BenchmarkRunTelemetryStats @(
   [pscustomobject]@{
     elapsedMs = 1000
     actualWorkerCount = 2
-    gpuTelemetry = @{ averageGpuUtilizationPercent = 50; maxGpuUtilizationPercent = 70; averagePowerDrawW = 60; maxPowerDrawW = 90; averageGraphicsClockMHz = 1800; averageMemoryClockMHz = 7000; averageTemperatureC = 65; maxTemperatureC = 75; averageVramUsedMiB = 4000; maxVramUsedMiB = 4500 }
+    gpuTelemetry = @{ sampleCount = 5; metricSampleCounts = @{ gpuUtilizationPercent = 5; powerDrawW = 5 }; averageGpuUtilizationPercent = 50; maxGpuUtilizationPercent = 70; averagePowerDrawW = 60; maxPowerDrawW = 90; averageGraphicsClockMHz = 1800; averageMemoryClockMHz = 7000; averageTemperatureC = 65; maxTemperatureC = 75; averageVramUsedMiB = 4000; maxVramUsedMiB = 4500 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 20 }
     gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }
   },
   [pscustomobject]@{
     elapsedMs = 1200
     actualWorkerCount = 4
-    gpuTelemetry = @{ averageGpuUtilizationPercent = 60; maxGpuUtilizationPercent = 80; averagePowerDrawW = 80; maxPowerDrawW = 110; averageGraphicsClockMHz = 1900; averageMemoryClockMHz = 7200; averageTemperatureC = 70; maxTemperatureC = 80; averageVramUsedMiB = 5000; maxVramUsedMiB = 5500 }
+    gpuTelemetry = @{ sampleCount = 5; metricSampleCounts = @{ gpuUtilizationPercent = 4; powerDrawW = 5 }; averageGpuUtilizationPercent = 60; maxGpuUtilizationPercent = 80; averagePowerDrawW = 80; maxPowerDrawW = 110; averageGraphicsClockMHz = 1900; averageMemoryClockMHz = 7200; averageTemperatureC = 70; maxTemperatureC = 80; averageVramUsedMiB = 5000; maxVramUsedMiB = 5500 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 40 }
     gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 80 }
   },
   [pscustomobject]@{
     elapsedMs = 5000
     actualWorkerCount = 8
-    gpuTelemetry = @{ averagePowerDrawW = 200; maxPowerDrawW = 250; averageTemperatureC = 90; maxTemperatureC = 95; averageVramUsedMiB = 7000; maxVramUsedMiB = 7800 }
+    gpuTelemetry = @{ sampleCount = 5; metricSampleCounts = @{ gpuUtilizationPercent = 5; powerDrawW = 5 }; averagePowerDrawW = 200; maxPowerDrawW = 250; averageTemperatureC = 90; maxTemperatureC = 95; averageVramUsedMiB = 7000; maxVramUsedMiB = 7800 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 160 }
     gpuTelemetryCoverage = @{ status = "low-coverage"; coveragePercent = 20 }
   }
@@ -198,6 +202,18 @@ Assert-Equal $runStats.gpuAverageGraphicsClockMHz.median 1850.0 "Repeated run gr
 Assert-Equal $runStats.gpuAverageMemoryClockMHz.median 7100.0 "Repeated run memory clock median"
 Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
 Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
+Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
+
+$timestampOnlySample = [pscustomobject]@{
+  elapsedMs = 1000
+  actualWorkerCount = 4
+  gpuTelemetry = @{ sampleCount = 5; metricSampleCounts = @{ gpuUtilizationPercent = 0; powerDrawW = 0 } }
+  gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }
+}
+$timestampOnlyStats = Get-BenchmarkRunTelemetryStats @($timestampOnlySample)
+Assert-Equal $timestampOnlyStats.telemetryAcceptedRunCount 0 "Timestamp coverage without GPU metrics must be rejected"
+Assert-Equal $timestampOnlyStats.reliabilityStatus "insufficient-telemetry" "Missing primary GPU metrics must not be reported as reliable"
+
 $singleRunSample = [pscustomobject]@{ elapsedMs = 100; gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }; gpuTelemetry = @{} }
 $singleRunStats = Get-BenchmarkRunTelemetryStats @($singleRunSample)
 Assert-Equal $singleRunStats.runCountStatus "insufficient-runs" "Single run is flagged as insufficient"
