@@ -160,7 +160,10 @@ import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 
 import type { DanmuConfig } from "@biliLive-tools/types";
 import type { Segment } from "@renderer/stores";
-import { parseBilibiliUserscriptChapters } from "./importers/bilibiliUserscriptChapters";
+import {
+  excludeExistingBilibiliChapters,
+  parseBilibiliUserscriptChapters,
+} from "./importers/bilibiliUserscriptChapters";
 
 const clientOptions = useStorage("cut-hotprogress", {
   showSetting: true,
@@ -485,13 +488,29 @@ const importUserscriptChapters = async () => {
     if (files.value !== project) return;
 
     const imported = parseBilibiliUserscriptChapters(content, videoDuration.value);
+    const filtered = excludeExistingBilibiliChapters(imported.chapters, segmentStore.rawCuts);
+    if (filtered.chapters.length === 0) {
+      notice.info({
+        title: "没有新增章节",
+        content: `文件中的 ${imported.chapters.length} 个章节均已存在，未修改当前切片。`,
+        duration: 3000,
+      });
+      return;
+    }
+
+    const duplicateHint = filtered.duplicateCount
+      ? `\n已跳过 ${filtered.duplicateCount} 个重复章节。`
+      : "";
     const [confirmed] = await confirm.warning({
-      content: `识别到《${imported.title || imported.bvid}》P${imported.pageNo ?? "?"} 的 ${imported.chapters.length} 个章节。\n\n将以追加方式导入；当前已有的 ${segmentStore.rawCuts.length} 个片段不会被覆盖。`,
+      content: `识别到《${imported.title || imported.bvid}》P${imported.pageNo ?? "?"} 的 ${imported.chapters.length} 个章节。\n本次将新增 ${filtered.chapters.length} 个章节。${duplicateHint}\n\n现有的 ${segmentStore.rawCuts.length} 个片段会保留；本次导入作为一次撤销操作。`,
     });
     if (!confirmed || files.value !== project) return;
 
-    imported.chapters.forEach((chapter) => segmentStore.addSegment(chapter));
-    notice.success({ title: `已追加导入 ${imported.chapters.length} 个章节`, duration: 2500 });
+    segmentStore.addSegments(filtered.chapters);
+    notice.success({
+      title: `已追加 ${filtered.chapters.length} 个章节` + (filtered.duplicateCount ? `，跳过重复 ${filtered.duplicateCount} 个` : ""),
+      duration: 3000,
+    });
   } catch (error) {
     notice.error({
       title: "油猴章节导入失败",
