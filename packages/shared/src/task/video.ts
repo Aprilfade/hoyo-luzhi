@@ -930,7 +930,10 @@ async function prepareParallelBurn(
     hotProgressFilePath: string | undefined;
     subtitlePath?: string;
   },
-  options: { limitTime?: [] | [string, string] },
+  options: {
+    limitTime?: [] | [string, string];
+    parallelBurnMaxWorkers?: number;
+  },
   ffmpegOptions: FfmpegOptions,
 ): Promise<ParallelBurnLaunchPlan | null> {
   const assFile = files.assFilePath;
@@ -1016,6 +1019,12 @@ async function prepareParallelBurn(
       );
   if (hardware !== "nvenc") {
     maxSegments = Math.min(maxSegments, Math.max(2, Math.min(8, cpuCount - 1)));
+  }
+  if (
+    typeof options.parallelBurnMaxWorkers === "number" &&
+    Number.isFinite(options.parallelBurnMaxWorkers)
+  ) {
+    maxSegments = Math.min(maxSegments, Math.max(2, Math.floor(options.parallelBurnMaxWorkers)));
   }
   const plan = planParallelSegments({
     duration,
@@ -1154,6 +1163,10 @@ export const mergeAssMp4 = async (
     limitTime?: [] | [string, string];
     autoRun?: boolean;
     removeSubtitle?: boolean;
+    /** Benchmark/testing override: bypass adaptive parallel burn and use the original single-process path. */
+    disableParallelBurn?: boolean;
+    /** Benchmark/testing override: cap adaptive parallel burn worker count. */
+    parallelBurnMaxWorkers?: number;
   } = {
     removeOrigin: false,
     startTimestamp: 0,
@@ -1230,7 +1243,9 @@ export const mergeAssMp4 = async (
   // 高密度 / 长视频：按关键帧切段并行渲染，最后无损拼接并复用原始音轨。
   let parallelPlan: ParallelBurnLaunchPlan | null = null;
   try {
-    parallelPlan = await prepareParallelBurn(files, options, ffmpegOptions);
+    if (!options.disableParallelBurn) {
+      parallelPlan = await prepareParallelBurn(files, options, ffmpegOptions);
+    }
   } catch (error) {
     log.warn("prepareParallelBurn failed, fallback to single ffmpeg task", error);
   }
