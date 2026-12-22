@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # Feature branches are validated by pull_request events; running both push
+  # and pull_request for the same head branch caused the two runs to cancel
+  # each other through the shared concurrency group.
   push:
     branches:
-      - "**"
+      - main
   pull_request:
   workflow_dispatch:
 
