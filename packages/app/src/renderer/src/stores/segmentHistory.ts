@@ -43,7 +43,17 @@ export function useHistoryStore<T>({ limit }: { limit: number }) {
 
   const isEmpty = () => history.length === 0;
 
-  return { state, add, undo, redo, clear, isEmpty, history };
+  return {
+    state,
+    add,
+    undo,
+    redo,
+    clear,
+    isEmpty,
+    get history() {
+      return history;
+    },
+  };
 }
 
 /** Reset history to the loaded project's complete snapshot. */
