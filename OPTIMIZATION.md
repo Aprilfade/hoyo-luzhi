@@ -162,3 +162,17 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 比较口径补充：私有素材 runner 使用与应用 `parseXmlObj` 相同的 `fast-xml-parser` 版本和配置，并复刻其事件遍历/分桶方式；它没有 import 完整应用模块执行 `parseXmlFile`，因此不覆盖应用容器、文件读取和 `parseMeta` 的完整运行时集成。元数据比较则按当前 TypeScript 正则 matcher 的规则独立实现。后续需要在应用依赖环境中增加真实入口集成测试。
 
 结论：Rust visitor 已在当前 5 份真实通用录播样本上通过 TypeScript payload parity；这足以进入下一轮边界扩展与转换链验证，但**不构成生产切换批准**。生产默认路径继续保持 TypeScript。
+
+
+## 应用元数据 matcher 的真实调用差分扩展
+
+本轮将 `matchDanmaTimestamp`、`matchRoomId`、`matchTitle`、`matchUser`、`matchPlatform` 与 `matchTimestamp` 提取到无依赖的 `packages/shared/src/task/videoMetadata.ts`。
+
+- `video.ts` 继续导入并 re-export 原有 matcher 名称，保持既有调用方 API。
+- 既有 `video.test.ts` 改为直接测试纯 matcher 模块，并新增平台识别测试。
+- 私有差分 runner 直接从当前功能分支导入这份实际 TypeScript matcher 源码，不再复制 matcher 正则。
+- 保持 `parseMeta` 原先读取 XML 前 30 行的输入窗口；完整 `parseMeta` / Electron 容器仍未在私有 runner 中直接调用。
+- 另有 6 个合成格式探针用于 BililiveRecorder、BLREC、Douyu、OneLiveRec、字段优先级及零时间戳回退；这些探针不计入真实素材样本数。
+- 私有差分报告仅输出 fixture ID、比较字段和通过状态，避免把真实主播名、房间号或元数据值写入 Actions 日志/Artifact。
+
+这项重构的目的不是扩大真实格式覆盖声明，而是消除测试端重复实现 matcher 的漂移风险。
