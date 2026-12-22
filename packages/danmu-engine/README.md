@@ -6,6 +6,7 @@ DanmakuFactory adapter:
 
 - responsive font-size interpolation/extrapolation;
 - legacy DanmakuFactory CLI argument generation;
+- timestamp filtering and offset shifting for regular danmaku and other event types;
 - a JSON stdin/stdout executable contract.
 
 ## Build and test
@@ -17,8 +18,9 @@ cargo test --manifest-path packages/danmu-engine/Cargo.toml
 cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
 ```
 
-The executable reads one JSON DanmuConfig object from stdin and prints an
-object containing args and effectiveConfig to stdout.
+The executable reads one JSON request from stdin and prints JSON to stdout. The default
+operation is `genDanmuArgs`; `processDanmuOffset` accepts `items`, `videoDuration`,
+`startOffset`, and optional `isP` fields and returns the processed `items`.
 
 ## Migration boundary
 
