@@ -53,6 +53,8 @@ async function runRustStreamingSidecar() {
   const lines = createInterface({ input: child.stdout });
   const counts = { danmu: 0, sc: 0, gift: 0, guard: 0 };
   let processMemory: Record<string, number> | null = null;
+  let summaryCounts: typeof counts | null = null;
+  let summarySeen = false;
 
   child.stdin.end(JSON.stringify({
     operation: "streamXmlEvents",
@@ -69,6 +71,8 @@ async function runRustStreamingSidecar() {
         processMemory?: Record<string, number> | null;
       };
       if (item.type === "summary") {
+        summarySeen = true;
+        summaryCounts = item.counts ?? null;
         processMemory = item.processMemory ?? null;
       } else if (item.type === "d") {
         counts.danmu += 1;
@@ -85,6 +89,15 @@ async function runRustStreamingSidecar() {
     throw new Error(`Rust sidecar exited with code ${exitCode}: ${stderr}`);
   }
   const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
+  if (!summarySeen || JSON.stringify(summaryCounts) !== JSON.stringify(expected)) {
+    throw new Error(`Rust summary counts mismatch: ${JSON.stringify({ summaryCounts, expected })}`);
+  }
+  if (process.platform === "win32") {
+    const memoryKeys = ["workingSetBytes", "peakWorkingSetBytes", "privateBytes", "peakPagefileBytes"];
+    if (!processMemory || memoryKeys.some((key) => !Number.isFinite(processMemory?.[key]) || (processMemory?.[key] ?? 0) <= 0)) {
+      throw new Error(`Rust Windows process memory counters missing or invalid: ${JSON.stringify(processMemory)}`);
+    }
+  }
   if (JSON.stringify(counts) !== JSON.stringify(expected)) {
     throw new Error(`Rust event counts mismatch: ${JSON.stringify({ counts, expected })}`);
   }
