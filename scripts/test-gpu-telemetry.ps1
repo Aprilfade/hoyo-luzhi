@@ -59,6 +59,29 @@ $item = [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso 
 Add-GpuTelemetryToSamples @($item) $rows "test.csv"
 Assert-Equal $item.gpuTelemetry.sampleCount 2 "Sample telemetry attachment"
 
+$coverageRows = @()
+foreach ($ms in @(0, 250, 500, 750, 1000)) {
+  $coverageRows += [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime().AddMilliseconds($ms)
+    metrics = @{}
+  }
+}
+$coverage = Get-GpuTelemetryCoverage $coverageRows "2026-12-23T09:00:00Z" "2026-12-23T09:00:01Z" 250
+Assert-Equal $coverage.status "available" "Full sampling coverage status"
+Assert-Equal $coverage.expectedSampleCount 5 "Expected sample count"
+Assert-Equal $coverage.sampleCount 5 "Actual sample count"
+Assert-Equal $coverage.coveragePercent 100 "Sampling coverage percent"
+Assert-Equal $coverage.medianIntervalMs 250 "Median sampling interval"
+Assert-Equal $coverage.maxGapMs 250 "Maximum sampling gap"
+
+$lowCoverageRows = @($coverageRows[0], $coverageRows[4])
+$lowCoverage = Get-GpuTelemetryCoverage $lowCoverageRows "2026-12-23T09:00:00Z" "2026-12-23T09:00:01Z" 250
+Assert-Equal $lowCoverage.status "low-coverage" "Low sampling coverage status"
+Assert-Equal $lowCoverage.coveragePercent 40 "Low sampling coverage percent"
+
+$invalidCoverage = Get-GpuTelemetryCoverage $coverageRows "2026-12-23T09:00:01Z" "2026-12-23T09:00:00Z" 250
+Assert-Equal $invalidCoverage.status "invalid-window" "Invalid coverage window"
+
 $processOk = Get-GpuTelemetryProcessStatus $true $false 0 $true 3
 Assert-Equal $processOk.status "stopped-by-harness" "Expected telemetry process stop"
 Assert-Equal $processOk.validSampleCount 3 "Telemetry valid sample count"
