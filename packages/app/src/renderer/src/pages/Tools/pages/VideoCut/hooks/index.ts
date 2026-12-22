@@ -4,6 +4,7 @@ import { useAppConfig, useSegmentStore, useSubtitles } from "@renderer/stores";
 import { storeToRefs } from "pinia";
 import { showSaveDialog } from "@renderer/utils/fileSystem";
 import { commonApi } from "@renderer/apis";
+import { restoreProjectSubtitles, serializeProjectSubtitles } from "./projectSubtitleMapping";
 
 /**
  * 项目管理 Hook
@@ -56,20 +57,8 @@ export function useProjectManager(
       // 加载字幕数据（如果有）
       subtitleStore.clear();
       if (projectData.subtitles && Array.isArray(projectData.subtitles)) {
-        projectData.subtitles.forEach((subtitle: any) => {
-          const segment = segmentStore.cuts[subtitle.index];
-          if (segment) {
-            subtitleStore.add({
-              sourceId: segment.id,
-              content: subtitle.content,
-            });
-          } else {
-            // 如果没有对应的 segment，作为全局字幕添加
-            subtitleStore.add({
-              sourceId: null,
-              content: subtitle.content,
-            });
-          }
+        restoreProjectSubtitles(projectData.subtitles, segmentStore.cuts).forEach((subtitle) => {
+          subtitleStore.add(subtitle);
         });
       }
     } catch (error) {
@@ -142,13 +131,7 @@ export function useProjectManager(
     const projectData = {
       version: 1,
       mediaFileName: window.path.basename(mediaFileName),
-      subtitles: subtitleStore.items.map(({ sourceId, content }) => {
-        const segmentIndex = segmentStore.cuts.findIndex((segment) => segment.id === sourceId);
-        return {
-          index: segmentIndex >= 0 ? segmentIndex : null,
-          content,
-        };
-      }),
+      subtitles: serializeProjectSubtitles(subtitleStore.items, segmentStore.cuts),
       cutSegments: rawCuts.value.map(({ start, end, name, tags }) => ({
         start,
         end,
