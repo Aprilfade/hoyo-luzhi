@@ -22,17 +22,31 @@ function Get-BenchmarkMetricStats($Values) {
 
 function Get-BenchmarkRunTelemetryStats($Samples) {
   $items = @($Samples)
+  $acceptedItems = @($items | Where-Object {
+    $_.gpuTelemetryCoverage.status -eq "available" -and
+    $null -ne $_.gpuTelemetryCoverage.coveragePercent -and
+    $_.gpuTelemetryCoverage.coveragePercent -ge 80
+  })
+  $rejectedCount = $items.Count - $acceptedItems.Count
+  $reliabilityStatus = if ($items.Count -eq 0) { "no-runs" } elseif ($acceptedItems.Count -eq $items.Count) { "reliable" } elseif ($acceptedItems.Count -eq 0) { "insufficient-telemetry" } else { "partial-telemetry" }
   return [ordered]@{
     runCount = $items.Count
+    telemetryAcceptedRunCount = $acceptedItems.Count
+    telemetryRejectedRunCount = $rejectedCount
+    telemetryMinimumCoveragePercent = 80
+    reliabilityStatus = $reliabilityStatus
     elapsedMs = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.elapsedMs })
-    gpuAveragePowerW = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.averagePowerDrawW })
-    gpuPeakPowerW = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.maxPowerDrawW })
-    gpuAverageTemperatureC = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.averageTemperatureC })
-    gpuPeakTemperatureC = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.maxTemperatureC })
-    gpuAverageVramMiB = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.averageVramUsedMiB })
-    gpuPeakVramMiB = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.maxVramUsedMiB })
-    gpuAveragePowerDeltaW = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetryDeltaFromIdleBefore.averagePowerDrawDeltaW })
+    gpuAveragePowerW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averagePowerDrawW })
+    gpuPeakPowerW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.maxPowerDrawW })
+    gpuAverageTemperatureC = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageTemperatureC })
+    gpuPeakTemperatureC = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.maxTemperatureC })
+    gpuAverageVramMiB = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageVramUsedMiB })
+    gpuPeakVramMiB = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.maxVramUsedMiB })
+    gpuAveragePowerDeltaW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetryDeltaFromIdleBefore.averagePowerDrawDeltaW })
     gpuCoveragePercent = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetryCoverage.coveragePercent })
+    actualWorkerCount = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.actualWorkerCount })
+    ssimAll = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.qualityComparison.ssimAll })
+    ssimVsUniformAll = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.qualityComparison.ssimVsUniformAll })
   }
 }
 
