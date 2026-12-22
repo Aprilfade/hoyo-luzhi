@@ -259,23 +259,45 @@ router.post("/readJson", async (ctx) => {
     ctx.body = "仅允许读取 JSON 文件";
     return;
   }
-  if (!(await fs.pathExists(filepath))) {
-    ctx.status = 400;
-    ctx.body = "文件不存在";
-    return;
+
+  const maxBytes = 20 * 1024 * 1024;
+  const fileHandle = await fs.promises.open(filepath, "r");
+  try {
+    const stat = await fileHandle.stat();
+    if (!stat.isFile()) {
+      ctx.status = 400;
+      ctx.body = "目标不是文件";
+      return;
+    }
+    if (stat.size > maxBytes) {
+      ctx.status = 413;
+      ctx.body = "JSON 文件过大（上限 20 MB）";
+      return;
+    }
+
+    // Read through the opened handle and cap bytes actually consumed. This
+    // also protects against a file growing after the initial stat() check.
+    const buffer = Buffer.allocUnsafe(maxBytes + 1);
+    let bytesRead = 0;
+    while (bytesRead < buffer.length) {
+      const result = await fileHandle.read(
+        buffer,
+        bytesRead,
+        buffer.length - bytesRead,
+        bytesRead,
+      );
+      if (result.bytesRead === 0) break;
+      bytesRead += result.bytesRead;
+    }
+    if (bytesRead > maxBytes) {
+      ctx.status = 413;
+      ctx.body = "JSON 文件过大（上限 20 MB）";
+      return;
+    }
+    ctx.body = buffer.toString("utf-8", 0, bytesRead);
+  } finally {
+    await fileHandle.close();
   }
-  const stat = await fs.stat(filepath);
-  if (!stat.isFile()) {
-    ctx.status = 400;
-    ctx.body = "目标不是文件";
-    return;
-  }
-  if (stat.size > 20 * 1024 * 1024) {
-    ctx.status = 413;
-    ctx.body = "JSON 文件过大（上限 20 MB）";
-    return;
-  }
-  ctx.body = await fs.readFile(filepath, "utf-8");
 });
 router.post("/writeLLC", async (ctx) => {
   const { filepath, content } = ctx.request.body as {
