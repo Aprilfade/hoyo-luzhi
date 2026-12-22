@@ -90,3 +90,45 @@ function Get-GpuTelemetryProcessStatus([bool]$Started, [bool]$ExitedUnexpectedly
   if ($ValidSampleCount -le 0) { return [ordered]@{ status = 'no-valid-samples'; exitCode = $null; validSampleCount = $ValidSampleCount } }
   return [ordered]@{ status = 'stopped-by-harness'; exitCode = $null; validSampleCount = $ValidSampleCount }
 }
+
+
+function Get-GpuTelemetryCoverage($Rows, [string]$StartedAtIso, [string]$FinishedAtIso, [int]$IntervalMs) {
+  if ($IntervalMs -le 0) {
+    return [ordered]@{ status = "invalid-interval"; expectedSampleCount = $null; sampleCount = 0; coveragePercent = $null; medianIntervalMs = $null; maxGapMs = $null }
+  }
+  try {
+    $start = [DateTimeOffset]::Parse($StartedAtIso).UtcDateTime
+    $finish = [DateTimeOffset]::Parse($FinishedAtIso).UtcDateTime
+    if ($finish -lt $start) { throw "Reversed telemetry window." }
+  } catch {
+    return [ordered]@{ status = "invalid-window"; expectedSampleCount = $null; sampleCount = 0; coveragePercent = $null; medianIntervalMs = $null; maxGapMs = $null }
+  }
+  $selected = @($Rows | Where-Object { $null -ne $_.timestampUtc -and $_.timestampUtc -ge $start -and $_.timestampUtc -le $finish } | Sort-Object timestampUtc)
+  $durationMs = ($finish - $start).TotalMilliseconds
+  $expected = [math]::Max(1, [math]::Floor($durationMs / $IntervalMs) + 1)
+  $coverage = if ($expected -gt 0) { [math]::Round([math]::Min(100, ($selected.Count / $expected) * 100), 2) } else { $null }
+  $gaps = @()
+  for ($i = 1; $i -lt $selected.Count; $i++) {
+    $gaps += ($selected[$i].timestampUtc - $selected[$i - 1].timestampUtc).TotalMilliseconds
+  }
+  $medianGap = $null
+  $maxGap = $null
+  if ($gaps.Count -gt 0) {
+    $orderedGaps = @($gaps | Sort-Object)
+    $middle = [math]]::Floor($orderedGaps.Count / 2)
+    if (($orderedGaps.Count % 2) -eq 1) { $medianGap = $orderedGaps[$middle] }
+    else { $medianGap = ($orderedGaps[$middle - 1] + $orderedGaps[$middle]) / 2 }
+    $medianGap = [math]::Round($medianGap, 2)
+    $maxGap = [math]::Round(($gaps | Measure-Object -Maximum).Maximum, 2)
+  }
+  $status = if ($selected.Count -eq 0) { "no-samples" } elseif ($coverage -lt 50 -or ($null -ne $maxGap -and $maxGap -gt ($IntervalMs * 4))) { "low-coverage" } else { "available" }
+  return [ordered]@{
+    status = $status
+    expectedSampleCount = [int]$expected
+    sampleCount = $selected.Count
+    coveragePercent = $coverage
+    medianIntervalMs = $medianGap
+    maxGapMs = $maxGap
+    requestedIntervalMs = $IntervalMs
+  }
+}
