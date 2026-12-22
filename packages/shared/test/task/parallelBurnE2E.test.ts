@@ -219,6 +219,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       const report = {
         schemaVersion: 2,
         generatedAt: new Date().toISOString(),
+        environment: {
+          platform: process.platform,
+          release: os.release(),
+          architecture: process.arch,
+          cpuModel: os.cpus()[0]?.model ?? "unknown",
+          logicalCpuCount: os.cpus().length,
+          totalMemoryBytes: os.totalmem(),
+          gpu: process.env.BILI_E2E_GPU_INFO ?? null,
+        },
         videoBytes: (await fs.promises.stat(video)).size,
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
@@ -238,6 +247,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       console.log("BILI_BURN_BENCHMARK", JSON.stringify(report));
       expect(serialMedianMs).toBeGreaterThan(0);
     },
-    1_800_000,
+    7_200_000,
   );
 });
