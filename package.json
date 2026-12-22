@@ -17,6 +17,7 @@
     "preinstall": "npx only-allow pnpm",
     "install:bin": "node ./scripts/install-bin.js",
     "install:models": "node ./scripts/install-models.js",
+    "build:danmu-engine": "node scripts/build-danmu-engine.js",
     "github-ci-pnpm-update": "node ./scripts/github-ci-pnpm-update.js",
     "test": "vitest run",
     "format": "prettier . --write"
