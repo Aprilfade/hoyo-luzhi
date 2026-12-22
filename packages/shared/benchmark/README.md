@@ -1,6 +1,6 @@
 # 弹幕 XML 性能基准
 
-这是一个**手动运行**的 Node.js 性能剖析脚本，不属于普通单元测试。CI 只用很小的合成样本执行 smoke test，不将云端耗时当作性能结论。
+这是一个**手动运行**的 Vitest 性能剖析测试，不属于普通单元测试。CI 只用很小的合成样本执行 smoke test，不将云端耗时当作性能结论。
 
 ## 运行
 
@@ -36,7 +36,7 @@ DANMU_XML_BENCH_COUNT=50000 DANMU_XML_BENCH_RAW_BYTES=512 DANMU_XML_BENCH_ITERAT
 - `processXmlItems()`：默认分桶，以及自定义 filter 的处理成本。
 - `generateMergedXmlContent()`：自定义过滤后的 XML 重新序列化成本。
 
-准备阶段会输出合成输入字节数、各类记录数和当前 heap/RSS 快照。脚本会预热一次，随后按配置重复测量并输出每个阶段的中位数、最小值和最大值；同时记录 Node 版本、平台、输入大小和 heap/RSS 快照。
+准备阶段会输出合成输入字节数、各类记录数和当前 heap/RSS 快照。每个阶段预热一次，随后按配置重复测量并输出中位数、最小值和最大值；同时记录 Node 版本、平台、输入大小和 heap/RSS 快照。
 
 ## 限制
 
