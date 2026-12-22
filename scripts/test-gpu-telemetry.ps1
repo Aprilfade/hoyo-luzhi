@@ -79,6 +79,27 @@ Assert-Equal $parallelItem.gpuTelemetryAttribution.sharedAcrossWorkers $true "Pa
 Assert-Equal $parallelItem.gpuTelemetryAttribution.actualWorkerCount 4 "Actual worker count attribution metadata"
 Assert-Equal $parallelItem.gpuTelemetryAttribution.perWorkerGpuAttributionAvailable $false "Parallel GPU data is not per-worker"
 
+$idleBaseline = [ordered]@{
+  status = "available"
+  averagePowerDrawW = 40.0
+  averageTemperatureC = 60.0
+  averageGpuUtilizationPercent = 10.0
+  averageVramUsedMiB = 3500.0
+}
+$deltaItem = [pscustomobject]@{
+  startedAtIso = "2026-12-23T09:00:00Z"
+  finishedAtIso = "2026-12-23T09:00:01Z"
+  actualWorkerCount = 4
+  workerLimit = 4
+}
+Add-GpuTelemetryToSamples @($deltaItem) $rows "test.csv" 250 $idleBaseline
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.baselineStatus "available" "Idle baseline status"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averagePowerDrawDeltaW 15.0 "Average power delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageTemperatureDeltaC 15.0 "Average temperature delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageGpuUtilizationDeltaPercent 65.0 "GPU utilization delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageVramUsedDeltaMiB 1500.0 "VRAM delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.scope "whole-gpu-task-window-vs-pre-run-idle" "Idle delta scope"
+
 $coverageRows = @()
 foreach ($ms in @(0, 250, 500, 750, 1000)) {
   $coverageRows += [pscustomobject]@{
