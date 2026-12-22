@@ -13,7 +13,7 @@ permissions:
 jobs:
   shared-tests:
     name: Shared package typecheck and unit tests
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -30,7 +30,7 @@ jobs:
           node-version: "24.18.0"
           cache: pnpm
 
-      - name: Install dependencies (CPU-only cloud CI)
+      - name: Install dependencies (Windows CI)
         run: pnpm install --no-frozen-lockfile --ignore-scripts
 
       - name: Typecheck shared package
@@ -49,12 +49,12 @@ jobs:
         run: pnpm run benchmark:danmu-xml
 
       # Manual GPU E2E test (packages/shared/test/task/parallelBurnE2E.test.ts) is skipped by default.
-      # Hosted runners have no NVIDIA GPU / NVENC; run it on a self-hosted Windows GPU runner or
-      # a Windows GPU cloud host (see CLOUD_DEV.md and OPTIMIZATION.md).
+      # Hosted Windows runners may not have NVIDIA GPU / NVENC; run it on a self-hosted Windows GPU runner
+      # or a Windows GPU cloud host (see CLOUD_DEV.md and OPTIMIZATION.md).
 
   rust-danmu-engine:
     name: Rust danmaku engine tests
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - name: Checkout
