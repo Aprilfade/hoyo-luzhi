@@ -144,6 +144,8 @@ ffmpeg支持8.0
 - [x] 单请求失败、文件不存在及 JSON 格式错误以 error record 返回，不主动终止进程；请求行限制 8 MiB。
 - [x] 增加集成测试：同一进程连续处理错误请求、普通结果、四类 XML 事件流及 shutdown。
 - [x] 实现 opt-in Node PersistentDanmuSidecar 客户端：requestId 分发、NDJSON 解帧、事件回调、超时、进程退出时拒绝待处理请求及优雅关闭；Windows CI 集成测试验证。
-- [ ] 明确取消语义。当前 Rust server 顺序处理请求；客户端超时只停止等待，不会取消 Rust 正在执行的操作，也不支持并行执行。
-- [ ] 增加 sidecar 崩溃重启策略、优雅退出和 Windows Electron resources/installer 集成。
+- [ ] 明确取消语义。当前 Rust server 顺序处理请求；客户端超时只停止等待，不会取消 Rust 正在执行的操作，也不支持并行执行。优先评估进程隔离式取消，避免一次取消误杀其他请求。
+- [x] 增加 opt-in RestartingDanmuSidecar：仅对显式允许的纯操作在意外退出后重试一次；流式事件已交付后不重试，避免重复回调。
+- [x] Node 端写入前限制请求体 8 MiB；Rust 服务端改为有界逐行读取，超限行被完整丢弃后继续处理下一条请求。
+- [ ] 对 sidecar 崩溃重启策略做 Windows 故障注入验收，并完成 Electron resources/installer 集成。
 - [ ] 完成以上生命周期验收前，生产仍使用 TypeScript。
