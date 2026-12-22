@@ -283,7 +283,7 @@ $completeReport = [pscustomobject]@{
   parallel = [pscustomobject]@{ "4" = $completeTier }
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
-Assert-Equal (Assert-BenchmarkReportCompleteness $completeReport 3) $true "Complete report accepted"
+Assert-Equal (Assert-BenchmarkReportCompleteness $completeReport 3 @(4)) $true "Complete report accepted"
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
 $missingSsimReport = [pscustomobject]@{
@@ -292,7 +292,7 @@ $missingSsimReport = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 $missingSsimRejected = $false
-try { [void](Assert-BenchmarkReportCompleteness $missingSsimReport 3) } catch { $missingSsimRejected = $true }
+try { [void](Assert-BenchmarkReportCompleteness $missingSsimReport 3 @(4)) } catch { $missingSsimRejected = $true }
 Assert-Equal $missingSsimRejected $true "Report without SSIM is rejected"
 
 $shortRunTier = [pscustomobject]@{ samples = @($completeSamples[0]); qualityComparison = @{ ssimAll = 0.99 } }
@@ -302,7 +302,7 @@ $shortRunReport = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 $shortRunRejected = $false
-try { [void](Assert-BenchmarkReportCompleteness $shortRunReport 3) } catch { $shortRunRejected = $true }
+try { [void](Assert-BenchmarkReportCompleteness $shortRunReport 3 @(4)) } catch { $shortRunRejected = $true }
 Assert-Equal $shortRunRejected $true "Report with too few measured runs is rejected"
 
 $wrongSchemaReport = [pscustomobject]@{
@@ -311,7 +311,56 @@ $wrongSchemaReport = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 $wrongSchemaRejected = $false
-try { [void](Assert-BenchmarkReportCompleteness $wrongSchemaReport 3) } catch { $wrongSchemaRejected = $true }
+try { [void](Assert-BenchmarkReportCompleteness $wrongSchemaReport 3 @(4)) } catch { $wrongSchemaRejected = $true }
 Assert-Equal $wrongSchemaRejected $true "Unsupported report schema is rejected"
+
+$missingWorkerMatrixReport = [pscustomobject]@{
+  schemaVersion = 4
+  parallel = [pscustomobject]@{ "2" = $completeTier; "4" = $completeTier }
+  workloadBalanced = [pscustomobject]@{ "2" = $completeTier; "4" = $completeTier }
+}
+$missingWorkerMatrixRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $missingWorkerMatrixReport 3 @(2, 4, 6)) } catch { $missingWorkerMatrixRejected = $true }
+Assert-Equal $missingWorkerMatrixRejected $true "Incomplete worker matrix is rejected"
+
+$invalidWorkerSample = [pscustomobject]@{
+  startedAtIso = "2026-12-23T09:00:00Z"
+  finishedAtIso = "2026-12-23T09:00:01Z"
+  elapsedMs = 1000
+  workerLimit = 4
+  actualWorkerCount = 5
+}
+$invalidWorkerTier = [pscustomobject]@{
+  samples = @($invalidWorkerSample, $completeSamples[1], $completeSamples[2])
+  qualityComparison = @{ ssimAll = 0.99 }
+}
+$invalidWorkerReport = [pscustomobject]@{
+  schemaVersion = 4
+  parallel = [pscustomobject]@{ "4" = $invalidWorkerTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+$invalidWorkerRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $invalidWorkerReport 3 @(4)) } catch { $invalidWorkerRejected = $true }
+Assert-Equal $invalidWorkerRejected $true "Actual worker count above configured limit is rejected"
+
+$wrongWorkerLimitSample = [pscustomobject]@{
+  startedAtIso = "2026-12-23T09:00:00Z"
+  finishedAtIso = "2026-12-23T09:00:01Z"
+  elapsedMs = 1000
+  workerLimit = 2
+  actualWorkerCount = 2
+}
+$wrongWorkerTier = [pscustomobject]@{
+  samples = @($wrongWorkerLimitSample, $completeSamples[1], $completeSamples[2])
+  qualityComparison = @{ ssimAll = 0.99 }
+}
+$wrongWorkerReport = [pscustomobject]@{
+  schemaVersion = 4
+  parallel = [pscustomobject]@{ "4" = $wrongWorkerTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+$wrongWorkerRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $wrongWorkerReport 3 @(4)) } catch { $wrongWorkerRejected = $true }
+Assert-Equal $wrongWorkerRejected $true "Sample worker limit mismatch is rejected"
 
 Write-Host "GPU telemetry helper tests passed."
