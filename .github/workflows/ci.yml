@@ -55,6 +55,14 @@ jobs:
         run: node ../../node_modules/vitest/vitest.mjs run
 
 
+      - name: Typecheck HTTP package
+        working-directory: packages/http
+        run: pnpm run typecheck
+
+      - name: Run HTTP package tests
+        working-directory: packages/http
+        run: pnpm run test
+
       - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
         env:
