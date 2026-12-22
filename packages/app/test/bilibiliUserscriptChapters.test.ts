@@ -132,6 +132,20 @@ describe("excludeExistingBilibiliChapters", () => {
     { start: 30, end: 40, name: "第三段", checked: true as const },
   ];
 
+  it("imports every valid chapter into an empty project", () => {
+    const result = excludeExistingBilibiliChapters(chapters, []);
+    expect(result.chapters).toEqual(chapters);
+    expect(result.duplicateCount).toBe(0);
+  });
+
+  it("makes a repeated import of the same file a no-op after the first import", () => {
+    const firstImport = excludeExistingBilibiliChapters(chapters, []);
+    const secondImport = excludeExistingBilibiliChapters(chapters, firstImport.chapters);
+    expect(firstImport.chapters).toHaveLength(3);
+    expect(secondImport.chapters).toHaveLength(0);
+    expect(secondImport.duplicateCount).toBe(3);
+  });
+
   it("skips chapters already present in the current project", () => {
     const result = excludeExistingBilibiliChapters(chapters, [
       { start: 10, end: 20, name: "第一段" },
