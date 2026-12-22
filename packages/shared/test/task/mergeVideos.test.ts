@@ -93,7 +93,7 @@ describe("视频合并输出路径", () => {
       unexpected: ["-c", "copy"],
     },
   ])("将重新编码选项实际应用到 FFmpeg 命令（reencode=$reencode）", async ({ reencode, expected, unexpected }) => {
-    await mergeVideos(inputs, { ...options, reencode });
+    await mergeVideos(inputs, { ...options, output: path.join(dir, "encoded-output.mp4"), reencode });
 
     const queuedTask = vi.mocked(taskQueue.addTask).mock.calls[0]?.[0] as {
       command?: { _getArguments: () => string[] };
