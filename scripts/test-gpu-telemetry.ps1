@@ -164,21 +164,38 @@ Assert-Equal $emptyMetricStats.median $null "Empty metric stats median"
 $runStats = Get-BenchmarkRunTelemetryStats @(
   [pscustomobject]@{
     elapsedMs = 1000
+    actualWorkerCount = 2
+    qualityComparison = @{ ssimAll = 0.99; ssimVsUniformAll = 1.0 }
     gpuTelemetry = @{ averagePowerDrawW = 60; maxPowerDrawW = 90; averageTemperatureC = 65; maxTemperatureC = 75; averageVramUsedMiB = 4000; maxVramUsedMiB = 4500 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 20 }
-    gpuTelemetryCoverage = @{ coveragePercent = 100 }
+    gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }
   },
   [pscustomobject]@{
     elapsedMs = 1200
+    actualWorkerCount = 4
+    qualityComparison = @{ ssimAll = 0.98; ssimVsUniformAll = 0.995 }
     gpuTelemetry = @{ averagePowerDrawW = 80; maxPowerDrawW = 110; averageTemperatureC = 70; maxTemperatureC = 80; averageVramUsedMiB = 5000; maxVramUsedMiB = 5500 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 40 }
-    gpuTelemetryCoverage = @{ coveragePercent = 80 }
+    gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 80 }
+  },
+  [pscustomobject]@{
+    elapsedMs = 5000
+    actualWorkerCount = 8
+    qualityComparison = @{ ssimAll = 0.50; ssimVsUniformAll = 0.50 }
+    gpuTelemetry = @{ averagePowerDrawW = 200; maxPowerDrawW = 250; averageTemperatureC = 90; maxTemperatureC = 95; averageVramUsedMiB = 7000; maxVramUsedMiB = 7800 }
+    gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 160 }
+    gpuTelemetryCoverage = @{ status = "low-coverage"; coveragePercent = 20 }
   }
 )
-Assert-Equal $runStats.runCount 2 "Repeated run stats count"
-Assert-Equal $runStats.elapsedMs.median 1100.0 "Repeated run elapsed median"
-Assert-Equal $runStats.elapsedMs.standardDeviation 100.0 "Repeated run elapsed deviation"
-Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median"
-Assert-Equal $runStats.gpuCoveragePercent.min 80.0 "Repeated run minimum GPU coverage"
+Assert-Equal $runStats.runCount 3 "Repeated run stats count"
+Assert-Equal $runStats.telemetryAcceptedRunCount 2 "Only sufficiently sampled runs accepted"
+Assert-Equal $runStats.telemetryRejectedRunCount 1 "Low-coverage run rejected"
+Assert-Equal $runStats.reliabilityStatus "partial-telemetry" "Partial telemetry reliability status"
+Assert-Equal $runStats.elapsedMs.median 1200.0 "Repeated run elapsed median"
+Assert-Equal $runStats.elapsedMs.standardDeviation 1885.618 "Repeated run elapsed deviation"
+Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median excludes low coverage"
+Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
+Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
+Assert-Equal $runStats.ssimAll.median 0.98 "SSIM median across repeated runs"
 
 Write-Host "GPU telemetry helper tests passed."
