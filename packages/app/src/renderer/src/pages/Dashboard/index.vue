@@ -268,6 +268,81 @@
       </div>
     </n-card>
 
+    <n-card class="leaderboard-card" :bordered="false">
+      <template #header>
+        <div class="leaderboard-heading">
+          <div>
+            <h2>主播数据排行榜</h2>
+            <span class="streamer-section-caption">根据录制历史聚合，最多显示前 10 位</span>
+          </div>
+          <div class="leaderboard-actions">
+            <n-select
+              v-model:value="leaderboardRange"
+              size="small"
+              :options="[
+                { label: '最近 7 天', value: '7' },
+                { label: '最近 30 天', value: '30' },
+                { label: '最近 90 天', value: '90' },
+                { label: '全部时间', value: 'all' },
+              ]"
+              @update:value="refreshLeaderboard"
+            />
+            <n-select
+              v-model:value="leaderboardOrder"
+              size="small"
+              :options="leaderboardOrderOptions"
+              @update:value="refreshLeaderboard"
+            />
+            <n-button size="small" secondary :loading="leaderboardLoading" @click="refreshLeaderboard">
+              刷新
+            </n-button>
+          </div>
+        </div>
+      </template>
+
+      <div v-if="leaderboardLoading && leaderboard.length === 0" class="leaderboard-state">
+        正在加载主播统计…
+      </div>
+      <n-alert v-else-if="leaderboardError" type="warning" :show-icon="true">
+        <div class="leaderboard-error">
+          <span>{{ leaderboardError }}</span>
+          <n-button size="small" secondary @click="refreshLeaderboard">重试</n-button>
+        </div>
+      </n-alert>
+      <n-empty v-else-if="leaderboard.length === 0" description="当前时间范围内暂无录制统计" />
+      <div v-else class="leaderboard-list" :aria-busy="leaderboardLoading">
+        <div v-for="(item, index) in leaderboard" :key="item.streamerId" class="leaderboard-row">
+          <span class="leaderboard-rank">{{ index + 1 }}</span>
+          <div class="leaderboard-identity">
+            <strong>{{ item.name || item.roomId }}</strong>
+            <span>{{ item.platform }} · 房间 {{ item.roomId }}</span>
+          </div>
+          <div class="leaderboard-metrics">
+            <strong v-if="leaderboardOrder === 'totalDuration'">
+              {{ formatLeaderboardDuration(item.totalDuration) }}
+            </strong>
+            <strong v-else-if="leaderboardOrder === 'sessionCount'">
+              {{ item.sessionCount.toLocaleString() }} 场
+            </strong>
+            <strong v-else-if="leaderboardOrder === 'totalDanmaNum'">
+              {{ item.totalDanmaNum.toLocaleString() }} 条
+            </strong>
+            <strong v-else>
+              {{ item.totalInteractNum.toLocaleString() }}
+            </strong>
+            <span>{{ item.clipCount }} 个录制片段</span>
+          </div>
+          <button
+            type="button"
+            class="leaderboard-open"
+            @click="router.push({ name: 'streamerDetail', query: { recorderId: String(item.streamerId) } })"
+          >
+            查看
+          </button>
+        </div>
+      </div>
+    </n-card>
+
     <!-- 操作按钮区域 -->
     <n-card title="快捷操作" class="action-card">
       <div class="action-buttons">
@@ -374,7 +449,7 @@
 </template>
 
 <script setup lang="ts">
-import { commonApi, recoderApi } from "@renderer/apis";
+import { commonApi, recoderApi, recordHistoryApi } from "@renderer/apis";
 import { useConfirm } from "@renderer/hooks";
 import { useRouter } from "vue-router";
 import { useQueueStore } from "@renderer/stores";
@@ -472,6 +547,65 @@ const viewDashboardStreamer = (item: DashboardStreamer) => {
   });
 };
 
+type LeaderboardOrder =
+  | "totalDuration"
+  | "sessionCount"
+  | "totalDanmaNum"
+  | "totalInteractNum";
+
+const leaderboard = ref<recordHistoryApi.StreamerLeaderboardItem[]>([]);
+const leaderboardLoading = ref(false);
+const leaderboardError = ref("");
+const leaderboardRange = ref<"7" | "30" | "90" | "all">("30");
+const leaderboardOrder = ref<LeaderboardOrder>("totalDuration");
+let leaderboardRequestId = 0;
+
+const leaderboardOrderOptions = [
+  { label: "录制时长", value: "totalDuration" },
+  { label: "直播场次", value: "sessionCount" },
+  { label: "弹幕数量", value: "totalDanmaNum" },
+  { label: "互动数量", value: "totalInteractNum" },
+];
+
+const formatLeaderboardDuration = (seconds: number) => {
+  const safeSeconds = Math.max(0, Math.floor(seconds || 0));
+  const hours = Math.floor(safeSeconds / 3600);
+  const minutes = Math.floor((safeSeconds % 3600) / 60);
+  return hours > 0 ? `${hours}小时${minutes}分钟` : `${minutes}分钟`;
+};
+
+const loadLeaderboard = async () => {
+  const requestId = ++leaderboardRequestId;
+  leaderboardLoading.value = true;
+  leaderboardError.value = "";
+  const now = Date.now();
+  const days = Number(leaderboardRange.value);
+  try {
+    const result = await recordHistoryApi.getStreamerLeaderboard({
+      page: 1,
+      pageSize: 10,
+      startTime: leaderboardRange.value === "all" ? undefined : now - days * 24 * 60 * 60 * 1000,
+      endTime: now + 1,
+      orderBy: leaderboardOrder.value,
+    });
+    if (requestId !== leaderboardRequestId) return;
+    leaderboard.value = result.data;
+  } catch (error) {
+    console.error("获取主播排行榜失败:", error);
+    if (requestId === leaderboardRequestId) {
+      leaderboardError.value = "排行榜加载失败，请重试。";
+    }
+  } finally {
+    if (requestId === leaderboardRequestId) {
+      leaderboardLoading.value = false;
+    }
+  }
+};
+
+const refreshLeaderboard = () => {
+  void loadLeaderboard();
+};
+
 const quenuStore = useQueueStore();
 const runningTaskNum = computed(() => quenuStore.runningTaskNum);
 const statistics = ref<{
@@ -508,6 +642,7 @@ const getTime = async () => {
 const refreshDashboard = () => {
   getTime();
   getDashboardStreamers();
+  loadLeaderboard();
 };
 
 const now = ref(Date.now());
@@ -556,6 +691,7 @@ async function getRunningTaskNum() {
 onActivated(() => {
   getTime();
   getDashboardStreamers();
+  loadLeaderboard();
   createInterval();
   getRunningTaskNum();
 });
@@ -823,6 +959,142 @@ const navigateToQueue = () => {
     font-size: 18px;
   }
 }
+.leaderboard-card {
+  margin-bottom: 24px;
+}
+
+.leaderboard-heading,
+.leaderboard-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.leaderboard-heading {
+  justify-content: space-between;
+
+  h2 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+
+.leaderboard-actions {
+  justify-content: flex-end;
+
+  :deep(.n-select) {
+    width: 132px;
+  }
+}
+
+.leaderboard-state {
+  padding: 24px 0;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.leaderboard-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.leaderboard-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+}
+
+.leaderboard-rank {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--hover-color);
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.leaderboard-identity,
+.leaderboard-metrics {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.leaderboard-identity {
+  flex: 1;
+
+  strong {
+    overflow: hidden;
+    color: var(--text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  span,
+  & + span {
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+}
+
+.leaderboard-metrics {
+  align-items: flex-end;
+  text-align: right;
+
+  strong {
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  span {
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+}
+
+.leaderboard-open {
+  border: 0;
+  background: transparent;
+  color: var(--primary-color);
+  cursor: pointer;
+  font: inherit;
+}
+
+@media (max-width: 720px) {
+  .leaderboard-heading,
+  .leaderboard-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .leaderboard-actions :deep(.n-select) {
+    width: 100%;
+  }
+
+  .leaderboard-row {
+    gap: 8px;
+    padding: 10px 8px;
+  }
+}
+
 .streamer-management-card {
   margin-bottom: 24px;
 }
