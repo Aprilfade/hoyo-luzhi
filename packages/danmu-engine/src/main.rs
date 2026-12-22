@@ -1,3 +1,5 @@
+mod server;
+
 use bililive_danmu_engine::{gen_danmu_args, parse_xml_metadata, process_danmu_offset, visit_xml_events};
 use serde_json::{json, Value};
 use std::fs::File;
@@ -96,6 +98,14 @@ fn open_xml_input(request: &Value) -> File {
 }
 
 fn main() {
+    if std::env::args().any(|arg| arg == "--server") {
+        if let Err(error) = server::run_server() {
+            eprintln!("sidecar server failed: {error}");
+            std::process::exit(2);
+        }
+        return;
+    }
+
     let mut input = String::new();
     if let Err(error) = io::stdin().read_to_string(&mut input) {
         eprintln!("failed to read input: {error}");
