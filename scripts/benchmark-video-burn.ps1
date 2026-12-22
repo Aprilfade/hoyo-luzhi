@@ -14,6 +14,12 @@ param(
 
   [string]$WorkerCounts = "2,4,6,8,10",
 
+  [ValidateRange(1, 60)]
+  [int]$MinSegmentSeconds = 3,
+
+  [ValidateRange(1, 16)]
+  [int]$EncoderThreads = 6,
+
   [switch]$IncludeHotProgress,
 
   [string]$ReportDirectory = "",
@@ -119,6 +125,8 @@ try {
       $env:BILI_E2E_FFMPEG = $FfmpegPath
       $env:BILI_E2E_FFPROBE = $FfprobePath
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
+      $env:BILI_E2E_MIN_SEGMENT_SECONDS = [string]$MinSegmentSeconds
+      $env:BILI_E2E_ENCODER_THREADS = [string]$EncoderThreads
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
@@ -150,6 +158,8 @@ try {
       Write-Host "Video: $video"
       Write-Host "ASS: $ass"
       Write-Host "Workers: $WorkerCounts"
+      Write-Host "Minimum segment: $MinSegmentSeconds seconds"
+      Write-Host "Encoder threads: $EncoderThreads"
       Write-Host "Report: $report"
 
       try {
@@ -201,12 +211,22 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      if ($null -eq $result.benchmarkTuning -or
+          [int]$result.benchmarkTuning.minSegmentDurationSeconds -ne $MinSegmentSeconds -or
+          [int]$result.benchmarkTuning.requestedEncoderThreads -ne $EncoderThreads) {
+        throw "Benchmark report tuning values do not match the requested harness configuration."
+      }
+      if ([int]$result.encoder.encoderThreads -ne $EncoderThreads) {
+        throw "Benchmark report encoderThreads does not match the requested harness configuration."
+      }
       [void](Assert-BenchmarkReportCompleteness $result 3 @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() }))
       $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
         case = $caseName
         runMode = $runMode
         includesHotProgress = ($runMode -eq "with-hot")
         configuredWorkerLimits = @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() })
+        minSegmentDurationSeconds = $MinSegmentSeconds
+        requestedEncoderThreads = $EncoderThreads
         plannerSaturationProbeLimit = 10
         note = "Worker limit 10 is a planner saturation probe and is not eligible for a default recommendation."
       }) -Force
@@ -372,6 +392,8 @@ try {
   Remove-Item Env:BILI_E2E_FFMPEG -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_FFPROBE -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_MIN_SEGMENT_SECONDS -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_ENCODER_THREADS -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_GPU_INFO -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_SYSTEM_INFO -ErrorAction SilentlyContinue

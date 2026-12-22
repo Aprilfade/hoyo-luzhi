@@ -949,6 +949,8 @@ async function prepareParallelBurn(
     parallelBurnMaxWorkers?: number;
     /** Benchmark-only opt-in: balance keyframe segments using ASS window workload. */
     parallelBurnStrategy?: "uniform" | "workload";
+    /** Benchmark/testing override for the minimum segment duration; production default remains 3s. */
+    parallelBurnMinSegmentDuration?: number;
   },
   ffmpegOptions: FfmpegOptions,
 ): Promise<ParallelBurnLaunchPlan | null> {
@@ -1042,12 +1044,20 @@ async function prepareParallelBurn(
   ) {
     maxSegments = Math.min(maxSegments, Math.max(2, Math.floor(options.parallelBurnMaxWorkers)));
   }
+  const requestedMinSegmentDuration = options.parallelBurnMinSegmentDuration;
+  const minSegmentDuration =
+    typeof requestedMinSegmentDuration === "number" &&
+    Number.isFinite(requestedMinSegmentDuration) &&
+    requestedMinSegmentDuration >= 1 &&
+    requestedMinSegmentDuration <= 60
+      ? requestedMinSegmentDuration
+      : 3;
   const planOptions = {
     duration,
     startTime,
     keyframeTimes,
     maxSegments,
-    minSegmentDuration: 3,
+    minSegmentDuration,
   };
   const plan =
     options.parallelBurnStrategy === "workload"
@@ -1199,6 +1209,8 @@ export const mergeAssMp4 = async (
     parallelBurnMaxWorkers?: number;
     /** Benchmark-only opt-in; production default remains uniform keyframe planning. */
     parallelBurnStrategy?: "uniform" | "workload";
+    /** Benchmark/testing override (1..60s); production default remains 3s. */
+    parallelBurnMinSegmentDuration?: number;
   } = {
     removeOrigin: false,
     startTimestamp: 0,
