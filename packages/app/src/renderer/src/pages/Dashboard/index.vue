@@ -573,7 +573,7 @@ const leaderboardOrderOptions = [
   { label: "录制时长", value: "totalDuration" },
   { label: "直播场次", value: "sessionCount" },
   { label: "弹幕数量", value: "totalDanmaNum" },
-  { label: "互动数量", value: "totalInteractNum" },
+  { label: "互动人数", value: "totalInteractNum" },
 ];
 
 const formatLeaderboardDuration = (seconds: number) => {
