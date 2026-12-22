@@ -3,7 +3,9 @@ import { copyFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { verifyWindowsSidecar } from "../packages/app/build/verify-danmu-engine.cjs";
+import sidecarVerifier from "../packages/app/build/verify-danmu-engine.cjs";
+
+const { verifyWindowsSidecar } = sidecarVerifier;
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
