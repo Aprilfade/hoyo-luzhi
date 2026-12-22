@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "packages/app/**"
+      - "packages/http/**"
+      - "packages/shared/src/db/**"
       - "packages/danmu-engine/**"
       - "packages/shared/src/task/danmuEngineSidecar.ts"
       - "scripts/build-danmu-engine.js"
@@ -18,6 +20,8 @@ on:
       - main
     paths:
       - "packages/app/**"
+      - "packages/http/**"
+      - "packages/shared/src/db/**"
       - "packages/danmu-engine/**"
       - "packages/shared/src/task/danmuEngineSidecar.ts"
       - "scripts/build-danmu-engine.js"
