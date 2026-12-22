@@ -7,6 +7,10 @@ describe("RecordHistoryModel.getDashboardStats", () => {
 
   const createModel = () => {
     db = new Database(":memory:");
+    // record_history declares a foreign key to streamer; provide the minimal
+    // referenced table so these tests exercise the real insert path.
+    db.exec("CREATE TABLE streamer (id INTEGER PRIMARY KEY)");
+    db.prepare("INSERT INTO streamer (id) VALUES (1), (2)").run();
     return new RecordHistoryModel({ db });
   };
 
