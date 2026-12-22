@@ -105,6 +105,16 @@ foreach ($threads in $threadValues) {
         $samples = @($worker.Value.samples)
         $firstSample = if ($samples.Count -gt 0) { $samples[0] } else { $null }
         $telemetry = $worker.Value.runTelemetryStats
+        $actualWorkerCount = $null
+        if ($null -ne $firstSample) {
+          $actualWorkerCount = $firstSample.actualWorkerCount
+        }
+        $telemetryReliability = "missing"
+        $telemetryAcceptedRuns = 0
+        if ($null -ne $telemetry) {
+          $telemetryReliability = $telemetry.reliabilityStatus
+          $telemetryAcceptedRuns = $telemetry.telemetryAcceptedRunCount
+        }
         $summaryRows += [pscustomobject]@{
           encoderThreads = $threads
           minSegmentSeconds = $MinSegmentSeconds
@@ -112,13 +122,13 @@ foreach ($threads in $threadValues) {
           runMode = $report.benchmarkContext.runMode
           strategy = $strategyName
           workerLimit = [int]$worker.Name
-          actualWorkerCount = if ($null -ne $firstSample) { $firstSample.actualWorkerCount } else { $null }
+          actualWorkerCount = $actualWorkerCount
           measuredRuns = $samples.Count
           medianMs = $worker.Value.medianMs
           speedupVsSerial = $worker.Value.speedupVsSerial
           ssimAll = $worker.Value.qualityComparison.ssimAll
-          telemetryReliability = if ($null -ne $telemetry) { $telemetry.reliabilityStatus } else { "missing" }
-          telemetryAcceptedRuns = if ($null -ne $telemetry) { $telemetry.telemetryAcceptedRunCount } else { 0 }
+          telemetryReliability = $telemetryReliability
+          telemetryAcceptedRuns = $telemetryAcceptedRuns
         }
       }
     }
