@@ -74,6 +74,16 @@ Assert-Equal $coverage.coveragePercent 100 "Sampling coverage percent"
 Assert-Equal $coverage.medianIntervalMs 250 "Median sampling interval"
 Assert-Equal $coverage.maxGapMs 250 "Maximum sampling gap"
 
+$duplicateRows = @($coverageRows[0], $coverageRows[0], $coverageRows[1], $coverageRows[2], $coverageRows[3], $coverageRows[4])
+$duplicateCoverage = Get-GpuTelemetryCoverage $duplicateRows "2026-12-23T09:00:00Z" "2026-12-23T09:00:01Z" 250
+Assert-Equal $duplicateCoverage.status "available" "Duplicate sample coverage status"
+Assert-Equal $duplicateCoverage.sampleCount 5 "Duplicate samples must not inflate sample count"
+Assert-Equal $duplicateCoverage.duplicateSampleCount 1 "Duplicate sample count"
+
+$middleOnlyCoverage = Get-GpuTelemetryCoverage @($coverageRows[2]) "2026-12-23T09:00:00Z" "2026-12-23T09:00:01Z" 250
+Assert-Equal $middleOnlyCoverage.status "low-coverage" "Single middle sample status"
+Assert-Equal $middleOnlyCoverage.maxGapMs 500 "Window edge gaps must be included"
+
 $lowCoverageRows = @($coverageRows[0], $coverageRows[4])
 $lowCoverage = Get-GpuTelemetryCoverage $lowCoverageRows "2026-12-23T09:00:00Z" "2026-12-23T09:00:01Z" 250
 Assert-Equal $lowCoverage.status "low-coverage" "Low sampling coverage status"
