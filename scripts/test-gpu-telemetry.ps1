@@ -646,25 +646,25 @@ $frameSummary = Get-BenchmarkWorkerFrameSummary @(
   [pscustomobject]@{
     actualWorkerCount = 2
     workerTimings = @(
-      [pscustomobject]@{ frameCount = 300; sourceDurationSeconds = 10 }
-      [pscustomobject]@{ frameCount = 600; sourceDurationSeconds = 20 }
+      [pscustomobject]@{ frameCount = 300; elapsedMs = 5000; sourceDurationSeconds = 10 }
+      [pscustomobject]@{ frameCount = 600; elapsedMs = 15000; sourceDurationSeconds = 20 }
     )
   },
   [pscustomobject]@{
     actualWorkerCount = 2
     workerTimings = @(
-      [pscustomobject]@{ frameCount = 330; sourceDurationSeconds = 10 }
-      [pscustomobject]@{ frameCount = 570; sourceDurationSeconds = 20 }
+      [pscustomobject]@{ frameCount = 330; elapsedMs = 6000; sourceDurationSeconds = 10 }
+      [pscustomobject]@{ frameCount = 570; elapsedMs = 19000; sourceDurationSeconds = 20 }
     )
   }
 )
 Assert-Equal $frameSummary.frameMetricsStatus "available" "Worker frame summary status"
 Assert-Equal $frameSummary.frameSampleCount 2 "Worker frame summary sample count"
 Assert-Equal $frameSummary.medianEncodedFramesPerRun 900 "Median encoded frames per run"
-Assert-Equal $frameSummary.medianWorkerFramesPerSecond 30.0 "Median worker frame rate"
-Assert-Equal $frameSummary.minWorkerFramesPerSecond 28.5 "Minimum worker frame rate"
-Assert-Equal $frameSummary.maxWorkerFramesPerSecond 33.0 "Maximum worker frame rate"
-Assert-Equal $frameSummary.workerFramesPerSecondRange 4.5 "Worker frame rate range"
+Assert-Equal $frameSummary.medianWorkerEncodeFps 47.5 "Median worker encode throughput"
+Assert-Equal $frameSummary.minWorkerEncodeFps 30.0 "Minimum worker encode throughput"
+Assert-Equal $frameSummary.maxWorkerEncodeFps 60.0 "Maximum worker encode throughput"
+Assert-Equal $frameSummary.workerEncodeFpsRange 30.0 "Worker encode throughput range"
 
 $missingFrameSummary = Get-BenchmarkWorkerFrameSummary @(
   [pscustomobject]@{ actualWorkerCount = 2; workerTimings = @() }
@@ -676,9 +676,20 @@ $invalidFrameSummary = Get-BenchmarkWorkerFrameSummary @(
   [pscustomobject]@{
     actualWorkerCount = 1
     workerTimings = @(
-      [pscustomobject]@{ frameCount = [double]::PositiveInfinity; sourceDurationSeconds = 10 }
+      [pscustomobject]@{ frameCount = [double]::PositiveInfinity; elapsedMs = 1000; sourceDurationSeconds = 10 }
     )
   }
 )
 Assert-Equal $invalidFrameSummary.frameMetricsStatus "incomplete" "Non-finite frame counts must be rejected"
-Assert-Equal $invalidFrameSummary.medianWorkerFramesPerSecond $null "Invalid frame rates must remain null"
+Assert-Equal $invalidFrameSummary.medianWorkerEncodeFps $null "Invalid frame rates must remain null"
+
+$invalidElapsedSummary = Get-BenchmarkWorkerFrameSummary @(
+  [pscustomobject]@{
+    actualWorkerCount = 1
+    workerTimings = @(
+      [pscustomobject]@{ frameCount = 300; elapsedMs = 0; sourceDurationSeconds = 10 }
+    )
+  }
+)
+Assert-Equal $invalidElapsedSummary.frameMetricsStatus "incomplete" "Invalid worker elapsed time must be rejected"
+Assert-Equal $invalidElapsedSummary.medianWorkerEncodeFps $null "Invalid worker throughput must remain null"
