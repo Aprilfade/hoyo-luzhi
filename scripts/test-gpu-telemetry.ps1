@@ -55,6 +55,12 @@ Assert-Equal $partial.averagePowerDrawW $null "Missing power remains null"
 Assert-Equal (ConvertTo-GpuNumber " 12.5 ") 12.5 "Invariant numeric parsing"
 Assert-Equal (ConvertTo-GpuNumber "N/A") $null "Unavailable numeric parsing"
 
+$nvidiaTimestamp = ConvertTo-GpuTimestampUtc "2026/12/23 17:00:00.250"
+Assert-Equal ($null -ne $nvidiaTimestamp) $true "NVIDIA millisecond timestamp parsing"
+Assert-Equal $nvidiaTimestamp.Millisecond 250 "NVIDIA timestamp millisecond precision"
+Assert-Equal (ConvertTo-GpuTimestampUtc "not-a-timestamp") $null "Invalid NVIDIA timestamp parsing"
+Assert-Equal (ConvertTo-GpuTimestampUtc "") $null "Empty NVIDIA timestamp parsing"
+
 $item = [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z" }
 Add-GpuTelemetryToSamples @($item) $rows "test.csv"
 Assert-Equal $item.gpuTelemetry.sampleCount 2 "Sample telemetry attachment"
