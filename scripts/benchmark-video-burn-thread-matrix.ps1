@@ -16,6 +16,8 @@ param(
 
   [string]$EncoderThreadMatrix = "2,4,6,8",
 
+  [switch]$HardwareDecode,
+
   [string]$MinSegmentMatrix = "",
 
   [ValidateRange(1, 60)]
@@ -102,6 +104,7 @@ foreach ($segmentSeconds in $segmentValues) {
     WorkerCounts = $WorkerCounts
     MinSegmentSeconds = $segmentSeconds
     EncoderThreads = $threads
+    HardwareDecode = [bool]$HardwareDecode
     ReportDirectory = $threadDirectory
     TelemetryIntervalMs = $TelemetryIntervalMs
   }
@@ -162,6 +165,7 @@ foreach ($segmentSeconds in $segmentValues) {
         $frameSummary = Get-BenchmarkWorkerFrameSummary $samples
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
+          hardwareDecode = [bool]$HardwareDecode
           parallelWorkerThreads = $parallelWorkerThreads
           minSegmentSeconds = $segmentSeconds
           case = $report.benchmarkContext.case
@@ -206,5 +210,5 @@ Write-Host "Segment × encoder thread matrix completed."
 Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
-  Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, speedupVsSerial, telemetryReliability -AutoSize
+  Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads, hardwareDecode |
+  Format-Table minSegmentSeconds, requestedEncoderThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, speedupVsSerial, telemetryReliability -AutoSize
