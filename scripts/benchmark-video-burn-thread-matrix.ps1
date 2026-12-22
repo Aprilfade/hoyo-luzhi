@@ -177,7 +177,7 @@ foreach ($segmentSeconds in $segmentValues) {
 }
 
 if ($summaryRows.Count -eq 0) {
-  throw "The encoder thread matrix completed without any comparable worker results."
+  throw "The segment × encoder thread matrix completed without any comparable worker results."
 }
 
 $summaryJson = Join-Path $ReportDirectory "segment-thread-matrix-summary.json"
