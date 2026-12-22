@@ -43,6 +43,20 @@ describe("segment history", () => {
     expect(history.history).toEqual([2, 3]);
   });
 
+  it("reports unavailable undo and redo without changing the current snapshot", () => {
+    const history = useHistoryStore<number>({ limit: 10 });
+
+    expect(history.undo()).toBe(false);
+    expect(history.redo()).toBe(false);
+    expect(history.state.value).toBeUndefined();
+
+    history.add(1);
+    expect(history.undo()).toBe(false);
+    expect(history.state.value).toBe(1);
+    expect(history.redo()).toBe(false);
+    expect(history.state.value).toBe(1);
+  });
+
   it("clears both snapshots and the exposed state", () => {
     const history = useHistoryStore<number>({ limit: 10 });
     history.add(1);
