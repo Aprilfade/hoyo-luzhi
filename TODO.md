@@ -100,3 +100,10 @@ ffmpeg支持8.0
 - 弹幕事件内部若出现嵌套普通元素或空元素，visitor 明确返回 unsupported nested markup，不再把子元素文本扁平拼接成 `#text`，避免与 fast-xml-parser 的对象结构产生静默差异。
 - 新增单元测试覆盖普通嵌套元素、空嵌套元素和错误闭合标签。
 - 这是保守的 fail-closed 行为；生产 TypeScript 路径不变。若真实录播样本出现此结构，需先补齐对象结构 parity，再考虑支持。
+
+
+## Shared Rust/TypeScript XML golden fixture（2026-12-22）
+
+- Rust integration tests now read the exact same `packages/shared/test/fixtures/danmu-xml-stream.json` fixture used by the TypeScript parity tests.
+- Assert all four event collections with and without `parseRaw`, including entity decoding, CDATA, empty event elements, attributes and text.
+- This closes the gap where TypeScript and Rust previously tested similar but separate XML strings; it still validates the checked-in golden expectation rather than arbitrary real recorder files.
