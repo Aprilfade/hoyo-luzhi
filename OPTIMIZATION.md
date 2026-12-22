@@ -324,7 +324,7 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 
 性能报告 schemaVersion 7 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度。并行样本记录每个 FFmpeg Worker 的源视频起点、分片时长、实际启动/结束时间和单 Worker 墙钟耗时（`workerTimings`），并汇总最短/最长 Worker、耗时跨度、最大值/平均值比率及启动偏移（`workerTimingSummary`）。同时按 Worker 实际源时间范围积分 ASS 窗口负载，记录估算字符秒总量与平均字符负载速率（`workerWorkloadEstimates`）。
 
-并行样本另外记录 `ParallelFFmpegTask` 的 `worker-batch` 与 `concat` 阶段耗时（`phaseTimings`），并按策略汇总两阶段的中位数、均值、范围和波动（`phaseTimingSummary`），用于区分分片压制与最终拼接分别占用了多少墙钟时间。由于该字段组改变了报告结构，本轮报告 schemaVersion 从 6 升级为 7；GPU 报告完整性校验会对 v7 强制检查两阶段记录和汇总，缺失、重复或时间戳倒置的阶段会拒绝该报告。阶段时间属于并行任务生命周期诊断，不应与单 Worker 耗时相加推算总时长。
+并行样本另外记录 `ParallelFFmpegTask` 的 `worker-batch` 与 `concat` 阶段耗时（`phaseTimings`），并按策略汇总两阶段的中位数、均值、范围和波动（`phaseTimingSummary`），用于区分分片压制与最终拼接分别占用了多少墙钟时间。 线程 × 分段时长矩阵汇总脚本也会把这两个阶段的中位数写入 CSV/JSON 汇总，便于后续对照实验按阶段定位瓶颈；历史旧 schema 报告的阶段字段保留为空，不会伪造数据。由于该字段组改变了报告结构，本轮报告 schemaVersion 从 6 升级为 7；GPU 报告完整性校验会对 v7 强制检查两阶段记录和汇总，缺失、重复或时间戳倒置的阶段会拒绝该报告。阶段时间属于并行任务生命周期诊断，不应与单 Worker 耗时相加推算总时长。
 
 基准报告按 uniform 与 workload-balanced 策略分别输出 Worker 级 Pearson 相关性（`workerWorkloadCorrelation`）：预测字符秒总量与实际 Worker 耗时，以及平均字符负载速率与单位源视频秒耗时。该统计仅用于探索性诊断；小样本、同一 GPU/热状态下的观测不能证明因果关系，也不能直接作为生产调度规则。纯函数及异常样本过滤有独立单元测试。
 
