@@ -115,6 +115,10 @@ foreach ($threads in $threadValues) {
         if ($null -ne $firstSample) {
           $actualWorkerCount = $firstSample.actualWorkerCount
         }
+        $parallelWorkerThreads = $null
+        if ($null -ne $actualWorkerCount -and [int]$actualWorkerCount -gt 0) {
+          $parallelWorkerThreads = [math]::Max(1, [math]::Min(2, [math]::Floor($threads / [int]$actualWorkerCount)))
+        }
         $telemetryReliability = "missing"
         $telemetryAcceptedRuns = 0
         if ($null -ne $telemetry) {
@@ -122,7 +126,8 @@ foreach ($threads in $threadValues) {
           $telemetryAcceptedRuns = $telemetry.telemetryAcceptedRunCount
         }
         $summaryRows += [pscustomobject]@{
-          encoderThreads = $threads
+          requestedEncoderThreads = $threads
+          parallelWorkerThreads = $parallelWorkerThreads
           minSegmentSeconds = $MinSegmentSeconds
           case = $report.benchmarkContext.case
           runMode = $report.benchmarkContext.runMode
@@ -157,4 +162,4 @@ Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
   Sort-Object case, runMode, strategy, workerLimit, encoderThreads |
-  Format-Table encoderThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, speedupVsSerial, telemetryReliability -AutoSize
+  Format-Table requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, speedupVsSerial, telemetryReliability -AutoSize
