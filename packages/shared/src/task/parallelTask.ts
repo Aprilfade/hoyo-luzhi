@@ -51,12 +51,24 @@ export interface ParallelFFmpegTaskCallbacks {
   onError?: (err: string) => void;
 }
 
+export interface ParallelWorkerTiming {
+  workerIndex: number;
+  sourceStartSeconds: number;
+  sourceDurationSeconds: number;
+  startedAtIso: string;
+  finishedAtIso: string;
+  elapsedMs: number;
+}
+
 type WorkerState = {
   spec: ParallelWorkerSpec;
   index: number;
   child?: ReturnType<typeof spawn>;
   progressSeconds: number;
   done: boolean;
+  startedAtIso?: string;
+  startedMonotonicNs?: bigint;
+  timing?: ParallelWorkerTiming;
 };
 
 /**
@@ -111,6 +123,13 @@ export class ParallelFFmpegTask extends AbstractTask {
     );
   }
 
+  /** Return completed per-worker wall-clock timings for diagnostics and benchmarks. */
+  getWorkerTimings(): ParallelWorkerTiming[] {
+    return this.workers
+      .map((worker) => worker.timing)
+      .filter((timing): timing is ParallelWorkerTiming => timing !== undefined);
+  }
+
   exec() {
     if (this.status !== "pending") {
       log.warn("parallel ffmpeg task is not pending when exec");
@@ -161,6 +180,8 @@ export class ParallelFFmpegTask extends AbstractTask {
 
   private runWorker(worker: WorkerState): Promise<void> {
     return new Promise((resolve, reject) => {
+      worker.startedAtIso = new Date().toISOString();
+      worker.startedMonotonicNs = process.hrtime.bigint();
       const child = spawn(this.ffmpegPath, worker.spec.args, {
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
@@ -177,6 +198,16 @@ export class ParallelFFmpegTask extends AbstractTask {
         this.activeChildren.delete(child);
         worker.done = true;
         worker.child = undefined;
+        if (worker.startedAtIso && worker.startedMonotonicNs !== undefined) {
+          worker.timing = {
+            workerIndex: worker.index,
+            sourceStartSeconds: worker.spec.start,
+            sourceDurationSeconds: worker.spec.duration,
+            startedAtIso: worker.startedAtIso,
+            finishedAtIso: new Date().toISOString(),
+            elapsedMs: Number(process.hrtime.bigint() - worker.startedMonotonicNs) / 1_000_000,
+          };
+        }
         if (error) reject(error);
         else resolve();
       };
