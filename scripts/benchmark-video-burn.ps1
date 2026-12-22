@@ -69,9 +69,14 @@ try {
       if (-not (Test-Path -LiteralPath $input -PathType Leaf)) {
         throw "Missing $caseName benchmark input: $input"
       }
-      $prefix = [System.Text.Encoding]::ASCII.GetString(
-        [System.IO.File]::ReadAllBytes($input)[0..([Math]::Min(39, (Get-Item $input).Length - 1))]
-      )
+      $stream = [System.IO.File]::OpenRead($input)
+      try {
+        $buffer = New-Object byte[] 40
+        $read = $stream.Read($buffer, 0, $buffer.Length)
+        $prefix = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $read)
+      } finally {
+        $stream.Dispose()
+      }
       if ($prefix.StartsWith("version https://git-lfs.github.com/spec/v1")) {
         throw "Git LFS pointer detected instead of real file: $input. Run 'git lfs pull' in the fixture repository."
       }
