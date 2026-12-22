@@ -151,7 +151,7 @@ pub fn process_danmu_offset(
             parts[0] = "";
             let shifted = format!("{:.3}", time + start_offset);
             let mut value = shifted;
-            for (index, part) in parts.iter().enumerate().skip(1) {
+            for part in parts.iter().skip(1) {
                 value.push(',');
                 value.push_str(part);
             }
@@ -362,3 +362,7 @@ mod tests {
         assert_eq!(gen_danmu_args(&mut config), vec!["--resolution 1920x1080"]);
     }
 }
+
+
+pub mod xml_stream;
+pub use xml_stream::{visit_xml_events, XmlEventCounts};

@@ -38,3 +38,40 @@ fn executable_processes_timestamp_offsets_as_json() {
     assert_eq!(value["items"].as_array().unwrap().len(), 1);
     assert_eq!(value["items"][0]["@_p"], "70.500,1,25,0");
 }
+
+
+#[test]
+fn executable_streams_xml_file_and_returns_event_counts() {
+    let path = std::env::temp_dir().join(format!(
+        "bililive-danmu-stream-{}.xml",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        br#"<i><d p="1,1" user="a">hello &amp; welcome</d><sc ts="2" user="b">paid</sc><gift ts="3" user="c"/><guard ts="4" user="d"/></i>"#,
+    )
+    .expect("write XML fixture");
+
+    let request = serde_json::json!({
+        "operation": "parseXmlStream",
+        "inputPath": path,
+        "parseRaw": false
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_danmu-engine"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start danmu-engine");
+
+    child.stdin.as_mut().unwrap()
+        .write_all(request.to_string().as_bytes())
+        .unwrap();
+
+    let output = child.wait_with_output().expect("wait for danmu-engine");
+    let _ = std::fs::remove_file(&path);
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["counts"], serde_json::json!({
+        "danmu": 1, "sc": 1, "gift": 1, "guard": 1
+    }));
+}

@@ -6,6 +6,7 @@ license = "GPL-3.0-only"
 description = "Rust implementation of performance-sensitive biliLive-tools danmaku primitives"
 
 [dependencies]
+quick-xml = "0.37.5"
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [[bin]]

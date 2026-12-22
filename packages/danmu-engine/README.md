@@ -37,6 +37,34 @@ or launch it from the application. Those lifecycle steps remain intentionally
 out of scope until the TypeScript/Rust runtime adapter and fallback behavior
 are implemented and tested.
 
+## Streaming XML prototype (not production-enabled)
+
+The experimental `parseXmlStream` operation reads a recorder XML file from a
+path using a buffered reader and visits `d`, `sc`, `gift`, and `guard`
+elements one at a time. The visitor receives each event as a small JSON object;
+callers can process and discard it immediately instead of retaining a complete
+XML string and parser DOM.
+
+Example request:
+
+```json
+{
+  "operation": "parseXmlStream",
+  "inputPath": "C:\\recordings\\danmu.xml",
+  "parseRaw": false
+}
+```
+
+The CLI currently returns per-type counts. The library visitor is available for
+future streaming transforms. It decodes XML entities and CDATA, supports empty
+event elements, and can optionally preserve the `raw` attribute.
+
+This is a compatibility prototype only. It does not replace
+`fast-xml-parser`, does not yet reproduce the full recorder metadata object,
+and does not generate merged XML. Do not route user conversions through it
+until differential fixtures cover real recorder files and the Windows
+performance/memory benchmark is complete.
+
 ## Migration boundary
 
 This crate does not launch FFmpeg or replace the production TypeScript path yet.

@@ -1,6 +1,7 @@
-use bililive_danmu_engine::{gen_danmu_args, process_danmu_offset};
+use bililive_danmu_engine::{gen_danmu_args, process_danmu_offset, visit_xml_events};
 use serde_json::{json, Value};
-use std::io::{self, Read};
+use std::fs::File;
+use std::io::{self, BufReader, Read};
 
 fn main() {
     let mut input = String::new();
@@ -22,6 +23,37 @@ fn main() {
         "genDanmuArgs" => {
             let args = gen_danmu_args(&mut request);
             json!({ "args": args, "effectiveConfig": request })
+        }
+        "parseXmlStream" => {
+            let input_path = request.get("inputPath").and_then(Value::as_str);
+            let parse_raw = request.get("parseRaw").and_then(Value::as_bool).unwrap_or(false);
+            let file = match input_path {
+                Some(path) => match File::open(path) {
+                    Ok(file) => file,
+                    Err(error) => {
+                        eprintln!("failed to open XML input: {error}");
+                        std::process::exit(2);
+                    }
+                },
+                None => {
+                    eprintln!("parseXmlStream requires inputPath");
+                    std::process::exit(2);
+                }
+            };
+            match visit_xml_events(BufReader::new(file), parse_raw, |_, _| Ok(())) {
+                Ok(counts) => json!({
+                    "counts": {
+                        "danmu": counts.danmu,
+                        "sc": counts.sc,
+                        "gift": counts.gift,
+                        "guard": counts.guard
+                    }
+                }),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(2);
+                }
+            }
         }
         "processDanmuOffset" => {
             let items = request.get("items").and_then(Value::as_array);

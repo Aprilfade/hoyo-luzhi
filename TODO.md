@@ -56,3 +56,12 @@ ffmpeg支持8.0
 - 桌面端 Rust sidecar 仅面向 Windows x64；不再要求 Linux 或 macOS 构建、测试、打包或验收。
 - `.github/workflows/rust-sidecar.yml` 已调整为单一 `windows-latest` 构建，产物为 `danmu-engine-windows-x64`。
 - Electron resources 集成、Windows 安装包内二进制校验、启动/退出/崩溃回退仍属于后续工作，不能把单独 cargo build 视为应用集成完成。
+
+
+## Rust XML 流式原型进度（2026-12-22）
+
+- 新增 `quick-xml` 流式 visitor，使用 `BufRead` 读取，不构造完整 XML 字符串或 DOM。
+- 支持 d/sc/gift/guard 事件，解码 XML 属性实体、文本实体与 CDATA；可按 parseRaw 选择是否保留 raw 属性；visitor 错误可中止扫描。
+- CLI `parseXmlStream` 接受 inputPath，返回四类事件计数；库 visitor 可供后续逐条处理。
+- 当前仅为兼容性/架构原型：尚未完整提取 BililiveRecorder 元数据、尚未生成合并 XML，也未接入生产转换路径。
+- 下一步：完成 Windows Rust CI、增加与 fast-xml-parser 的同素材差分样本，再在 Windows 上跑 10k/50k/100k 记录性能与内存测试。
