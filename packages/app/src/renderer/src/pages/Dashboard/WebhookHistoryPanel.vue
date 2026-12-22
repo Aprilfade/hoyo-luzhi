@@ -78,7 +78,16 @@
             {{ item.error_message }}
           </div>
           <div v-if="item.status === 'accepted'" class="history-status-note">
-            已被 Webhook 处理器接收；不代表后续录制、转码或上传已经完成。
+            已被 Webhook 处理器接收，正在等待事件配对或后续处理。
+          </div>
+          <div v-else-if="item.status === 'processing'" class="history-status-note">
+            文件事件已配对，正在执行处理流程。
+          </div>
+          <div v-else-if="item.status === 'processed'" class="history-status-note">
+            处理流程已执行完毕；不代表所有可选转码、同步或上传任务均成功。
+          </div>
+          <div v-else-if="item.status === 'skipped'" class="history-status-note">
+            该事件因当前配置或文件条件未进入处理流程。
           </div>
         </div>
       </article>
