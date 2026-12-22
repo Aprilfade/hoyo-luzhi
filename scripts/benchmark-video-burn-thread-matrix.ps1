@@ -141,7 +141,8 @@ if ($summaryRows.Count -eq 0) {
 
 $summaryJson = Join-Path $ReportDirectory "encoder-thread-matrix-summary.json"
 $summaryCsv = Join-Path $ReportDirectory "encoder-thread-matrix-summary.csv"
-$summaryRows | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryJson -Encoding UTF8
+$summaryArray = @($summaryRows)
+ConvertTo-Json -InputObject $summaryArray -Depth 8 | Set-Content -LiteralPath $summaryJson -Encoding UTF8
 $summaryRows | Export-Csv -LiteralPath $summaryCsv -NoTypeInformation -Encoding UTF8
 
 Write-Host ""
