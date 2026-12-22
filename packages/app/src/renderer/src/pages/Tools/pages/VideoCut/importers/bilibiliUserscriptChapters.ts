@@ -90,9 +90,19 @@ export function parseBilibiliUserscriptChapters(
       throw new Error(`第 ${index + 1} 个章节超出当前视频时长`);
     }
 
+    // Bilibili chapter timestamps can differ from the probed media duration
+    // by a few frames due to rounding. Accept the documented 50 ms tolerance,
+    // but clamp the imported endpoint so the project never contains an
+    // out-of-range segment.
+    const normalizedEnd =
+      videoDuration !== undefined ? Math.min(end, videoDuration) : end;
+    if (normalizedEnd <= start) {
+      throw new Error(`第 ${index + 1} 个章节的起止时间无效`);
+    }
+
     return {
       start,
-      end,
+      end: normalizedEnd,
       name,
       checked: true,
     };
