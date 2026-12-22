@@ -397,6 +397,6 @@ Webhook 事件历史使用应用现有的主 SQLite 数据库保存归一化事�
 
 FileOpening 与 FileClosed 的历史记录会在事件配对后共同进入处理生命周期；单独到达、尚未配对的事件保持 `accepted`，等待配对。FileError 在同步更新直播分段状态后标记为 `processed`。
 
-历史查询接口：`GET /webhook/history`。支持 `page`、`pageSize`（最大 100）、`status`、`eventType`、`roomId`、`startTime` 和 `endTime`（毫秒时间戳，结束时间为排他边界）。
+历史查询接口：`GET /record-history/webhook-history`（位于受应用 API 认证中间件保护的路由组中）。支持 `page`、`pageSize`（最大 100）、`status`、`eventType`、`roomId`、`startTime` 和 `endTime`（毫秒时间戳，结束时间为排他边界）。
 
 当前版本不把 `accepted` 当作录制/转码/上传完成状态。Dashboard 历史面板会展示上述生命周期状态。
