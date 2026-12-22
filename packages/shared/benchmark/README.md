@@ -10,7 +10,7 @@
 pnpm --filter @biliLive-tools/shared run benchmark:danmu-xml
 ```
 
-默认每种弹幕类型生成 10,000 条记录（共 40,000 条），每条记录附带 128 字节的 `raw` 属性。可以调整规模：
+默认每种弹幕类型生成 10,000 条记录（共 40,000 条），每条记录附带 128 字节的 `raw` 属性；同时生成单行与多行两种 XML 文件，模拟录播文件的不同换行布局。可以调整规模：
 
 PowerShell：
 
@@ -29,7 +29,7 @@ DANMU_XML_BENCH_COUNT=50000 DANMU_XML_BENCH_RAW_BYTES=512 pnpm --filter @biliLiv
 ## 测量阶段
 
 - 文件读取 + 删除 `raw` 属性：当前常规小文件路径。
-- 逐行读取后拼接完整字符串：模拟 `parseXmlFile()` 中大于 400 MiB 时的 `processRawStream()` 路径。
+- 逐行读取后拼接完整字符串：分别测量单行与多行输入，模拟 `parseXmlFile()` 中大于 400 MiB 时的 `processRawStream()` 路径；单行输入会让 readline 一次交付整份 XML。
 - `fast-xml-parser` 单独解析。
 - `parseXmlObj()`：解析 + 当前递归遍历/提取四类弹幕。
 - `processXmlItems()`：默认分桶，以及自定义 filter 的处理成本。
