@@ -70,7 +70,11 @@ export class PersistentDanmuSidecar {
     this.child.stderr.on("data", (chunk: Buffer | string) => {
       this.options.onStderr?.(String(chunk));
     });
-    this.child.on("error", (error) => this.failAll(error));
+    this.child.stdin.on("error", (error) => this.failAll(error));
+    this.child.on("error", (error) => {
+      this.closed = true;
+      this.failAll(error);
+    });
     this.child.on("exit", (code, signal) => {
       this.closed = true;
       const reason = this.protocolFailure ?? new Error(
