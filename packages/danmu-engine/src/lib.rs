@@ -362,3 +362,7 @@ mod tests {
         assert_eq!(gen_danmu_args(&mut config), vec!["--resolution 1920x1080"]);
     }
 }
+
+
+pub mod xml_stream;
+pub use xml_stream::{visit_xml_events, XmlEventCounts};
