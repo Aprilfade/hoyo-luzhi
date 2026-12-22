@@ -1,0 +1,107 @@
+name: Electron Windows x64 sidecar package
+
+on:
+  pull_request:
+    paths:
+      - "packages/app/**"
+      - "packages/danmu-engine/**"
+      - "packages/shared/src/task/danmuEngineSidecar.ts"
+      - "scripts/build-danmu-engine.js"
+      - "scripts/danmu-engine-build.test.cjs"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/electron-windows-sidecar-package.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "packages/app/**"
+      - "packages/danmu-engine/**"
+      - "packages/shared/src/task/danmuEngineSidecar.ts"
+      - "scripts/build-danmu-engine.js"
+      - "scripts/danmu-engine-build.test.cjs"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/electron-windows-sidecar-package.yml"
+  workflow_dispatch:
+
+# A PR receives many commits during iterative fixes. Keep only the newest
+# package attempt for that PR so stale Windows builds do not consume runners.
+concurrency:
+  group: electron-windows-sidecar-package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64-package:
+    name: Windows x64 Electron package contains Rust sidecar
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.18.0"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install and verify YAMNet model
+        run: pnpm run install:models
+
+      - name: Test PE architecture verifier
+        run: node --test scripts/danmu-engine-build.test.cjs
+
+      - name: Build shared application dependencies
+        run: pnpm run build:base
+
+      - name: Build Windows x64 Electron installer and ZIP
+        run: pnpm --filter biliLive-tools run build:app
+
+      - name: Verify packaged sidecar PE architecture
+        shell: pwsh
+        run: |
+          $sidecar = "packages/app/dist/win-unpacked/resources/app.asar.unpacked/resources/bin/danmu-engine.exe"
+          if (!(Test-Path $sidecar)) {
+            throw "Packaged Windows app is missing the Rust sidecar: $sidecar"
+          }
+          $bytes = [System.IO.File]::ReadAllBytes($sidecar)
+          if ($bytes.Length -lt 0x46 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+            throw "Packaged Rust sidecar has an invalid or truncated DOS header"
+          }
+          $peOffset = [BitConverter]::ToUInt32($bytes, 0x3C)
+          if ($peOffset -lt 0x40 -or ($peOffset + 6) -gt $bytes.Length) {
+            throw "Packaged Rust sidecar has an invalid PE header offset"
+          }
+          if ($bytes[$peOffset] -ne 0x50 -or $bytes[$peOffset + 1] -ne 0x45 -or $bytes[$peOffset + 2] -ne 0 -or $bytes[$peOffset + 3] -ne 0) {
+            throw "Packaged Rust sidecar has an invalid PE signature"
+          }
+          $machine = [BitConverter]::ToUInt16($bytes, [int]$peOffset + 4)
+          if ($machine -ne 0x8664) {
+            throw ("Expected packaged Windows x64 PE machine 0x8664, received 0x{0:X4}" -f $machine)
+          }
+          Write-Host ("Verified packaged Windows x64 Rust sidecar: {0} bytes, PE machine 0x{1:X4}" -f $bytes.Length, $machine)
+
+      - name: Upload Windows installer and ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: biliLive-tools-windows-x64-sidecar-package
+          path: |
+            packages/app/dist/*.exe
+            packages/app/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
