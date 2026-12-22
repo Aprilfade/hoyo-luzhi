@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import { parseBilibiliUserscriptChapters } from "../src/renderer/src/pages/Tools/pages/VideoCut/importers/bilibiliUserscriptChapters";
+
+const sample = {
+  exported_at: "2026-12-22T10:00:00.000Z",
+  bvid: "BV1xx411c7mD",
+  aid: 123,
+  cid: 456,
+  title: "测试直播回放",
+  page_no: 2,
+  page_count: 3,
+  part_title: "第二 P",
+  source: "player-view-points",
+  chapter_count: 2,
+  chapters: [
+    {
+      index: 1,
+      title: "精彩开场",
+      from: 12.5,
+      to: 35.25,
+      start_time: "00:12",
+      end_time: "00:35",
+      duration_seconds: 22.75,
+      image_url: "",
+      type: 0,
+      raw: { content: "精彩开场", from: 12.5, to: 35.25 },
+    },
+    {
+      index: 2,
+      title: "高能时刻",
+      from: 90,
+      to: 121,
+      start_time: "01:30",
+      end_time: "02:01",
+      duration_seconds: 31,
+    },
+  ],
+};
+
+describe("parseBilibiliUserscriptChapters", () => {
+  it("imports the userscript chapter-export envelope from JSON text", () => {
+    expect(parseBilibiliUserscriptChapters(JSON.stringify(sample), 180)).toEqual({
+      bvid: "BV1xx411c7mD",
+      cid: 456,
+      title: "测试直播回放",
+      pageNo: 2,
+      chapters: [
+        { start: 12.5, end: 35.25, name: "精彩开场", checked: true },
+        { start: 90, end: 121, name: "高能时刻", checked: true },
+      ],
+    });
+  });
+
+  it("ignores optional display metadata and allows empty chapter titles", () => {
+    const input = {
+      ...sample,
+      chapters: [{ from: "1.25", to: "2.5", title: "  " }],
+    };
+    expect(parseBilibiliUserscriptChapters(input).chapters).toEqual([
+      { start: 1.25, end: 2.5, name: "", checked: true },
+    ]);
+  });
+
+  it("rejects malformed JSON and unrelated userscript exports", () => {
+    expect(() => parseBilibiliUserscriptChapters("{")).toThrow("JSON 文件格式无效");
+    expect(() => parseBilibiliUserscriptChapters({ bvid: sample.bvid, parts: [] })).toThrow(
+      "不是受支持的 B 站章节导出 JSON",
+    );
+  });
+
+  it("requires valid video identity and at least one chapter", () => {
+    expect(() =>
+      parseBilibiliUserscriptChapters({ ...sample, bvid: "not-a-bvid" }),
+    ).toThrow("缺少有效的 BV 号或 CID");
+    expect(() =>
+      parseBilibiliUserscriptChapters({ ...sample, chapters: [] }),
+    ).toThrow("没有可导入的片段");
+  });
+
+  it.each([
+    { from: -1, to: 2, title: "负起点" },
+    { from: 2, to: 2, title: "零时长" },
+    { from: 3, to: 2, title: "反向区间" },
+    { from: "NaN", to: 5, title: "非数字" },
+  ])("rejects invalid chapter boundaries: $title", (chapter) => {
+    expect(() =>
+      parseBilibiliUserscriptChapters({ ...sample, chapters: [chapter] }),
+    ).toThrow("起止时间无效");
+  });
+
+  it("rejects chapters extending beyond the loaded video's duration", () => {
+    expect(() => parseBilibiliUserscriptChapters(sample, 100)).toThrow(
+      "超出当前视频时长",
+    );
+  });
+
+  it("rejects an invalid video duration used for boundary checks", () => {
+    expect(() => parseBilibiliUserscriptChapters(sample, 0)).toThrow(
+      "当前视频时长无效",
+    );
+  });
+});
