@@ -41,6 +41,7 @@ where
 {
     let mut reader = Reader::from_reader(input);
     reader.config_mut().trim_text(false);
+    reader.config_mut().check_end_names = true;
     let mut buffer = Vec::with_capacity(16 * 1024);
     let mut active: Option<(String, Map<String, Value>, String, usize)> = None;
     let mut counts = XmlEventCounts::default();
@@ -49,8 +50,10 @@ where
         match reader.read_event_into(&mut buffer) {
             Ok(Event::Start(element)) => {
                 let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
-                if let Some((_, _, _, depth)) = active.as_mut() {
-                    *depth += 1;
+                if active.is_some() {
+                    return Err(format!(
+                        "unsupported nested element inside recorder event: <{tag}>"
+                    ));
                 } else if EVENT_TAGS.contains(&tag.as_str()) {
                     let mut attributes = Map::new();
                     for attribute in element.attributes() {
@@ -68,7 +71,12 @@ where
             }
             Ok(Event::Empty(element)) => {
                 let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
-                if EVENT_TAGS.contains(&tag.as_str()) && active.is_none() {
+                if active.is_some() {
+                    return Err(format!(
+                        "unsupported empty nested element inside recorder event: <{tag}/>"
+                    ));
+                }
+                if EVENT_TAGS.contains(&tag.as_str()) {
                     let mut item = Map::new();
                     for attribute in element.attributes() {
                         let attribute = attribute.map_err(|error| format!("invalid XML attribute: {error}"))?;
@@ -99,17 +107,13 @@ where
                 }
             }
             Ok(Event::End(_element)) => {
-                if let Some((tag, attributes, content, depth)) = active.take() {
-                    if depth == 1 {
-                        let mut item = attributes;
-                        if !content.trim().is_empty() {
-                            item.insert("#text".to_owned(), Value::String(content.trim().to_owned()));
-                        }
-                        counts.increment(&tag);
-                        visitor(&tag, Value::Object(item))?;
-                    } else {
-                        active = Some((tag, attributes, content, depth - 1));
+                if let Some((tag, attributes, content, _depth)) = active.take() {
+                    let mut item = attributes;
+                    if !content.trim().is_empty() {
+                        item.insert("#text".to_owned(), Value::String(content.trim().to_owned()));
                     }
+                    counts.increment(&tag);
+                    visitor(&tag, Value::Object(item))?;
                 }
             }
             Ok(Event::Eof) => break,
@@ -152,6 +156,27 @@ mod tests {
         assert_eq!(seen[1].1["#text"], "paid <3");
         assert_eq!(seen[2].1["@_giftname"], "rose");
         assert!(seen[2].1.get("#text").is_none());
+    }
+
+    #[test]
+    fn rejects_nested_markup_instead_of_flattening_it_lossily() {
+        let xml = br#"<i><d p="1,1">before <em>nested</em> after</d></i>"#;
+        let error = visit_xml_events(Cursor::new(xml), false, |_, _| Ok(())).unwrap_err();
+        assert!(error.contains("unsupported nested element"));
+    }
+
+    #[test]
+    fn rejects_empty_nested_markup_instead_of_dropping_it() {
+        let xml = br#"<i><d p="1,1">before<br/>after</d></i>"#;
+        let error = visit_xml_events(Cursor::new(xml), false, |_, _| Ok(())).unwrap_err();
+        assert!(error.contains("unsupported empty nested element"));
+    }
+
+    #[test]
+    fn rejects_mismatched_closing_tags() {
+        let xml = br#"<i><d p="1,1">unfinished</x></i>"#;
+        let error = visit_xml_events(Cursor::new(xml), false, |_, _| Ok(())).unwrap_err();
+        assert!(error.contains("invalid XML"));
     }
 
     #[test]
