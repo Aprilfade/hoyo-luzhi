@@ -258,6 +258,17 @@ try {
           $worker.Value.qualityComparison.ssimAll,
           $worker.Value.qualityComparison.ssimVsUniformAll)
       }
+      if ($result.cudaDecode) {
+        Write-Host ("CUDA decode ({0} workers, actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
+          $result.cudaDecode.workerLimit,
+          $result.cudaDecode.samples[0].actualWorkerCount,
+          $result.cudaDecode.medianMs,
+          $result.cudaDecode.speedupVsSerial)
+        Write-Host ("  Speedup vs uniform: {0:N2}x; time saved: {1:N0} ms; SSIM vs serial: {2:N6}" -f
+          $result.cudaDecode.speedupVsUniform,
+          $result.cudaDecode.timeSavedVsUniformMs,
+          $result.cudaDecode.qualityComparison.ssimAll)
+      }
     }
   }
 } finally {
