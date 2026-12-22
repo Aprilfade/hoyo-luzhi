@@ -782,6 +782,8 @@ describe.concurrent("genMergeAssMp4Command", () => {
         const command = await genMergeAssMp4Command(files, ffmpegOptions);
         const args = command._getArguments();
         expect(args).toEqual([
+          "-hwaccel",
+          "cuda",
           "-i",
           "/path/to/video.mp4",
           "-y",
@@ -820,6 +822,8 @@ describe.concurrent("genMergeAssMp4Command", () => {
         const command = await genMergeAssMp4Command(files, ffmpegOptions);
         const args = command._getArguments();
         expect(args).toEqual([
+          "-hwaccel",
+          "cuda",
           "-i",
           "/path/to/video.mp4",
           "-y",
