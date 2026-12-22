@@ -200,6 +200,7 @@ describe("WebhookHandler", () => {
       );
 
       await utils.sleep(500); // 等待异步处理完成
+      await utils.sleep(500); // 等待文件处理及 liveData 更新完成
       // Processing may replace the liveData array; read the current reference
       // only after the asynchronous matched-pair handler has settled.
       const liveData2 = webhookHandler.liveData;
