@@ -192,3 +192,10 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - runner 直接导入实际 `videoMetadata.ts` matcher；报告不写出真实元数据值。
 
 合成格式探针不计入真实素材数量；当前仍没有真实 guard、BililiveRecorder 或 BLREC 专属素材。完整 `parseMeta` / Electron 容器集成、真实 ASS 转换和 DanmakuFactory 端到端验证仍未完成。
+
+
+## parseMeta 文件读取入口回归测试
+
+新增 `video.test.ts` 集成用例：创建临时 OneLiveRec 风格 XML 文件，直接调用应用的 `parseMeta({ danmaFilePath })`，验证前 30 行读取、时间戳解析、房间号/标题/用户名提取和 platform fallback。测试结束后会清理临时目录。
+
+这覆盖了不带视频文件时的完整弹幕文件元数据路径；视频 ffprobe 注释合并、完整 Electron 容器生命周期仍不在此用例范围内。
