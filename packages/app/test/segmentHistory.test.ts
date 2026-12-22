@@ -71,6 +71,27 @@ describe("batch import history seeding", () => {
     expect(history.state.value).toEqual(importedProject);
   });
 
+  it("keeps consecutive batch imports as separate undo and redo steps", () => {
+    const history = useHistoryStore<{ id: string }[]>({ limit: 10 });
+    const emptyProject: { id: string }[] = [];
+    const firstBatch = [{ id: "chapter-1" }, { id: "chapter-2" }];
+    const secondBatch = [...firstBatch, { id: "chapter-3" }];
+
+    seedHistoryForBatch(history, emptyProject);
+    history.add(firstBatch);
+    history.add(secondBatch);
+
+    history.undo();
+    expect(history.state.value).toEqual(firstBatch);
+    history.undo();
+    expect(history.state.value).toEqual(emptyProject);
+
+    history.redo();
+    expect(history.state.value).toEqual(firstBatch);
+    history.redo();
+    expect(history.state.value).toEqual(secondBatch);
+  });
+
   it("preserves the existing project as the single undo target for a batch import", () => {
     const history = useHistoryStore<{ id: string }[]>({ limit: 10 });
     const existingProject = [{ id: "existing-1" }, { id: "existing-2" }];
