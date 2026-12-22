@@ -69,8 +69,10 @@ async function runRustStreamingSidecar() {
       };
       if (item.type === "summary") {
         processMemory = item.processMemory ?? null;
-      } else if (item.type && item.type in counts) {
-        counts[item.type as keyof typeof counts] += 1;
+      } else if (item.type === "d") {
+        counts.danmu += 1;
+      } else if (item.type === "sc" || item.type === "gift" || item.type === "guard") {
+        counts[item.type] += 1;
       }
     }
   } finally {
