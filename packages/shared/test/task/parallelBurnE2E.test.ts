@@ -15,6 +15,7 @@ import {
 } from "../../src/task/parallelBurn.js";
 import { ParallelFFmpegTask } from "../../src/task/parallelTask.js";
 import { mergeAssMp4, promiseTask } from "../../src/task/video.js";
+import { summarizeWorkerWorkloadCorrelation } from "./workerWorkloadCorrelation.js";
 import * as utils from "../../src/utils/index.js";
 
 /**
@@ -678,58 +679,21 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }
       }
 
-      const pearsonCorrelation = (pairs: Array<{ x: number; y: number }>): number | null => {
-        if (pairs.length < 2) return null;
-        const meanX = pairs.reduce((sum, pair) => sum + pair.x, 0) / pairs.length;
-        const meanY = pairs.reduce((sum, pair) => sum + pair.y, 0) / pairs.length;
-        let covariance = 0;
-        let varianceX = 0;
-        let varianceY = 0;
-        for (const pair of pairs) {
-          const deltaX = pair.x - meanX;
-          const deltaY = pair.y - meanY;
-          covariance += deltaX * deltaY;
-          varianceX += deltaX ** 2;
-          varianceY += deltaY ** 2;
-        }
-        const denominator = Math.sqrt(varianceX * varianceY);
-        return denominator > 0 ? Number((covariance / denominator).toFixed(4)) : null;
-      };
-      const summarizeWorkerWorkloadCorrelation = (
+      const summarizeWorkerWorkloadCorrelationForSamples = (
         samples: Array<Awaited<ReturnType<typeof execute>>>,
-      ) => {
-        const observations = samples.flatMap((sample) =>
-          sample.workerTimings.map((worker, index) => {
-            const estimate = sample.workerWorkloadEstimates[index];
-            return {
-              estimatedCharacterSeconds: estimate?.estimatedCharacterSeconds ?? 0,
-              estimatedCharSecPerSec: estimate?.estimatedCharSecPerSec ?? 0,
+      ) =>
+        summarizeWorkerWorkloadCorrelation(
+          samples.flatMap((sample) =>
+            sample.workerTimings.map((worker, index) => ({
+              estimatedCharacterSeconds:
+                sample.workerWorkloadEstimates[index]?.estimatedCharacterSeconds ?? 0,
+              estimatedCharSecPerSec:
+                sample.workerWorkloadEstimates[index]?.estimatedCharSecPerSec ?? 0,
               elapsedMs: worker.elapsedMs,
-              elapsedMsPerSourceSecond:
-                worker.sourceDurationSeconds > 0
-                  ? worker.elapsedMs / worker.sourceDurationSeconds
-                  : 0,
-            };
-          }),
+              sourceDurationSeconds: worker.sourceDurationSeconds,
+            })),
+          ),
         );
-        return {
-          sampleCount: observations.length,
-          estimatedCharacterSecondsVsElapsedMs: pearsonCorrelation(
-            observations.map((item) => ({
-              x: item.estimatedCharacterSeconds,
-              y: item.elapsedMs,
-            })),
-          ),
-          estimatedCharSecPerSecVsElapsedMsPerSourceSecond: pearsonCorrelation(
-            observations.map((item) => ({
-              x: item.estimatedCharSecPerSec,
-              y: item.elapsedMsPerSourceSecond,
-            })),
-          ),
-          interpretation:
-            "Exploratory Pearson correlations across worker observations; small sample counts and shared hardware conditions do not establish causality or a production scheduling rule.",
-        };
-      };
       const median = (values: number[]) => {
         const sorted = [...values].sort((a, b) => a - b);
         return sorted[Math.floor(sorted.length / 2)];
@@ -770,7 +734,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               samples,
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
-              workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelation(samples),
+              workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
               timeSavedVsUniformMs: uniformMedianMs - medianMs,
