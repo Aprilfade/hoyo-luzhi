@@ -199,13 +199,17 @@ describe("WebhookHandler", () => {
         },
       );
 
-      await utils.sleep(500); // 等待异步处理完成
-      await utils.sleep(500); // 等待文件处理及 liveData 更新完成
-      // Processing may replace the liveData array; read the current reference
-      // only after the asynchronous matched-pair handler has settled.
-      const liveData2 = webhookHandler.liveData;
-      expect(liveData2.length).toBe(1);
-      expect(liveData2[0].parts[0].recordStatus).toBe("recorded");
+      // utils.sleep is mocked to resolve immediately in this test suite.
+      // Poll the observable state instead of relying on a mocked delay while
+      // the matched-pair handler performs asynchronous file validation.
+      await vi.waitFor(
+        () => {
+          const currentLiveData = webhookHandler.liveData;
+          expect(currentLiveData).toHaveLength(1);
+          expect(currentLiveData[0].parts[0].recordStatus).toBe("recorded");
+        },
+        { timeout: 5_000, interval: 20 },
+      );
     });
   });
 
