@@ -26,7 +26,7 @@ integrationTest("persistent Rust sidecar correlates results, streams events, and
       resolution: [1920, 1080],
       fontsize: 40,
     });
-    expect(config.args).toEqual(["--resolution 1920x1080", "--fontsize 40"]);
+    expect(config.args).toEqual(["--fontsize 40", "--resolution 1920x1080"]);
 
     const events: Array<{ eventType: string; item: unknown }> = [];
     const streamed = await sidecar.request<{ counts: Record<string, number> }>(
