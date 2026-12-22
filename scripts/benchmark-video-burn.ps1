@@ -72,6 +72,23 @@ foreach ($tool in @($FfmpegPath, $FfprobePath)) {
   }
 }
 
+# Verify the actual FFmpeg build before spending time on the long benchmark matrix.
+# nvidia-smi alone only proves that the driver/GPU is visible; it does not prove
+# that this FFmpeg binary was built with CUDA decode and NVENC encode support.
+$ffmpegHwaccels = (& $FfmpegPath -hide_banner -hwaccels 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $ffmpegHwaccels -notmatch "(?m)^\\s*cuda\\s*$") {
+  throw "Selected FFmpeg does not advertise CUDA hardware acceleration: $FfmpegPath"
+}
+$ffmpegEncoders = (& $FfmpegPath -hide_banner -encoders 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $ffmpegEncoders -notmatch "(?m)^\\s*V.....\\s+h264_nvenc\\b") {
+  throw "Selected FFmpeg does not advertise the h264_nvenc encoder: $FfmpegPath"
+}
+$ffmpegFilters = (& $FfmpegPath -hide_banner -filters 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $ffmpegFilters -notmatch "(?m)^\\s*..C\\s+subtitles\\b") {
+  throw "Selected FFmpeg does not advertise the subtitles/libass filter: $FfmpegPath"
+}
+Write-Host "FFmpeg capabilities verified: CUDA hwaccel, h264_nvenc and subtitles filter."
+
 if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
   $ReportDirectory = Join-Path $repoRoot "benchmark-results/video-burn"
 }
