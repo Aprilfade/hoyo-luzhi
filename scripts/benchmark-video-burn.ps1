@@ -201,6 +201,39 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      if ($result.schemaVersion -ne 4) {
+        throw "Unsupported benchmark report schemaVersion '$($result.schemaVersion)'; expected 4."
+      }
+      foreach ($groupName in @("parallel", "workloadBalanced")) {
+        $tierGroup = $result.$groupName
+        if ($null -eq $tierGroup) {
+          throw "Benchmark report is missing required strategy group '$groupName'."
+        }
+        foreach ($tier in $tierGroup.PSObject.Properties) {
+          $samples = @($tier.Value.samples)
+          if ($samples.Count -ne 3) {
+            throw "Benchmark report $groupName/$($tier.Name) has $($samples.Count) measured runs; expected exactly 3."
+          }
+          foreach ($sample in $samples) {
+            if ([string]::IsNullOrWhiteSpace([string]$sample.startedAtIso) -or
+                [string]::IsNullOrWhiteSpace([string]$sample.finishedAtIso) -or
+                $null -eq $sample.elapsedMs -or $sample.elapsedMs -le 0) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a sample without a valid timed window."
+            }
+          }
+          if ($null -eq $tier.Value.qualityComparison -or $null -eq $tier.Value.qualityComparison.ssimAll) {
+            throw "Benchmark report $groupName/$($tier.Name) is missing its SSIM quality comparison."
+          }
+        }
+      }
+      $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
+        case = $caseName
+        runMode = $runMode
+        includesHotProgress = ($runMode -eq "with-hot")
+        configuredWorkerLimits = @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() })
+        plannerSaturationProbeLimit = 10
+        note = "Worker limit 10 is a planner saturation probe and is not eligible for a default recommendation."
+      }) -Force
       $gpuRows = @()
       $invalidTimestampCount = 0
       if (Test-Path -LiteralPath $telemetryPath -PathType Leaf) {
@@ -248,6 +281,10 @@ try {
           Add-GpuTelemetryToSamples @($workerGroup.Value.samples) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs $result.environment.gpuTelemetryBaseline.before
           $workerRunStats = Get-BenchmarkRunTelemetryStats $workerGroup.Value.samples
           $workerGroup.Value | Add-Member -NotePropertyName runTelemetryStats -NotePropertyValue $workerRunStats -Force
+          $configuredWorkerLimit = [int]$workerGroup.Name
+          $workerGroup.Value | Add-Member -NotePropertyName configuredWorkerLimit -NotePropertyValue $configuredWorkerLimit -Force
+          $workerGroup.Value | Add-Member -NotePropertyName isPlannerSaturationProbe -NotePropertyValue ($configuredWorkerLimit -eq 10) -Force
+          $workerGroup.Value | Add-Member -NotePropertyName recommendationEligible -NotePropertyValue ($configuredWorkerLimit -ne 10) -Force
         }
       }
 
