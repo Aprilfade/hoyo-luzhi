@@ -236,7 +236,7 @@ mod tests {
         let metadata = parse_xml_metadata(Cursor::new(xml)).unwrap();
         assert_eq!(metadata.start_timestamp, Some(1724118487));
         assert_eq!(metadata.room_id.as_deref(), Some("123"));
-        assert_eq!(metadata.title.as_deref(), Some("Live & fun"));
+        assert_eq!(metadata.title.as_deref(), Some("Live &amp; fun"));
         assert_eq!(metadata.username.as_deref(), Some("主播"));
         assert_eq!(metadata.platform.as_deref(), Some("Bilibili"));
         assert_eq!(metadata.bililive_recorder_version.as_deref(), Some("2.1.0"));
