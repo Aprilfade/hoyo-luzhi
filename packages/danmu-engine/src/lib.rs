@@ -1,4 +1,4 @@
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 use std::collections::HashSet;
 
 const SUPPORTED_CONFIG_KEYS: &[&str] = &[
@@ -33,9 +33,7 @@ fn number_at(value: Option<&Value>) -> Option<f64> {
 }
 
 fn set_number(object: &mut Map<String, Value>, key: &str, value: f64) {
-    if let Some(number) = Number::from_i64(value as i64) {
-        object.insert(key.to_owned(), Value::Number(number));
-    }
+    object.insert(key.to_owned(), Value::from(value as i64));
 }
 
 /// Match the existing TypeScript getFontSize behavior, including its 0.03
