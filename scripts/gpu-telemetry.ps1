@@ -45,8 +45,6 @@ function Get-BenchmarkRunTelemetryStats($Samples) {
     gpuAveragePowerDeltaW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetryDeltaFromIdleBefore.averagePowerDrawDeltaW })
     gpuCoveragePercent = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetryCoverage.coveragePercent })
     actualWorkerCount = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.actualWorkerCount })
-    ssimAll = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.qualityComparison.ssimAll })
-    ssimVsUniformAll = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.qualityComparison.ssimVsUniformAll })
   }
 }
 
