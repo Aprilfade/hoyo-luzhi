@@ -51,7 +51,7 @@ export function useProjectManager(
       }));
 
       // Commit segments and their subtitle links as one history baseline.
-      segmentStore.init(segments, restoreProjectSubtitles(projectData.subtitles, segments));
+      segmentStore.init(segments, (loadedSegments) => restoreProjectSubtitles(projectData.subtitles, loadedSegments));
       projectFilePath.value = filePath;
     } catch (error) {
       notice.error({
