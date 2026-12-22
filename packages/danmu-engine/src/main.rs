@@ -52,11 +52,12 @@ fn current_process_memory() -> Option<Value> {
         private_usage: 0,
     };
 
+    let counters_size = counters.cb;
     let success = unsafe {
         GetProcessMemoryInfo(
             GetCurrentProcess(),
             &mut counters,
-            counters.cb,
+            counters_size,
         )
     };
 
