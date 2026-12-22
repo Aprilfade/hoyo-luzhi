@@ -1,0 +1,250 @@
+{
+  "fontSize": [
+    {
+      "name": "interpolation",
+      "heightMap": [
+        [
+          1080,
+          40
+        ],
+        [
+          1660,
+          50
+        ]
+      ],
+      "currentHeight": 1440,
+      "expected": 47
+    },
+    {
+      "name": "below-minimum-extrapolation",
+      "heightMap": [
+        [
+          100,
+          10
+        ],
+        [
+          200,
+          20
+        ],
+        [
+          300,
+          30
+        ]
+      ],
+      "currentHeight": 50,
+      "expected": 9
+    },
+    {
+      "name": "above-maximum-extrapolation",
+      "heightMap": [
+        [
+          1080,
+          40
+        ],
+        [
+          1660,
+          50
+        ],
+        [
+          1920,
+          60
+        ]
+      ],
+      "currentHeight": 2440,
+      "expected": 76
+    },
+    {
+      "name": "single-point-extrapolation",
+      "heightMap": [
+        [
+          100,
+          10
+        ]
+      ],
+      "currentHeight": 150,
+      "expected": 12
+    }
+  ],
+  "args": [
+    {
+      "name": "baseline",
+      "config": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "msgboxsize": [
+          400,
+          200
+        ],
+        "msgboxpos": [
+          100,
+          100
+        ],
+        "blockmode": [
+          "R2L",
+          "L2R"
+        ],
+        "statmode": [
+          "TABLE",
+          "HISTOGRAM"
+        ],
+        "fontname": "Arial",
+        "blacklist": "",
+        "showusernames": true,
+        "saveblocked": true
+      },
+      "expected": [
+        "--resolution 1920x1080",
+        "--msgboxsize 400x200",
+        "--msgboxpos 100x100",
+        "--blockmode R2L-L2R",
+        "--statmode TABLE-HISTOGRAM",
+        "--fontname \"Arial\"",
+        "--showusernames true",
+        "--saveblocked true"
+      ]
+    },
+    {
+      "name": "empty-mode-arrays",
+      "config": {
+        "blockmode": [],
+        "statmode": []
+      },
+      "expected": [
+        "--blockmode null"
+      ]
+    },
+    {
+      "name": "opacity-and-custom-density",
+      "config": {
+        "density": -2,
+        "customDensity": 50,
+        "opacity100": 100,
+        "outline-opacity-percentage": 60
+      },
+      "expected": [
+        "--density 50",
+        "--opacity 255",
+        "--outline-opacity 153"
+      ]
+    },
+    {
+      "name": "unknown-and-script-fields",
+      "config": {
+        "resolution": [
+          1280,
+          720
+        ],
+        "test": "ignored",
+        "filterFunction": "function filter() {}",
+        "blacklist": ""
+      },
+      "expected": [
+        "--resolution 1280x720"
+      ]
+    },
+    {
+      "name": "responsive-font-size",
+      "config": {
+        "resolution": [
+          1920,
+          1440
+        ],
+        "fontSizeResponsive": true,
+        "fontSizeResponsiveParams": [
+          [
+            1080,
+            40
+          ],
+          [
+            1660,
+            50
+          ]
+        ],
+        "fontsize": 45
+      },
+      "expected": [
+        "--resolution 1920x1440",
+        "--fontsize 47"
+      ],
+      "effectiveFontsize": 47
+    }
+  ],
+  "offset": [
+    {
+      "name": "normal-danmaku-shift-and-filter",
+      "items": [
+        {
+          "@_p": "10.5,1,25,16777215,1745081775235,0,123456,123456,0",
+          "@_user": "u1"
+        },
+        {
+          "@_p": "35.2,1,25,16777215,0,0,123456,0",
+          "@_user": "u2"
+        }
+      ],
+      "videoDuration": 30,
+      "startOffset": 60,
+      "isP": true,
+      "expected": [
+        {
+          "@_p": "70.500,1,25,16777215,1745081775235,0,123456,123456,0",
+          "@_user": "u1"
+        }
+      ]
+    },
+    {
+      "name": "other-events-and-duration-boundary",
+      "items": [
+        {
+          "@_ts": "5.2",
+          "@_user": "u1"
+        },
+        {
+          "@_ts": "20.0",
+          "@_user": "u2"
+        },
+        {
+          "@_ts": "20.1",
+          "@_user": "u3"
+        }
+      ],
+      "videoDuration": 20,
+      "startOffset": 10,
+      "isP": false,
+      "expected": [
+        {
+          "@_ts": "15.200",
+          "@_user": "u1"
+        },
+        {
+          "@_ts": "30.000",
+          "@_user": "u2"
+        }
+      ]
+    },
+    {
+      "name": "parse-float-prefix",
+      "items": [
+        {
+          "@_ts": "not-a-time",
+          "@_user": "u1"
+        },
+        {
+          "@_ts": "12.5seconds",
+          "@_user": "u2"
+        }
+      ],
+      "videoDuration": 20,
+      "startOffset": 1,
+      "isP": false,
+      "expected": [
+        {
+          "@_ts": "13.500",
+          "@_user": "u2"
+        }
+      ]
+    }
+  ]
+}
