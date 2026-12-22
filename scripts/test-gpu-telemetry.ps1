@@ -196,6 +196,7 @@ Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
 
 $uniformComparisonStats = [ordered]@{
   reliabilityStatus = "reliable"
+  actualWorkerCount = @{ count = 3; min = 4.0; max = 4.0; median = 4.0 }
   elapsedMs = @{ median = 1000.0 }
   gpuAveragePowerW = @{ median = 70.0 }
   gpuPeakTemperatureC = @{ median = 75.0 }
@@ -203,6 +204,7 @@ $uniformComparisonStats = [ordered]@{
 }
 $workloadComparisonStats = [ordered]@{
   reliabilityStatus = "reliable"
+  actualWorkerCount = @{ count = 3; min = 4.0; max = 4.0; median = 4.0 }
   elapsedMs = @{ median = 900.0 }
   gpuAveragePowerW = @{ median = 65.0 }
   gpuPeakTemperatureC = @{ median = 72.0 }
@@ -215,9 +217,22 @@ Assert-Equal $tierComparison.elapsedMedianDeltaPercent -10.0 "Workload elapsed m
 Assert-Equal $tierComparison.gpuAveragePowerMedianDeltaW -5.0 "Workload GPU power median delta"
 Assert-Equal $tierComparison.gpuPeakTemperatureMedianDeltaC -3.0 "Workload peak temperature median delta"
 Assert-Equal $tierComparison.gpuPeakVramMedianDeltaMiB -200.0 "Workload peak VRAM median delta"
+Assert-Equal $tierComparison.workerCountMatch $true "Actual worker counts match"
+
+$mismatchedWorkerStats = [ordered]@{
+  reliabilityStatus = "reliable"
+  actualWorkerCount = @{ count = 3; min = 6.0; max = 6.0; median = 6.0 }
+  elapsedMs = @{ median = 900.0 }
+  gpuAveragePowerW = @{ median = 65.0 }
+  gpuPeakTemperatureC = @{ median = 72.0 }
+  gpuPeakVramMiB = @{ median = 4300.0 }
+}
+$mismatchedComparison = Get-BenchmarkTierComparison $uniformComparisonStats $mismatchedWorkerStats
+Assert-Equal $mismatchedComparison.status "worker-count-mismatch" "Different actual worker counts are not compared"
 
 $lowCoverageStats = [ordered]@{
   reliabilityStatus = "partial-telemetry"
+  actualWorkerCount = $workloadComparisonStats.actualWorkerCount
   elapsedMs = $workloadComparisonStats.elapsedMs
   gpuAveragePowerW = $workloadComparisonStats.gpuAveragePowerW
   gpuPeakTemperatureC = $workloadComparisonStats.gpuPeakTemperatureC
