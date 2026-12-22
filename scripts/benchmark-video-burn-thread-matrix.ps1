@@ -128,7 +128,7 @@ foreach ($segmentSeconds in $segmentValues) {
         [int]$report.benchmarkTuning.requestedEncoderThreads -ne $threads -or
         [int]$report.encoder.encoderThreads -ne $threads -or
         [int]$report.benchmarkTuning.minSegmentDurationSeconds -ne $segmentSeconds) {
-      throw "Benchmark report tuning mismatch for minSegmentSeconds=$segmentSeconds / encoderThreads=$threads: $($reportFile.FullName)"
+      throw "Benchmark report tuning mismatch for minSegmentSeconds=${segmentSeconds} / encoderThreads=${threads}: $($reportFile.FullName)"
     }
 
     foreach ($strategyName in @("parallel", "workloadBalanced")) {
