@@ -322,6 +322,8 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 
 #### GPU 遥测与单次样本时间关联
 
-性能报告 schemaVersion 5 在 schemaVersion 4 的任务级 UTC 开始/结束时间基础上，为每个并行样本增加 `workerTimings`：每个 Worker 的索引、源视频时间范围、启动/结束 UTC 时间和单 Worker 墙钟耗时。这样可以直接计算 Worker 完成时间跨度、尾部拖延和分片耗时离散度，避免只用整轮任务耗时推断负载均衡效果。该指标包含 FFmpeg 子进程启动、解码、字幕渲染和编码全过程，不等同于纯 libass 耗时。
+性能报告 schemaVersion 6 在 schemaVersion 5 的单 Worker 遥测基础上，为每个并行样本增加 `phaseTimings`，分别记录全部 Worker 执行批次（worker-batch）与最终无损拼接（concat）的开始/结束时间和墙钟耗时。两者可用于判断并行提速是否被拼接阶段抵消；Worker 批次时间包含子进程启动和 FFmpeg 实际处理，不能解释为纯编码时间。
+
+性能报告 schemaVersion 6 在 schemaVersion 5 的单 Worker 遥测基础上，为每个并行样本增加 `workerTimings`：每个 Worker 的索引、源视频时间范围、启动/结束 UTC 时间和单 Worker 墙钟耗时。这样可以直接计算 Worker 完成时间跨度、尾部拖延和分片耗时离散度，避免只用整轮任务耗时推断负载均衡效果。该指标包含 FFmpeg 子进程启动、解码、字幕渲染和编码全过程，不等同于纯 libass 耗时。
 
 性能报告 schemaVersion 5 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。
