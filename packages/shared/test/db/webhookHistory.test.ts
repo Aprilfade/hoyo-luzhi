@@ -33,6 +33,16 @@ describe("WebhookHistoryModel", () => {
     received_at: receivedAt,
   });
 
+  it("creates an index for event-type history filtering", () => {
+    const store = createModel();
+    const indexes = db!
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index'")
+      .all()
+      .map((row: any) => row.name);
+    expect(indexes).toContain("idx_webhook_history_event_received");
+    expect(store.queryPage({ page: 1, pageSize: 10, eventType: "FileClosed" }).total).toBe(0);
+  });
+
   it("persists normalized events and starts them in received state", () => {
     const store = createModel();
     store.add(record("event-1", 1_000));
