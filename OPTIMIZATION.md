@@ -413,6 +413,18 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 - 只接受 3 次有效测量、遥测覆盖率达标、SSIM/帧数/时长检查通过的结果。不同配置必须使用同一素材、FFmpeg 二进制、电源状态和显示环境。
 - 该矩阵总计包含 20 个配置；由于每个配置都会执行多档 Worker 与两种策略，运行时间较长。首轮不要同时启用 hot-progress。
 
+### P0 补充：任务启动/规划开销计时（benchmark-only）
+
+此前端到端耗时已包含 `mergeAssMp4` 调用，但没有单独显示它在任务返回前花了多久。现在每个 E2E 样本新增 `launchPreparationElapsedMs`，计时范围是调用 `mergeAssMp4` 到它返回 Task 的墙钟时间；并行路径通常包含视频元数据读取、关键帧探测、ASS 文件读取/负载分析、分片规划及任务入队，串行路径则包含命令构建及任务入队。
+
+- 报告 schemaVersion 升至 8；每个并行样本记录该值，并在每个 Worker 档位下生成三次测量的中位数摘要。
+- video-only 与 serial 顶层也分别记录启动准备耗时摘要，便于区分基线命令构建与并行规划的准备成本。
+- 分段 × Worker × 编码线程矩阵 CSV/JSON 增加 `launchPreparationMedianMs`，可与 `workerBatchMedianMs`、`concatMedianMs` 并列查看。
+- GPU 报告完整性检查会拒绝缺失/非正数的启动准备耗时，以及与原始样本不一致的中位数摘要；旧 schema 4–7 仍可读取，不会伪造该字段。
+- 该值不是纯 ASS parser 耗时，也不是独立的规划器 CPU 时间；它还包括文件 I/O、ffprobe、命令构建和入队开销。若此值明显偏高，下一步才值得在内部继续拆分阶段。
+
+这样可以判断当前总耗时是否主要花在编码/拼接，还是在每次任务真正启动前就已经消耗了显著时间，避免盲目优化 GPU 路径。
+
 ### P0 补充：NVDEC 硬件解码 A/B（benchmark-only）
 
 现有 RTX 4060 基准默认没有显式打开 `FfmpegOptions.decode`。并行字幕路径若开启该选项，会使用 `-hwaccel cuda` 解码，但不设置 `hwaccel_output_format=cuda`：解码帧仍需下载到系统内存交给 libass 软件字幕滤镜。这个路径可能减轻 CPU 解码负担，也可能因 GPU→CPU 帧传输与同步开销而变慢，不能凭“硬件解码”字样推断更快。
