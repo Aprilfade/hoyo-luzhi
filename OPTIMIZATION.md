@@ -269,7 +269,7 @@ pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.t
 $env:BILI_E2E_WORKER_COUNTS = "2,4,6,8"
 ```
 
-边界：当前对照固定 NVENC、5000k VBR、preset p1、6 encoder threads；已覆盖 worker 上限矩阵，但尚未覆盖分段时长、编码线程、编码器或 GPU 解码参数矩阵。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
+边界：当前对照固定 NVENC、5000k VBR、preset p1；encoder threads 默认 6，但可通过 `-EncoderThreads` / `BILI_E2E_ENCODER_THREADS` 在 1–32 范围内配置。worker 上限矩阵已覆盖；分段时长、编码器和 GPU 解码参数矩阵仍未覆盖。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
 
 ### 使用私有真实录播素材运行 Windows GPU 基准
 
