@@ -12,10 +12,10 @@
 
     <div v-if="loading" class="statistics-state">正在汇总录制数据…</div>
     <n-alert v-else-if="error" type="warning" :show-icon="true">
-      {{ error }}
-      <template #action>
+      <div class="statistics-error">
+        <span>{{ error }}</span>
         <n-button size="small" secondary @click="loadStats">重试</n-button>
-      </template>
+      </div>
     </n-alert>
     <div v-else class="statistics-grid">
       <div class="statistics-item">
@@ -189,6 +189,13 @@ const formatDuration = (seconds: number) => {
     font-size: 11px;
     line-height: 1.4;
   }
+}
+
+.statistics-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .statistics-state {
