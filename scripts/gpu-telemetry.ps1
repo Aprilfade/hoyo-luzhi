@@ -53,6 +53,15 @@ function Assert-BenchmarkReportCompleteness(
                 [string]::IsNullOrWhiteSpace([string]$phase.finishedAtIso)) {
               throw "Benchmark report $groupName/$($tier.Name) contains an invalid phase timing."
             }
+            try {
+              $phaseStart = [DateTimeOffset]::Parse([string]$phase.startedAtIso)
+              $phaseFinish = [DateTimeOffset]::Parse([string]$phase.finishedAtIso)
+            } catch {
+              throw "Benchmark report $groupName/$($tier.Name) contains an unparseable phase timestamp."
+            }
+            if ($phaseFinish -lt $phaseStart) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a phase that finishes before it starts."
+            }
           }
         }
         foreach ($phaseName in @("worker-batch", "concat")) {
