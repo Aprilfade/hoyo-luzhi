@@ -516,13 +516,10 @@ export function planParallelSegmentsByWorkload(
     .filter((item) => item.end > item.start)
     .sort((a, b) => a.start - b.start);
 
-  // workAt() uses binary search and assumes non-overlapping windows. If callers
-  // provide overlapping windows, avoid double-counting work and fall back to
-  // the deterministic uniform plan rather than producing misleading boundaries.
+  // Cumulative work assumes disjoint windows. Overlap is ambiguous, so retain
+  // the deterministic uniform plan rather than silently double-counting.
   for (let index = 1; index < windows.length; index++) {
-    if (windows[index].start < windows[index - 1].end - EPSILON) {
-      return uniformPlan;
-    }
+    if (windows[index].start < windows[index - 1].end - EPSILON) return uniformPlan;
   }
 
   const prefixWork: number[] = [];
@@ -533,7 +530,6 @@ export function planParallelSegmentsByWorkload(
   }
   if (!Number.isFinite(totalWork) || totalWork <= EPSILON) return uniformPlan;
 
-  // O(log n) 查询起点之前累计负载，避免对每个关键帧重新扫描所有窗口。
   const workAt = (time: number): number => {
     let low = 0;
     let high = windows.length - 1;
@@ -570,66 +566,148 @@ export function planParallelSegmentsByWorkload(
   const candidates = keyframes.slice(anchorIndex);
   if (candidates.length < segmentCount) return uniformPlan;
 
-  const starts = [candidates[0]];
-  let previousIndex = 0;
-  for (let boundary = 1; boundary < segmentCount; boundary++) {
-    const remainingSegments = segmentCount - boundary;
-    const targetWork = (totalWork * boundary) / segmentCount;
-    const previousStart = starts[starts.length - 1];
-    const maxIndex = candidates.length - remainingSegments;
+  const workValues = candidates.map(workAt);
+  const lastCandidate = candidates.length - 1;
 
-    // Restrict the candidate range by the minimum segment duration using a
-    // lower-bound search over sorted keyframes.
-    let low = previousIndex + 1;
-    let high = maxIndex + 1;
-    const earliestAllowed = previousStart + minSegmentDuration - EPSILON;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (candidates[middle] < earliestAllowed) low = middle + 1;
-      else high = middle;
+  // For a proposed maximum segment workload, determine whether exactly
+  // segmentCount keyframe-aligned segments can be formed. Both lower bounds
+  // move monotonically with candidate time/work, making each pass O(N).
+  const partition = (maxWork: number, keepPredecessors = false) => {
+    let reachable = new Uint8Array(candidates.length);
+    reachable[0] = 1;
+    const predecessorLayers: Int32Array[] = [];
+
+    for (let layer = 1; layer < segmentCount; layer++) {
+      const next = new Uint8Array(candidates.length);
+      const predecessors = keepPredecessors ? new Int32Array(candidates.length) : null;
+      if (predecessors) predecessors.fill(-1);
+      const reachablePrefix = new Int32Array(candidates.length + 1);
+      const reachableIndices: number[] = [];
+      for (let index = 0; index < candidates.length; index++) {
+        reachablePrefix[index + 1] = reachablePrefix[index] + reachable[index];
+        if (reachable[index]) reachableIndices.push(index);
+      }
+
+      let minWorkIndex = 0;
+      let maxTimeExclusive = 0;
+      for (let endIndex = 1; endIndex <= lastCandidate; endIndex++) {
+        while (
+          minWorkIndex < endIndex &&
+          workValues[endIndex] - workValues[minWorkIndex] > maxWork + EPSILON
+        ) {
+          minWorkIndex++;
+        }
+        const earliestStart = candidates[endIndex] - minSegmentDuration + EPSILON;
+        while (
+          maxTimeExclusive < endIndex &&
+          candidates[maxTimeExclusive] <= earliestStart
+        ) {
+          maxTimeExclusive++;
+        }
+        const upperIndex = Math.min(endIndex - 1, maxTimeExclusive - 1);
+        if (
+          minWorkIndex > upperIndex ||
+          reachablePrefix[upperIndex + 1] === reachablePrefix[minWorkIndex]
+        ) {
+          continue;
+        }
+        next[endIndex] = 1;
+        if (predecessors) {
+          const targetWork = (totalWork * (layer - 1)) / segmentCount;
+          // Search the sorted reachable indices instead of scanning every
+          // possible predecessor for every end keyframe (avoids O(N²) rebuild).
+          let lower = 0;
+          let upper = reachableIndices.length;
+          while (lower < upper) {
+            const middle = (lower + upper) >>> 1;
+            if (workValues[reachableIndices[middle]] < targetWork) lower = middle + 1;
+            else upper = middle;
+          }
+          let selected = -1;
+          let selectedDistance = Number.POSITIVE_INFINITY;
+          for (const position of [lower - 1, lower]) {
+            if (position < 0 || position >= reachableIndices.length) continue;
+            const index = reachableIndices[position];
+            if (index < minWorkIndex || index > upperIndex) continue;
+            const distance = Math.abs(workValues[index] - targetWork);
+            if (distance < selectedDistance - EPSILON) {
+              selected = index;
+              selectedDistance = distance;
+            }
+          }
+          predecessors[endIndex] = selected;
+        }
+      }
+      reachable = next;
+      if (predecessors) predecessorLayers.push(predecessors);
     }
-    const minIndex = low;
-    if (minIndex > maxIndex) return uniformPlan;
 
-    // workAt() is monotonic because workload windows are non-overlapping and
-    // their rates are non-negative. Find the first keyframe at/above target
-    // work, then compare it with its predecessor. This replaces a full scan
-    // of every remaining keyframe for each of the (at most 10) boundaries.
-    low = minIndex;
-    high = maxIndex + 1;
-    while (low < high) {
-      const middle = (low + high) >>> 1;
-      if (workAt(candidates[middle]) < targetWork) low = middle + 1;
-      else high = middle;
+    let minFinalStart = 0;
+    while (
+      minFinalStart <= lastCandidate &&
+      totalWork - workValues[minFinalStart] > maxWork + EPSILON
+    ) {
+      minFinalStart++;
+    }
+    let maxFinalStartExclusive = 0;
+    const latestFinalStart = duration - minSegmentDuration + EPSILON;
+    while (
+      maxFinalStartExclusive <= lastCandidate &&
+      candidates[maxFinalStartExclusive] <= latestFinalStart
+    ) {
+      maxFinalStartExclusive++;
+    }
+    const upperFinalStart = Math.min(lastCandidate, maxFinalStartExclusive - 1);
+    if (minFinalStart > upperFinalStart) {
+      return { feasible: false, predecessorLayers, finalIndex: -1 };
     }
 
-    const upperIndex = low;
-    let bestIndex = -1;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (const index of [upperIndex - 1, upperIndex]) {
-      if (index < minIndex || index > maxIndex) continue;
-      const candidate = candidates[index];
-      if (duration - candidate + EPSILON < remainingSegments * minSegmentDuration) continue;
-      const distance = Math.abs(workAt(candidate) - targetWork);
-      if (distance < bestDistance - EPSILON || (Math.abs(distance - bestDistance) <= EPSILON && index < bestIndex)) {
-        bestDistance = distance;
-        bestIndex = index;
+    const targetFinalWork = (totalWork * (segmentCount - 1)) / segmentCount;
+    let finalIndex = -1;
+    let finalDistance = Number.POSITIVE_INFINITY;
+    for (let index = minFinalStart; index <= upperFinalStart; index++) {
+      if (!reachable[index]) continue;
+      const distance = Math.abs(workValues[index] - targetFinalWork);
+      if (distance < finalDistance - EPSILON) {
+        finalIndex = index;
+        finalDistance = distance;
       }
     }
+    return { feasible: finalIndex >= 0, predecessorLayers, finalIndex };
+  };
 
-    if (bestIndex < 0) return uniformPlan;
-    starts.push(candidates[bestIndex]);
-    previousIndex = bestIndex;
+  // Minimize the slowest estimated segment, rather than greedily placing each
+  // boundary near an independent equal-work quantile. A locally nearest cut
+  // can consume the only useful keyframe and leave a much heavier final segment.
+  let low = 0;
+  let high = totalWork;
+  if (!partition(high).feasible) return uniformPlan;
+  for (let iteration = 0; iteration < 42; iteration++) {
+    const middle = (low + high) / 2;
+    if (partition(middle).feasible) high = middle;
+    else low = middle;
   }
 
+  const result = partition(high + EPSILON * 4, true);
+  if (!result.feasible || result.finalIndex < 0) return uniformPlan;
+  const selectedBoundaries = [result.finalIndex];
+  let currentIndex = result.finalIndex;
+  // The initial candidate (index 0) is the fixed timeline origin, not an
+  // additional cut. Reconstruct only the segment boundaries after it.
+  for (let layer = segmentCount - 1; layer >= 2; layer--) {
+    currentIndex = result.predecessorLayers[layer - 1][currentIndex];
+    if (currentIndex <= 0) return uniformPlan;
+    selectedBoundaries.push(currentIndex);
+  }
+  selectedBoundaries.reverse();
+  const starts = [candidates[0], ...selectedBoundaries.map((index) => candidates[index])];
   const ends = starts.map((_, index) =>
     index === segmentCount - 1 ? duration : starts[index + 1],
   );
   const durations = ends.map((end, index) => end - starts[index]);
   if (
-    durations.some(
-      (value) => value <= 0 || value + EPSILON < minSegmentDuration,
-    )
+    durations.length !== segmentCount ||
+    durations.some((value) => value <= 0 || value + EPSILON < minSegmentDuration)
   ) {
     return uniformPlan;
   }
