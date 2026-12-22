@@ -339,6 +339,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         await fs.promises.rm(target, { force: true });
         if (hot && hotInput) await fs.promises.copyFile(hot, hotInput);
         const startedAt = Date.now();
+        const startedMonotonicNs = process.hrtime.bigint();
         const startedAtIso = new Date(startedAt).toISOString();
         const task = await mergeAssMp4(
           {
@@ -369,7 +370,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         await promiseTask(task);
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
-        const elapsedMs = finishedAt - startedAt;
+        // Wall-clock adjustments must not skew benchmark duration measurements.
+        const elapsedMs = Number(process.hrtime.bigint() - startedMonotonicNs) / 1_000_000;
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
