@@ -216,8 +216,13 @@ Assert-Equal $tierComparison.gpuAveragePowerMedianDeltaW -5.0 "Workload GPU powe
 Assert-Equal $tierComparison.gpuPeakTemperatureMedianDeltaC -3.0 "Workload peak temperature median delta"
 Assert-Equal $tierComparison.gpuPeakVramMedianDeltaMiB -200.0 "Workload peak VRAM median delta"
 
-$lowCoverageStats = $workloadComparisonStats.Clone()
-$lowCoverageStats.reliabilityStatus = "partial-telemetry"
+$lowCoverageStats = [ordered]@{
+  reliabilityStatus = "partial-telemetry"
+  elapsedMs = $workloadComparisonStats.elapsedMs
+  gpuAveragePowerW = $workloadComparisonStats.gpuAveragePowerW
+  gpuPeakTemperatureC = $workloadComparisonStats.gpuPeakTemperatureC
+  gpuPeakVramMiB = $workloadComparisonStats.gpuPeakVramMiB
+}
 $unreliableComparison = Get-BenchmarkTierComparison $uniformComparisonStats $lowCoverageStats
 Assert-Equal $unreliableComparison.status "insufficient-telemetry" "Unreliable tiers are not comparable"
 
