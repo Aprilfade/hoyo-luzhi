@@ -280,9 +280,9 @@
       },
       "expected": [
         "--resolution 1920x1440",
-        "--fontsize 47"
+        "--fontsize 51"
       ],
-      "effectiveFontsize": 47,
+      "effectiveFontsize": 51,
       "effectiveFontSizeResponsiveParams": [
         [
           1080,
