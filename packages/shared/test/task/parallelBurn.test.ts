@@ -4,6 +4,7 @@ import {
   analyzeAssWorkloadWindows,
   parseKeyframeTimes,
   planParallelSegments,
+  planParallelSegmentsByWorkload,
 } from "../../src/task/parallelBurn.js";
 import type {
   AssWorkload,
@@ -305,6 +306,62 @@ describe("parseKeyframeTimes", () => {
     expect(parseKeyframeTimes("N/A\nbogus\n,\n")).toEqual([]);
     expect(parseKeyframeTimes(null as unknown as string)).toEqual([]);
     expect(parseKeyframeTimes(undefined as unknown as string)).toEqual([]);
+  });
+});
+
+describe("planParallelSegmentsByWorkload", () => {
+  it("moves keyframe boundaries toward dense ASS regions to balance estimated character work", () => {
+    const options = {
+      duration: 120,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 25 }, (_, index) => index * 5),
+      maxSegments: 3,
+      minSegmentDuration: 10,
+    };
+    const windows = [
+      {
+        start: 0,
+        end: 30,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: 10 },
+      },
+      {
+        start: 30,
+        end: 60,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 },
+      },
+      {
+        start: 60,
+        end: 120,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 },
+      },
+    ];
+
+    const uniform = planParallelSegments(options);
+    const balanced = planParallelSegmentsByWorkload(options, windows);
+
+    expect(uniform?.starts).toEqual([0, 40, 80]);
+    expect(balanced).toEqual({
+      starts: [0, 15, 30],
+      ends: [15, 30, 120],
+      durations: [15, 15, 90],
+    });
+  });
+
+  it("falls back to uniform planning when workload is empty or zero", () => {
+    const options = {
+      duration: 120,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 25 }, (_, index) => index * 5),
+      maxSegments: 3,
+      minSegmentDuration: 10,
+    };
+    const uniform = planParallelSegments(options);
+    expect(planParallelSegmentsByWorkload(options, [])).toEqual(uniform);
+    expect(
+      planParallelSegmentsByWorkload(options, [
+        { start: 0, end: 120, workload: ZERO_WORKLOAD },
+      ]),
+    ).toEqual(uniform);
   });
 });
 
