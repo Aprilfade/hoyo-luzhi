@@ -116,5 +116,6 @@ ffmpeg支持8.0
 - 按现有 TypeScript matcher 的规则固定元数据来源优先级，避免 XML 节点顺序改变最终字段值。
 - 增加优先级回归测试：即使 BLREC 子节点先出现，后出现的 BililiveRecorder 属性仍按旧 matcher 的优先级覆盖；用户名则保持 user_name 优先于 name。
 - 空 platform 节点按旧逻辑回退为 unknown。
+- 旧版纯文本回退同时覆盖普通 XML 文本和 CDATA 内容，新增 CDATA 回归测试。
 - 旧文本注释回退缓冲限制为 16 KiB，且只在检测到元数据 marker 后开始累积，避免将整份录播 XML 文本持续复制到内存。
 - 最新 Windows CI 正在验证以上修复；真实录播素材差分仍未完成。
