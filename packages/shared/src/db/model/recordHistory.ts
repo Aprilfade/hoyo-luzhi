@@ -281,10 +281,10 @@ export default class RecordHistoryModel extends BaseModel<LiveHistory> {
     }
     const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
     const orderColumns = {
-      sessionCount: "session_count",
-      totalDuration: "total_duration",
-      totalDanmaNum: "total_danma_num",
-      totalInteractNum: "total_interact_num",
+      sessionCount: "sessionCount",
+      totalDuration: "totalDuration",
+      totalDanmaNum: "totalDanmaNum",
+      totalInteractNum: "totalInteractNum",
     } as const;
     const orderColumn = orderColumns[orderBy];
 
