@@ -30,7 +30,7 @@ operation is `genDanmuArgs`; `processDanmuOffset` accepts `items`, `videoDuratio
 ## Cross-platform sidecar build (initial)
 
 The GitHub Actions workflow `.github/workflows/rust-sidecar.yml` builds release
-executables on Windows x64, Linux x64, macOS x64, and macOS ARM64. It runs on
+executables on Windows x64, Linux x64, and the native architecture of the current macOS hosted runner. It runs on
 manual dispatch and when the crate or workflow changes on the migration branch.
 Successful builds are uploaded as separate 14-day workflow artifacts.
 
