@@ -27,6 +27,19 @@ The executable reads one JSON request from stdin and prints JSON to stdout. The 
 operation is `genDanmuArgs`; `processDanmuOffset` accepts `items`, `videoDuration`,
 `startOffset`, and optional `isP` fields and returns the processed `items`.
 
+## Cross-platform sidecar build (initial)
+
+The GitHub Actions workflow `.github/workflows/rust-sidecar.yml` builds release
+executables on Windows x64, Linux x64, macOS x64, and macOS ARM64. It runs on
+manual dispatch and when the crate or workflow changes on the migration branch.
+Successful builds are uploaded as separate 14-day workflow artifacts.
+
+This is a **build-artifact validation step only**. It does not yet copy the
+binary into Electron resources, sign/notarize it, package it into installers,
+or launch it from the application. Those lifecycle steps remain intentionally
+out of scope until the TypeScript/Rust runtime adapter and fallback behavior
+are implemented and tested.
+
 ## Migration boundary
 
 This crate does not launch FFmpeg or replace the production TypeScript path yet.
