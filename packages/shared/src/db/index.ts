@@ -13,6 +13,7 @@ export let recordHistoryService: Container["recordHistoryService"];
 export let uploadPartService: Container["uploadPartService"];
 export let danmuService: Container["danmuService"];
 export let subtitleStyleService: Container["subtitleStyleService"];
+export let webhookHistoryService: Container["webhookHistoryService"];
 
 export const initDB = (dbRootPath: string): void => {
   // 依赖注入容器
@@ -48,6 +49,7 @@ const setExportServices = (dbContainer: ReturnType<typeof setupContainer>) => {
   uploadPartService = dbContainer.resolve("uploadPartService");
   danmuService = dbContainer.resolve("danmuService");
   subtitleStyleService = dbContainer.resolve("subtitleStyleService");
+  webhookHistoryService = dbContainer.resolve("webhookHistoryService");
 };
 
 export const getMainDb = (): DatabaseType => dbContainer.resolve("db");
