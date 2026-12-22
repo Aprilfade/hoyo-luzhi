@@ -1,3 +1,41 @@
+
+function Get-BenchmarkMetricStats($Values) {
+  $numbers = @($Values | Where-Object { $null -ne $_ -and [double]::IsNaN([double]$_) -eq $false -and [double]::IsInfinity([double]$_) -eq $false } | ForEach-Object { [double]$_ } | Sort-Object)
+  if ($numbers.Count -eq 0) {
+    return [ordered]@{ count = 0; mean = $null; median = $null; standardDeviation = $null; min = $null; max = $null }
+  }
+  $mean = ($numbers | Measure-Object -Average).Average
+  $middle = [int][math]::Floor($numbers.Count / 2)
+  $median = if (($numbers.Count % 2) -eq 1) { $numbers[$middle] } else { ($numbers[$middle - 1] + $numbers[$middle]) / 2 }
+  $sumSquares = 0.0
+  foreach ($number in $numbers) { $sumSquares += [math]::Pow(($number - $mean), 2) }
+  $standardDeviation = [math]::Sqrt($sumSquares / $numbers.Count)
+  return [ordered]@{
+    count = $numbers.Count
+    mean = [math]::Round($mean, 3)
+    median = [math]::Round($median, 3)
+    standardDeviation = [math]::Round($standardDeviation, 3)
+    min = [math]::Round($numbers[0], 3)
+    max = [math]::Round($numbers[$numbers.Count - 1], 3)
+  }
+}
+
+function Get-BenchmarkRunTelemetryStats($Samples) {
+  $items = @($Samples)
+  return [ordered]@{
+    runCount = $items.Count
+    elapsedMs = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.elapsedMs })
+    gpuAveragePowerW = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.averagePowerDrawW })
+    gpuPeakPowerW = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.maxPowerDrawW })
+    gpuAverageTemperatureC = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.averageTemperatureC })
+    gpuPeakTemperatureC = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.maxTemperatureC })
+    gpuAverageVramMiB = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.averageVramUsedMiB })
+    gpuPeakVramMiB = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetry.maxVramUsedMiB })
+    gpuAveragePowerDeltaW = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetryDeltaFromIdleBefore.averagePowerDrawDeltaW })
+    gpuCoveragePercent = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.gpuTelemetryCoverage.coveragePercent })
+  }
+}
+
 function ConvertTo-GpuTimestampUtc([string]$Value) {
   if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
   $parsed = [DateTimeOffset]::MinValue
