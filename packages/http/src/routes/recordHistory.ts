@@ -45,9 +45,10 @@ router.get("/streamer-leaderboard", async (ctx) => {
     "totalDanmaNum",
     "totalInteractNum",
   ] as const;
-  const selectedOrderBy = typeof orderBy === "string" && allowedOrderBy.includes(orderBy as (typeof allowedOrderBy)[number])
-    ? (orderBy as (typeof allowedOrderBy)[number])
-    : "totalDuration";
+  const selectedOrderBy =
+    typeof orderBy === "string" && allowedOrderBy.includes(orderBy as (typeof allowedOrderBy)[number])
+      ? (orderBy as (typeof allowedOrderBy)[number])
+      : "totalDuration";
 
   if (
     [parsedPage, parsedPageSize, parsedStartTime, parsedEndTime].some(
@@ -103,6 +104,37 @@ router.get("/streamer-leaderboard", async (ctx) => {
  * @param {number} [endTime] - 结束时间（时间戳）
  * @returns
  */
+router.get("/dashboard-stats", async (ctx) => {
+  const parseTimestamp = (value: unknown, field: string): number | undefined => {
+    if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value !== "string" || !/^[0-9]+$/.test(value)) {
+      throw new Error(`${field} 必须是非负整数时间戳`);
+    }
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 0) {
+      throw new Error(`${field} 必须是非负安全整数时间戳`);
+    }
+    return parsed;
+  };
+
+  try {
+    const startTime = parseTimestamp(ctx.query.startTime, "startTime");
+    const endTime = parseTimestamp(ctx.query.endTime, "endTime");
+    if (startTime !== undefined && endTime !== undefined && endTime <= startTime) {
+      ctx.status = 400;
+      ctx.body = { code: 400, message: "endTime 必须晚于 startTime" };
+      return;
+    }
+    ctx.body = {
+      code: 200,
+      data: recordHistory.getDashboardStats({ startTime, endTime }),
+    };
+  } catch (error: any) {
+    ctx.status = 400;
+    ctx.body = { code: 400, message: error?.message || "统计参数无效" };
+  }
+});
+
 router.get("/list", async (ctx) => {
   const { room_id, platform, liveId, page, pageSize, startTime, endTime } = ctx.query;
 
