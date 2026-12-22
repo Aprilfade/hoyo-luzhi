@@ -96,6 +96,16 @@ function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName, [int]$Interv
     $item | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $summary -Force
     $coverage = Get-GpuTelemetryCoverage $Rows $item.startedAtIso $item.finishedAtIso $IntervalMs
     $item | Add-Member -NotePropertyName gpuTelemetryCoverage -NotePropertyValue $coverage -Force
+    $workerCount = $item.actualWorkerCount
+    $attribution = [ordered]@{
+      scope = "whole-gpu-task-window"
+      actualWorkerCount = $workerCount
+      workerLimit = $item.workerLimit
+      sharedAcrossWorkers = ($null -ne $workerCount -and $workerCount -gt 1)
+      perWorkerGpuAttributionAvailable = $false
+      note = "GPU metrics cover the complete task window and include all concurrent workers plus system/display activity; they are not per-worker measurements."
+    }
+    $item | Add-Member -NotePropertyName gpuTelemetryAttribution -NotePropertyValue $attribution -Force
   }
 }
 
