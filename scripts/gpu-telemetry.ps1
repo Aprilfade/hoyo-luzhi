@@ -1,3 +1,40 @@
+function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
+  $uniformReliable = $UniformStats.reliabilityStatus -eq "reliable"
+  $workloadReliable = $WorkloadStats.reliabilityStatus -eq "reliable"
+  $uniformElapsed = $UniformStats.elapsedMs.median
+  $workloadElapsed = $WorkloadStats.elapsedMs.median
+  $elapsedDelta = $null
+  $elapsedDeltaPercent = $null
+  if ($null -ne $uniformElapsed -and $null -ne $workloadElapsed -and $uniformElapsed -ne 0) {
+    $elapsedDelta = [math]::Round(($workloadElapsed - $uniformElapsed), 3)
+    $elapsedDeltaPercent = [math]::Round((($workloadElapsed - $uniformElapsed) / $uniformElapsed) * 100, 3)
+  }
+  $powerDelta = $null
+  if ($null -ne $UniformStats.gpuAveragePowerW.median -and $null -ne $WorkloadStats.gpuAveragePowerW.median) {
+    $powerDelta = [math]::Round(($WorkloadStats.gpuAveragePowerW.median - $UniformStats.gpuAveragePowerW.median), 3)
+  }
+  $temperatureDelta = $null
+  if ($null -ne $UniformStats.gpuPeakTemperatureC.median -and $null -ne $WorkloadStats.gpuPeakTemperatureC.median) {
+    $temperatureDelta = [math]::Round(($WorkloadStats.gpuPeakTemperatureC.median - $UniformStats.gpuPeakTemperatureC.median), 3)
+  }
+  $vramDelta = $null
+  if ($null -ne $UniformStats.gpuPeakVramMiB.median -and $null -ne $WorkloadStats.gpuPeakVramMiB.median) {
+    $vramDelta = [math]::Round(($WorkloadStats.gpuPeakVramMiB.median - $UniformStats.gpuPeakVramMiB.median), 3)
+  }
+  return [ordered]@{
+    status = if ($uniformReliable -and $workloadReliable) { "comparable" } else { "insufficient-telemetry" }
+    comparison = "workload-balanced-minus-uniform"
+    elapsedMedianDeltaMs = $elapsedDelta
+    elapsedMedianDeltaPercent = $elapsedDeltaPercent
+    gpuAveragePowerMedianDeltaW = $powerDelta
+    gpuPeakTemperatureMedianDeltaC = $temperatureDelta
+    gpuPeakVramMedianDeltaMiB = $vramDelta
+    uniformReliability = $UniformStats.reliabilityStatus
+    workloadReliability = $WorkloadStats.reliabilityStatus
+    note = "Negative elapsed delta means workload-balanced was faster. GPU deltas compare whole-GPU task windows, not per-worker attribution."
+  }
+}
+
 
 function Get-BenchmarkMetricStats($Values) {
   $numbers = @($Values | Where-Object { $null -ne $_ -and [double]::IsNaN([double]$_) -eq $false -and [double]::IsInfinity([double]$_) -eq $false } | ForEach-Object { [double]$_ } | Sort-Object)
