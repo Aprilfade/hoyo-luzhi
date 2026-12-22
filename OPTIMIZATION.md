@@ -413,6 +413,24 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 - 只接受 3 次有效测量、遥测覆盖率达标、SSIM/帧数/时长检查通过的结果。不同配置必须使用同一素材、FFmpeg 二进制、电源状态和显示环境。
 - 该矩阵总计包含 20 个配置；由于每个配置都会执行多档 Worker 与两种策略，运行时间较长。首轮不要同时启用 hot-progress。
 
+### P0 补充：NVDEC 硬件解码 A/B（benchmark-only）
+
+现有 RTX 4060 基准默认没有显式打开 `FfmpegOptions.decode`。并行字幕路径若开启该选项，会使用 `-hwaccel cuda` 解码，但不设置 `hwaccel_output_format=cuda`：解码帧仍需下载到系统内存交给 libass 软件字幕滤镜。这个路径可能减轻 CPU 解码负担，也可能因 GPU→CPU 帧传输与同步开销而变慢，不能凭“硬件解码”字样推断更快。
+
+- 基准脚本新增 `-HardwareDecode` 开关，默认关闭；它只设置 E2E 测试的 `FfmpegOptions.decode`，不会改变应用生产配置。
+- JSON 的 `benchmarkTuning.hardwareDecode`、`encoder.decode` 和 `benchmarkContext.hardwareDecode` 必须彼此一致；报告完整性校验会拒绝请求值与报告不一致的样本。
+- Worker × segment × encoder-thread 矩阵运行器也支持同一开关，并将该维度写入每行 CSV/JSON，防止不同解码模式被混为一组。
+- 建议先固定 dense 素材、最小分段 3 秒、请求编码线程 6、相同 Worker 上限，分别运行软件解码和 NVDEC；每组均预热 1 次、正式测量 3 次。对比串行与并行耗时、worker-batch、concat、GPU 利用率/功耗/显存/温度、SSIM 与帧数/时长。
+- 只有在 NVDEC 的并行字幕路径确实降低端到端中位数、输出质量一致且遥测可靠时，才考虑继续将它纳入更大的矩阵。即使 video-only 更快，也不能据此推断 libass 字幕路径同样受益。
+
+示例（软件解码基线；默认行为）：
+
+```powershell
+.\\scripts\\benchmark-video-burn.ps1 -FixtureRoot ..\\biliLive-test-fixtures -FfmpegPath .\\resources\\ffmpeg.exe -FfprobePath .\\resources\\ffprobe.exe -Case dense -WorkerCounts "2,4,6,8,10" -MinSegmentSeconds 3 -EncoderThreads 6
+```
+
+同一配置的 NVDEC 对照只额外增加 `-HardwareDecode`。两组应使用相同电源模式、显示状态、驱动、FFmpeg 二进制和素材，避免将热状态或环境变化误判为解码收益。
+
 ### P0 第二轮：固定分段时长后再测编码线程
 
 首轮选出表现稳定的分段时长后，再固定该值，使用相同素材测试请求编码线程数 `2,4,6,8`。第二轮只用于判断编码线程请求值是否影响串行基线、Worker 实际线程分配和端到端耗时；不能与首轮数据混为一个未经控制的比较。
