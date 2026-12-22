@@ -440,6 +440,31 @@ $reversedPhaseReport = [pscustomobject]@{
 $reversedPhaseRejected = $false
 try { [void](Assert-BenchmarkReportCompleteness $reversedPhaseReport 3 @(4)) } catch { $reversedPhaseRejected = $true }
 Assert-Equal $reversedPhaseRejected $true "Schema v7 report with reversed phase timestamps is rejected"
+$outOfWindowSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T08:59:59Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 6000 },
+      $phaseTimings[1]
+    )
+  }
+)
+$outOfWindowTier = [pscustomobject]@{
+  samples = $outOfWindowSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$outOfWindowReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $outOfWindowTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$outOfWindowRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $outOfWindowReport 3 @(4)) } catch { $outOfWindowRejected = $true }
+Assert-Equal $outOfWindowRejected $true "Schema v7 report with phase outside sample window is rejected"
+
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
 $missingSsimReport = [pscustomobject]@{
