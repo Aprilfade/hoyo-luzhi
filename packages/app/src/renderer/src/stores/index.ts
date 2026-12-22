@@ -452,7 +452,7 @@ export const useSegmentStore = defineStore("segment", () => {
     historyStore.clear();
   };
   const undo = () => {
-    historyStore.undo();
+    if (!historyStore.undo()) return;
     rawCuts.value = historyStore.state.value || [];
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
@@ -462,7 +462,7 @@ export const useSegmentStore = defineStore("segment", () => {
     });
   };
   const redo = () => {
-    historyStore.redo();
+    if (!historyStore.redo()) return;
     rawCuts.value = historyStore.state.value || [];
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
