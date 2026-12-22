@@ -379,10 +379,11 @@ Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV6Report 3 @(4)) $true "
 function New-SamplePhaseTimings([int]$StartSecond) {
   $sampleStart = [DateTimeOffset]::Parse("2026-12-23T09:00:00Z").AddSeconds($StartSecond)
   $workerEnd = $sampleStart.AddMilliseconds(800)
+  $concatStart = $sampleStart.AddMilliseconds(1800)
   $sampleFinish = $sampleStart.AddSeconds(2)
   return @(
     @{ phase = "worker-batch"; startedAtIso = $sampleStart.ToString("o"); finishedAtIso = $workerEnd.ToString("o"); elapsedMs = 800 },
-    @{ phase = "concat"; startedAtIso = $workerEnd.ToString("o"); finishedAtIso = $sampleFinish.ToString("o"); elapsedMs = 200 }
+    @{ phase = "concat"; startedAtIso = $concatStart.ToString("o"); finishedAtIso = $sampleFinish.ToString("o"); elapsedMs = 200 }
   )
 }
 $phaseTimings = New-SamplePhaseTimings 0
@@ -486,6 +487,31 @@ $inconsistentSummaryReport = [pscustomobject]@{
 $inconsistentSummaryRejected = $false
 try { [void](Assert-BenchmarkReportCompleteness $inconsistentSummaryReport 3 @(4)) } catch { $inconsistentSummaryRejected = $true }
 Assert-Equal $inconsistentSummaryRejected $true "Schema v7 report with a phase summary inconsistent with samples is rejected"
+$durationMismatchSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:04.800Z"; elapsedMs = 799 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.800Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 200 }
+    )
+  }
+)
+$durationMismatchTier = [pscustomobject]@{
+  samples = $durationMismatchSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$durationMismatchReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $durationMismatchTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$durationMismatchRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $durationMismatchReport 3 @(4)) } catch { $durationMismatchRejected = $true }
+Assert-Equal $durationMismatchRejected $true "Schema v7 report with elapsedMs inconsistent with timestamps is rejected"
+
 
 $overlappingPhaseSamples = @(
   $schemaV7Samples[0],
