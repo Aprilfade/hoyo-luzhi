@@ -31,14 +31,10 @@ jobs:
             os: ubuntu-latest
             binary: packages/danmu-engine/target/release/danmu-engine
             artifact: danmu-engine-linux-x64
-          - label: macOS x64
-            os: macos-14
+          - label: macOS (host architecture)
+            os: macos-latest
             binary: packages/danmu-engine/target/release/danmu-engine
-            artifact: danmu-engine-macos-x64
-          - label: macOS ARM64
-            os: macos-14-arm64
-            binary: packages/danmu-engine/target/release/danmu-engine
-            artifact: danmu-engine-macos-arm64
+            artifact: danmu-engine-macos-native
 
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -54,6 +50,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/danmu-engine
+
+      - name: Show macOS runner architecture
+        if: runner.os == 'macOS'
+        run: rustc -vV
 
       - name: Build release sidecar
         run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
