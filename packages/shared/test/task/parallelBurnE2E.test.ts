@@ -151,8 +151,12 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           },
           baseOptions,
         );
+        let actualWorkerCount: number | null = null;
         if (mode === "parallel") {
           expect(task).toBeInstanceOf(ParallelFFmpegTask);
+          // ParallelFFmpegTask keeps its planned worker specs on the instance; read-only benchmark telemetry.
+          actualWorkerCount =
+            (task as unknown as { workers?: unknown[] }).workers?.length ?? null;
         } else {
           expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
         }
@@ -160,7 +164,14 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const elapsedMs = Date.now() - startedAt;
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
-        return { mode, workerLimit: workerLimit ?? null, iteration, elapsedMs, outputBytes: stat.size };
+        return {
+          mode,
+          workerLimit: workerLimit ?? null,
+          actualWorkerCount,
+          iteration,
+          elapsedMs,
+          outputBytes: stat.size,
+        };
       };
 
       // Warm up every path once before measuring to reduce cold-start bias.
@@ -176,7 +187,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       for (let iteration = 1; iteration <= 3; iteration++) {
         // Alternate serial-first / parallel-first order to reduce thermal and clock bias.
         if (iteration % 2 === 1) serial.push(await execute("serial", iteration));
-        for (const workerLimit of workerCounts) {
+        const iterationWorkerOrder =
+          iteration % 2 === 1 ? workerCounts : [...workerCounts].reverse();
+        for (const workerLimit of iterationWorkerOrder) {
           parallelByWorkers[String(workerLimit)].push(
             await execute("parallel", iteration, workerLimit),
           );
