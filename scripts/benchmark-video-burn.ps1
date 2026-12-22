@@ -153,7 +153,7 @@ try {
       Write-Host "Report: $report"
 
       try {
-        # Sample RTX 4060 Laptop power, utilization, clocks, temperature and VRAM once per second.
+        # Sample RTX 4060 Laptop power, utilization, clocks, temperature and VRAM at the configured interval.
         $telemetryArguments = @(
           "--query-gpu=timestamp,power.draw,utilization.gpu,memory.used,clocks.gr,clocks.mem,temperature.gpu",
           "--format=csv,noheader,nounits",
@@ -258,9 +258,21 @@ try {
       }
 
       $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
-      Write-Host ("GPU telemetry: {0} timestamped samples; {1} invalid timestamps" -f $gpuRows.Count, $invalidTimestampCount)
+      Write-Host ("GPU telemetry: {0} valid timestamped samples; {1} invalid timestamps; requested interval {2}ms" -f $validSampleCount, $invalidTimestampCount, $TelemetryIntervalMs)
       Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
       Write-Host ("Serial ASS median: {0:N0} ms" -f $result.serialMedianMs)
+      foreach ($sampleGroup in @(@($result.videoOnly), @($result.serial))) {
+        foreach ($sample in $sampleGroup) {
+          if ($null -ne $sample.gpuTelemetryCoverage) {
+            Write-Host ("  GPU coverage: {0}% ({1}/{2}); max gap {3}ms; duplicates {4}" -f
+              $sample.gpuTelemetryCoverage.coveragePercent,
+              $sample.gpuTelemetryCoverage.sampleCount,
+              $sample.gpuTelemetryCoverage.expectedSampleCount,
+              $sample.gpuTelemetryCoverage.maxGapMs,
+              $sample.gpuTelemetryCoverage.duplicateSampleCount)
+          }
+        }
+      }
       Write-Host ("Estimated ASS overhead: {0:N0} ms ({1:N1}%)" -f
         $result.estimatedSubtitleOverheadMs,
         $result.estimatedSubtitleOverheadPercent)
