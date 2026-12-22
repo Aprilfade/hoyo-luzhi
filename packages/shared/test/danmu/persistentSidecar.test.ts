@@ -198,3 +198,52 @@ integrationTest("restarts a crashed Windows sidecar once and coalesces concurren
     await manager.close();
   }
 });
+
+
+integrationTest("does not replay a stream after an event was delivered before a sidecar crash", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "bililive-sidecar-partial-stream-"));
+  const xmlPath = join(directory, "many-events.xml");
+  const eventCount = 20_000;
+  const xml = `<i>${Array.from(
+    { length: eventCount },
+    (_, index) => `<d p="${index},1" user="u">event-${index}</d>`,
+  ).join("")}</i>`;
+  await writeFile(xmlPath, xml, "utf8");
+
+  const manager = new RestartingDanmuSidecar(enginePath!, {
+    defaultTimeoutMs: 20_000,
+  });
+  let getClientCalls = 0;
+  const originalGetClient = (manager as unknown as {
+    getClient: () => unknown;
+  }).getClient.bind(manager);
+  (manager as unknown as { getClient: () => unknown }).getClient = () => {
+    getClientCalls += 1;
+    return originalGetClient();
+  };
+
+  const events: unknown[] = [];
+  try {
+    await expect(manager.request(
+      { operation: "streamXmlEvents", inputPath: xmlPath, parseRaw: false },
+      {
+        retryOnCrash: true,
+        onEvent: (event) => {
+          events.push(event);
+          if (events.length === 1) {
+            const child = (manager as unknown as {
+              client: { child: { kill(): boolean } };
+            }).client.child;
+            child.kill();
+          }
+        },
+      },
+    )).rejects.toBeInstanceOf(SidecarProcessExitError);
+
+    expect(events.length).toBeGreaterThanOrEqual(1);
+    expect(getClientCalls).toBe(1);
+  } finally {
+    await manager.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
