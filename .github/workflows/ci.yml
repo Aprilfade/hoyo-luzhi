@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shared-tests:
+    name: Shared package typecheck and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.5.0
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.18.0"
+          cache: pnpm
+
+      - name: Install dependencies (CPU-only cloud CI)
+        run: pnpm install --no-frozen-lockfile --ignore-scripts
+
+      - name: Typecheck shared package
+        working-directory: packages/shared
+        run: pnpm run typecheck
+
+      - name: Run shared package tests
+        working-directory: packages/shared
+        run: node ../../node_modules/vitest/vitest.mjs run
+
+      # Manual GPU E2E test (packages/shared/test/task/parallelBurnE2E.test.ts) is skipped by default.
+      # Hosted runners have no NVIDIA GPU / NVENC; run it on a self-hosted Windows GPU runner or
+      # a Windows GPU cloud host (see CLOUD_DEV.md and OPTIMIZATION.md).
