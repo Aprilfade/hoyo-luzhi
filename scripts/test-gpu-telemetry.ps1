@@ -185,6 +185,7 @@ $runStats = Get-BenchmarkRunTelemetryStats @(
   }
 )
 Assert-Equal $runStats.runCount 3 "Repeated run stats count"
+Assert-Equal $runStats.runCountStatus "sufficient-runs" "Three runs meet the recommended repeat count"
 Assert-Equal $runStats.telemetryAcceptedRunCount 2 "Only sufficiently sampled runs accepted"
 Assert-Equal $runStats.telemetryRejectedRunCount 1 "Low-coverage run rejected"
 Assert-Equal $runStats.reliabilityStatus "partial-telemetry" "Partial telemetry reliability status"
@@ -193,9 +194,13 @@ Assert-Equal $runStats.elapsedMs.standardDeviation 1840.29 "Repeated run elapsed
 Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median excludes low coverage"
 Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
 Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
+$singleRunStats = Get-BenchmarkRunTelemetryStats @($runStatsSample = [pscustomobject]@{ elapsedMs = 100; gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }; gpuTelemetry = @{} })
+Assert-Equal $singleRunStats.runCountStatus "insufficient-runs" "Single run is flagged as insufficient"
 
 $uniformComparisonStats = [ordered]@{
   reliabilityStatus = "reliable"
+  runCount = 3
+  telemetryAcceptedRunCount = 3
   actualWorkerCount = @{ count = 3; min = 4.0; max = 4.0; median = 4.0 }
   elapsedMs = @{ median = 1000.0 }
   gpuAveragePowerW = @{ median = 70.0 }
@@ -219,8 +224,23 @@ Assert-Equal $tierComparison.gpuPeakTemperatureMedianDeltaC -3.0 "Workload peak 
 Assert-Equal $tierComparison.gpuPeakVramMedianDeltaMiB -200.0 "Workload peak VRAM median delta"
 Assert-Equal $tierComparison.workerCountMatch $true "Actual worker counts match"
 
+$tooFewRunsStats = [ordered]@{
+  reliabilityStatus = "reliable"
+  runCount = 1
+  telemetryAcceptedRunCount = 1
+  actualWorkerCount = @{ count = 1; min = 4.0; max = 4.0; median = 4.0 }
+  elapsedMs = @{ median = 1000.0 }
+  gpuAveragePowerW = @{ median = 70.0 }
+  gpuPeakTemperatureC = @{ median = 75.0 }
+  gpuPeakVramMiB = @{ median = 4500.0 }
+}
+$tooFewRunsComparison = Get-BenchmarkTierComparison $tooFewRunsStats $tooFewRunsStats
+Assert-Equal $tooFewRunsComparison.status "insufficient-runs" "One run cannot support a strategy comparison"
+
 $mismatchedWorkerStats = [ordered]@{
   reliabilityStatus = "reliable"
+  runCount = 3
+  telemetryAcceptedRunCount = 3
   actualWorkerCount = @{ count = 3; min = 6.0; max = 6.0; median = 6.0 }
   elapsedMs = @{ median = 900.0 }
   gpuAveragePowerW = @{ median = 65.0 }
@@ -232,6 +252,8 @@ Assert-Equal $mismatchedComparison.status "worker-count-mismatch" "Different act
 
 $lowCoverageStats = [ordered]@{
   reliabilityStatus = "partial-telemetry"
+  runCount = 3
+  telemetryAcceptedRunCount = 2
   actualWorkerCount = $workloadComparisonStats.actualWorkerCount
   elapsedMs = $workloadComparisonStats.elapsedMs
   gpuAveragePowerW = $workloadComparisonStats.gpuAveragePowerW
