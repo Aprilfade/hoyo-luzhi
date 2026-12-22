@@ -763,7 +763,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               samples,
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
-              workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelation(samples),
+              workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
