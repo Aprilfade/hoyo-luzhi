@@ -72,18 +72,29 @@ jobs:
       - name: Build Windows x64 Electron installer and ZIP
         run: pnpm --filter biliLive-tools run build:app
 
-      - name: Verify packaged sidecar exists in unpacked app
+      - name: Verify packaged sidecar PE architecture
         shell: pwsh
         run: |
           $sidecar = "packages/app/dist/win-unpacked/resources/app.asar.unpacked/resources/bin/danmu-engine.exe"
           if (!(Test-Path $sidecar)) {
             throw "Packaged Windows app is missing the Rust sidecar: $sidecar"
           }
-          $file = Get-Item $sidecar
-          if ($file.Length -lt 1024) {
-            throw "Packaged Rust sidecar is unexpectedly small: $($file.Length) bytes"
+          $bytes = [System.IO.File]::ReadAllBytes($sidecar)
+          if ($bytes.Length -lt 0x46 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+            throw "Packaged Rust sidecar has an invalid or truncated DOS header"
           }
-          Write-Host "Verified packaged Rust sidecar: $($file.Length) bytes"
+          $peOffset = [BitConverter]::ToUInt32($bytes, 0x3C)
+          if ($peOffset -lt 0x40 -or ($peOffset + 6) -gt $bytes.Length) {
+            throw "Packaged Rust sidecar has an invalid PE header offset"
+          }
+          if ($bytes[$peOffset] -ne 0x50 -or $bytes[$peOffset + 1] -ne 0x45 -or $bytes[$peOffset + 2] -ne 0 -or $bytes[$peOffset + 3] -ne 0) {
+            throw "Packaged Rust sidecar has an invalid PE signature"
+          }
+          $machine = [BitConverter]::ToUInt16($bytes, [int]$peOffset + 4)
+          if ($machine -ne 0x8664) {
+            throw ("Expected packaged Windows x64 PE machine 0x8664, received 0x{0:X4}" -f $machine)
+          }
+          Write-Host ("Verified packaged Windows x64 Rust sidecar: {0} bytes, PE machine 0x{1:X4}" -f $bytes.Length, $machine)
 
       - name: Upload Windows installer and ZIP
         uses: actions/upload-artifact@v4
