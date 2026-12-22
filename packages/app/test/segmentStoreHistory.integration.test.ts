@@ -167,17 +167,31 @@ describe("segment and subtitle store history integration", () => {
     expect(segments.rawCuts.map((item) => item.name)).toEqual(["existing", "chapter A", "chapter B"]);
   });
 
-  it("does not restore the previous project's history after loading another project", () => {
+  it("does not restore the previous project's segment or subtitle history after loading another project", () => {
     const segments = useSegmentStore();
-    segments.init([{ start: 0, end: 10, name: "project A", checked: true }]);
+    const subtitles = useSubtitles();
+
+    segments.init(
+      [{ start: 0, end: 10, name: "project A", checked: true }],
+      (loaded) => [{ sourceId: loaded[0].id, content: "project A subtitle" }],
+    );
+    const projectAId = segments.rawCuts[0].id;
     segments.addSegments([{ start: 10, end: 20, name: "project A imported", checked: true }]);
 
-    segments.init([{ start: 0, end: 15, name: "project B", checked: true }]);
+    segments.init(
+      [{ start: 0, end: 15, name: "project B", checked: true }],
+      (loaded) => [{ sourceId: loaded[0].id, content: "project B subtitle" }],
+    );
     const projectBId = segments.rawCuts[0].id;
+
+    expect(subtitles.getBySourceId(projectAId)).toHaveLength(0);
+    expect(subtitles.getBySourceId(projectBId).map((item) => item.content)).toEqual(["project B subtitle"]);
 
     segments.undo();
     expect(segments.rawCuts.map((item) => item.id)).toEqual([projectBId]);
     expect(segments.rawCuts.map((item) => item.name)).toEqual(["project B"]);
+    expect(subtitles.getBySourceId(projectAId)).toHaveLength(0);
+    expect(subtitles.getBySourceId(projectBId).map((item) => item.content)).toEqual(["project B subtitle"]);
   });
 
 });
