@@ -51,6 +51,13 @@ export interface ParallelFFmpegTaskCallbacks {
   onError?: (err: string) => void;
 }
 
+export interface ParallelTaskPhaseTiming {
+  phase: "worker-batch" | "concat";
+  startedAtIso: string;
+  finishedAtIso: string;
+  elapsedMs: number;
+}
+
 export interface ParallelWorkerTiming {
   workerIndex: number;
   sourceStartSeconds: number;
@@ -82,6 +89,7 @@ export class ParallelFFmpegTask extends AbstractTask {
   private readonly ffmpegPath: string;
   private readonly totalDuration: number;
   private readonly workers: WorkerState[];
+  private readonly phaseTimings: ParallelTaskPhaseTiming[] = [];
   private readonly tempDir: string;
   private readonly concatArgs: string[];
   private readonly callbacks: ParallelFFmpegTaskCallbacks;
@@ -123,6 +131,26 @@ export class ParallelFFmpegTask extends AbstractTask {
     );
   }
 
+  /** Return phase timings separating FFmpeg worker execution from final concat. */
+  getPhaseTimings(): ParallelTaskPhaseTiming[] {
+    return [...this.phaseTimings];
+  }
+
+  private async measurePhase<T>(phase: ParallelTaskPhaseTiming["phase"], operation: () => Promise<T>): Promise<T> {
+    const startedAtIso = new Date().toISOString();
+    const startedAtNs = process.hrtime.bigint();
+    try {
+      return await operation();
+    } finally {
+      this.phaseTimings.push({
+        phase,
+        startedAtIso,
+        finishedAtIso: new Date().toISOString(),
+        elapsedMs: Number(process.hrtime.bigint() - startedAtNs) / 1_000_000,
+      });
+    }
+  }
+
   /** Return completed per-worker wall-clock timings for diagnostics and benchmarks. */
   getWorkerTimings(): ParallelWorkerTiming[] {
     return this.workers
@@ -152,8 +180,8 @@ export class ParallelFFmpegTask extends AbstractTask {
           `task ${this.taskId} worker #${worker.index + 1} start: ${this.ffmpegPath} ${worker.spec.args.join(" ")}`,
         );
       }
-      const results = await Promise.allSettled(
-        this.workers.map((worker) => this.runWorker(worker)),
+      const results = await this.measurePhase("worker-batch", () =>
+        Promise.allSettled(this.workers.map((worker) => this.runWorker(worker))),
       );
       const firstFailure = results.find(
         (result): result is PromiseRejectedResult => result.status === "rejected",
@@ -164,7 +192,7 @@ export class ParallelFFmpegTask extends AbstractTask {
       }
       this.progress = 99;
       this.emitProgress(`并行 ${this.workers.length} 路 · 正在拼接并合入原始音轨`);
-      await this.runConcat();
+      await this.measurePhase("concat", () => this.runConcat());
       if (this.cancelling) {
         throw new Error(this.cancelMessage || "任务取消");
       }
