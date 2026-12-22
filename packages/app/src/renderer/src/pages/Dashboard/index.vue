@@ -202,6 +202,8 @@
       </n-card>
     </div>
 
+    <DashboardRecordStats />
+
     <n-card class="streamer-management-card" :bordered="false">
       <template #header>
         <div class="streamer-section-heading">
@@ -446,6 +448,7 @@ import { commonApi, recoderApi, recordHistoryApi } from "@renderer/apis";
 import { useConfirm } from "@renderer/hooks";
 import { useRouter } from "vue-router";
 import { useQueueStore } from "@renderer/stores";
+import DashboardRecordStats from "./DashboardRecordStats.vue";
 
 defineOptions({
   name: "Dashboard",
@@ -1054,8 +1057,7 @@ const navigateToQueue = () => {
     white-space: nowrap;
   }
 
-  span,
-  & + span {
+  span {
     color: var(--text-secondary);
     font-size: 12px;
   }
