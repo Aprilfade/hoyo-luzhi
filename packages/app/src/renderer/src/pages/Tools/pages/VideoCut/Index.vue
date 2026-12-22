@@ -481,6 +481,7 @@ const importUserscriptChapters = async () => {
 
   const sourceVideoPath = files.value.originVideoPath;
   const sourcePlayerKey = playerKey.value;
+  const sourceVideoDuration = videoDuration.value;
   const isSourceVideoCurrent = () =>
     files.value.originVideoPath === sourceVideoPath && playerKey.value === sourcePlayerKey;
   const selectedFiles = await showFileDialog({ extensions: ["json"] });
@@ -490,7 +491,7 @@ const importUserscriptChapters = async () => {
     const content = await commonApi.readJsonFile(selectedFiles[0]);
     if (!isSourceVideoCurrent()) return;
 
-    const imported = parseBilibiliUserscriptChapters(content, videoDuration.value);
+    const imported = parseBilibiliUserscriptChapters(content, sourceVideoDuration);
     const filtered = excludeExistingBilibiliChapters(imported.chapters, segmentStore.rawCuts);
     if (filtered.chapters.length === 0) {
       notice.info({
