@@ -96,7 +96,7 @@ function measureSsim(referencePath: string, candidatePath: string): number {
       `FFmpeg SSIM comparison failed: ${result.error?.message ?? result.stderr}`,
     );
   }
-  const match = result.stderr.match(/SSIM Y:[0-9.]+ \\([^)]*\\).*?All:([0-9.]+)/);
+  const match = result.stderr.match(/SSIM Y:[0-9.]+ \([^)]*\).*?All:([0-9.]+)/);
   if (!match) {
     throw new Error(`Could not parse FFmpeg SSIM result: ${result.stderr.slice(-2000)}`);
   }
