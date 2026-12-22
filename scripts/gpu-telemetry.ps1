@@ -71,6 +71,7 @@ function Assert-BenchmarkReportCompleteness(
           if (($phaseNames -join ",") -ne "concat,worker-batch") {
             throw "Benchmark report $groupName/$($tier.Name) contains missing or duplicate phase timings."
           }
+          $phaseWindows = @{}
           foreach ($phase in $sample.phaseTimings) {
             if ($null -eq $phase.elapsedMs -or [double]$phase.elapsedMs -le 0 -or
                 [string]::IsNullOrWhiteSpace([string]$phase.startedAtIso) -or
@@ -89,6 +90,10 @@ function Assert-BenchmarkReportCompleteness(
             if ($phaseStart -lt $sampleStart -or $phaseFinish -gt $sampleFinish) {
               throw "Benchmark report $groupName/$($tier.Name) contains a phase outside its sample timing window."
             }
+            $phaseWindows[[string]$phase.phase] = @{ start = $phaseStart; finish = $phaseFinish }
+          }
+          if ($phaseWindows["concat"].start -lt $phaseWindows["worker-batch"].finish) {
+            throw "Benchmark report $groupName/$($tier.Name) contains overlapping or out-of-order worker-batch and concat phases."
           }
         }
         foreach ($phaseName in @("worker-batch", "concat")) {
