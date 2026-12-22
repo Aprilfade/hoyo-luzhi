@@ -18,8 +18,24 @@ export async function verifyModel(file) {
   if (hash.digest("hex") !== MODEL_SHA256) throw new Error(`YAMNet 模型 SHA-256 校验失败：${file}`);
 }
 
+export function getRetryDelayMs(retryAfter, attempt, now = Date.now()) {
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    const retryAt = Number.isFinite(seconds) && seconds >= 0
+      ? now + seconds * 1000
+      : Date.parse(retryAfter);
+    if (Number.isFinite(retryAt)) {
+      return Math.min(300_000, Math.max(0, retryAt - now));
+    }
+  }
+  return Math.min(30_000, 5_000 * 2 ** Math.max(0, attempt - 1));
+}
+
 /** 仅供构建使用，应用运行时不下载模型。 */
-export async function installModel(target = modelPath) {
+export async function installModel(
+  target = modelPath,
+  { sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {},
+) {
   try {
     await verifyModel(target);
     console.log(`YAMNet 模型已就绪：${target}`);
@@ -33,15 +49,22 @@ export async function installModel(target = modelPath) {
     try {
       console.log(`下载 YAMNet 模型 (${attempt}/3)`);
       const response = await fetch(MODEL_URL, { signal: AbortSignal.timeout(180_000) });
-      if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
+      if (!response.ok || !response.body) {
+        const error = new Error(`HTTP ${response.status}`);
+        error.retryAfter = response.headers.get("retry-after");
+        error.retryable = response.status === 429 || response.status >= 500;
+        throw error;
+      }
       await pipeline(Readable.fromWeb(response.body), createWriteStream(partial));
       await verifyModel(partial);
       await rename(partial, target);
       console.log(`YAMNet 模型下载并校验完成：${target}`);
       return;
     } catch (error) {
-      if (attempt === 3) throw error;
-      console.warn(`YAMNet 模型下载失败，重试：${error.message}`);
+      if (attempt === 3 || error.retryable === false) throw error;
+      const delay = getRetryDelayMs(error.retryAfter, attempt);
+      console.warn(`YAMNet 模型下载失败，${delay}ms 后重试：${error.message}`);
+      await sleep(delay);
     } finally {
       await rm(partial, { force: true });
     }
