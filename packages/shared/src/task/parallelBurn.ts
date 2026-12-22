@@ -433,14 +433,25 @@ export function planParallelSegments(
       const target = previousStart + (duration - previousStart) / (segmentCount - k + 1);
       // 给剩余的边界预留足够的关键帧。
       const maxIndex = candidates.length - (segmentCount - k);
-      let bestIndex = previousIndex + 1;
-      let bestDistance = Math.abs(candidates[bestIndex] - target);
-      for (let index = previousIndex + 2; index <= maxIndex; index++) {
-        const distance = Math.abs(candidates[index] - target);
-        // 只有严格更近才替换，距离相同时保留更早的关键帧。
-        if (distance < bestDistance - EPSILON) {
-          bestDistance = distance;
-          bestIndex = index;
+      // candidates is sorted: locate the first keyframe at/after target,
+      // then compare it with its predecessor. The bounded search preserves
+      // the original earliest-keyframe tie break without scanning the range.
+      let low = previousIndex + 1;
+      let high = maxIndex + 1;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (candidates[middle] < target) low = middle + 1;
+        else high = middle;
+      }
+
+      let bestIndex = low <= maxIndex ? low : maxIndex;
+      const previousCandidateIndex = low - 1;
+      if (previousCandidateIndex > previousIndex) {
+        const bestDistance = Math.abs(candidates[bestIndex] - target);
+        const previousDistance = Math.abs(candidates[previousCandidateIndex] - target);
+        // Strictly closer replaces; ties (including EPSILON ties) keep the earlier keyframe.
+        if (previousDistance <= bestDistance + EPSILON) {
+          bestIndex = previousCandidateIndex;
         }
       }
       starts.push(candidates[bestIndex]);
