@@ -270,9 +270,9 @@ Assert-Equal $unreliableComparison.status "insufficient-telemetry" "Unreliable t
 Assert-Equal $unreliableComparison.gpuAveragePowerMedianDeltaW $null "Unreliable telemetry suppresses GPU deltas"
 
 $completeSamples = @(
-  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 1000 },
-  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:03Z"; elapsedMs = 1000 },
-  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 1000 }
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 1000; workerLimit = 4; actualWorkerCount = 4 },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:03Z"; elapsedMs = 1000; workerLimit = 4; actualWorkerCount = 4 },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 1000; workerLimit = 4; actualWorkerCount = 4 }
 )
 $completeTier = [pscustomobject]@{
   samples = $completeSamples
