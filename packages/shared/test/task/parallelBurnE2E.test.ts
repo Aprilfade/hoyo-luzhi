@@ -339,6 +339,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         await fs.promises.rm(target, { force: true });
         if (hot && hotInput) await fs.promises.copyFile(hot, hotInput);
         const startedAt = Date.now();
+        const startedAtIso = new Date(startedAt).toISOString();
         const task = await mergeAssMp4(
           {
             videoFilePath: video,
@@ -366,7 +367,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
         }
         await promiseTask(task);
-        const elapsedMs = Date.now() - startedAt;
+        const finishedAt = Date.now();
+        const finishedAtIso = new Date(finishedAt).toISOString();
+        const elapsedMs = finishedAt - startedAt;
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
@@ -376,6 +379,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
           iteration,
+          startedAtIso,
+          finishedAtIso,
           elapsedMs,
           outputBytes: stat.size,
           media,
@@ -480,7 +485,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 3,
+        schemaVersion: 4,
         generatedAt: new Date().toISOString(),
         environment: {
           platform: process.platform,
