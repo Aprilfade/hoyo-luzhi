@@ -323,11 +323,12 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       };
 
       const execute = async (
-        mode: "video-only" | "serial" | "parallel",
+        mode: "video-only" | "serial" | "parallel" | "parallel-workload",
         iteration: number,
         workerLimit?: number,
       ) => {
-        const runLabel = mode === "parallel" ? `parallel-${workerLimit}` : mode;
+        const isParallel = mode === "parallel" || mode === "parallel-workload";
+        const runLabel = isParallel ? `${mode}-${workerLimit}` : mode;
         const target = path.join(tempRoot, `${runLabel}-${iteration}.mp4`);
         const hotInput = hot ? path.join(tempRoot, `hot-${runLabel}-${iteration}.mp4`) : undefined;
         await fs.promises.rm(target, { force: true });
@@ -344,13 +345,14 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             removeOrigin: false,
             override: true,
             autoRun: true,
-            disableParallelBurn: mode !== "parallel",
+            disableParallelBurn: !isParallel,
             parallelBurnMaxWorkers: workerLimit,
+            parallelBurnStrategy: mode === "parallel-workload" ? "workload" : "uniform",
           },
           baseOptions,
         );
         let actualWorkerCount: number | null = null;
-        if (mode === "parallel") {
+        if (isParallel) {
           expect(task).toBeInstanceOf(ParallelFFmpegTask);
           // ParallelFFmpegTask keeps its planned worker specs on the instance; read-only benchmark telemetry.
           actualWorkerCount =
@@ -385,7 +387,11 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       const videoOnly = [];
       const serial = [];
       const parallelByWorkers: Record<string, Awaited<ReturnType<typeof execute>>[]> = {};
-      for (const workerLimit of workerCounts) parallelByWorkers[String(workerLimit)] = [];
+      const workloadBalancedByWorkers: Record<string, Awaited<ReturnType<typeof execute>>[]> = {};
+      for (const workerLimit of workerCounts) {
+        parallelByWorkers[String(workerLimit)] = [];
+        workloadBalancedByWorkers[String(workerLimit)] = [];
+      }
 
       for (let iteration = 1; iteration <= 3; iteration++) {
         // Alternate video-only / serial order and worker order to reduce thermal and clock bias.
@@ -396,6 +402,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         for (const workerLimit of iterationWorkerOrder) {
           parallelByWorkers[String(workerLimit)].push(
             await execute("parallel", iteration, workerLimit),
+          );
+          workloadBalancedByWorkers[String(workerLimit)].push(
+            await execute("parallel-workload", iteration, workerLimit),
           );
         }
         if (iteration % 2 === 0) {
@@ -410,6 +419,29 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       };
       const videoOnlyMedianMs = median(videoOnly.map((item) => item.elapsedMs));
       const serialMedianMs = median(serial.map((item) => item.elapsedMs));
+      const workloadBalancedResults = Object.fromEntries(
+        workerCounts.map((workerLimit) => {
+          const samples = workloadBalancedByWorkers[String(workerLimit)];
+          const medianMs = median(samples.map((item) => item.elapsedMs));
+          const referencePath = path.join(tempRoot, "serial-1.mp4");
+          const candidatePath = path.join(tempRoot, `parallel-workload-${workerLimit}-1.mp4`);
+          const ssim = measureSsim(referencePath, candidatePath);
+          return [
+            String(workerLimit),
+            {
+              samples,
+              medianMs,
+              speedupVsSerial: serialMedianMs / medianMs,
+              qualityComparison: {
+                reference: "serial iteration 1",
+                candidate: "workload-balanced iteration 1",
+                ssimAll: ssim,
+              },
+            },
+          ];
+        }),
+      );
+
       const parallelResults = Object.fromEntries(
         workerCounts.map((workerLimit) => {
           const samples = parallelByWorkers[String(workerLimit)];
