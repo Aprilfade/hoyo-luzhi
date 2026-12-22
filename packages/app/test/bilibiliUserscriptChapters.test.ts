@@ -71,6 +71,20 @@ describe("parseBilibiliUserscriptChapters", () => {
     );
   });
 
+  it("rejects fractional or unsafe CIDs and invalid page numbers", () => {
+    expect(() => parseBilibiliUserscriptChapters({ ...sample, cid: 456.5 })).toThrow(
+      "缺少有效的 BV 号或 CID",
+    );
+    expect(() =>
+      parseBilibiliUserscriptChapters({ ...sample, cid: Number.MAX_SAFE_INTEGER + 1 }),
+    ).toThrow("缺少有效的 BV 号或 CID");
+    expect(() => parseBilibiliUserscriptChapters({ ...sample, page_no: 0 })).toThrow(
+      "分 P 编号无效",
+    );
+    expect(() => parseBilibiliUserscriptChapters({ ...sample, page_no: 1.5 })).toThrow(
+      "分 P 编号无效",
+    );
+  });
   it("requires valid video identity and at least one chapter", () => {
     expect(() =>
       parseBilibiliUserscriptChapters({ ...sample, bvid: "not-a-bvid" }),
