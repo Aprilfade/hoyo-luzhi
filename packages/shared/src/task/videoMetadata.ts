@@ -7,8 +7,8 @@ export const matchDanmaTimestamp = (str: string): number | null => {
   const bililiveRecorderRegex = /start_time="(.+?)"/;
   const blrecRegex = /<record_start_time>(.+?)<\/record_start_time>/;
   const douyuRegex = /<video_start_time>(.+?)<\/video_start_time>/;
-  const bililiveRecorderVideoRegex = /录制时间: (.+)/;
-  const oneLiveRecVideoRegex = /start_time: (.+)/;
+  const bililiveRecorderVideoRegex = /录制时间: ([^\\r\\n<]+)/;
+  const oneLiveRecVideoRegex = /start_time: ([^\\r\\n<]+)/;
 
   const regexes = [
     bililiveRecorderRegex,
@@ -34,7 +34,7 @@ export const matchRoomId = (str: string): string | null => {
   const bililiveRecorderRegex = /roomid="(.+?)"/;
   // douyu的和blrec的参数一致
   const blrecRegex = /<room_id>(.+?)<\/room_id>/;
-  const oneLiveRecRegex = /channel: (.+)/;
+  const oneLiveRecRegex = /channel: ([^\\r\\n<]+)/;
 
   const regexes = [bililiveRecorderRegex, blrecRegex, oneLiveRecRegex];
   for (const regex of regexes) {
@@ -54,8 +54,8 @@ export const matchTitle = (str: string): string | null => {
   const bililiveRecorderRegex = /title="(.+?)"/;
   // douyu的和blrec的参数一致
   const blrecRegex = /<room_title>(.+?)<\/room_title>/;
-  const bililiveRecorderVideoRegex = /直播标题: (.+)/;
-  const oneLiveRecVideoRegex = /title: (.+)/;
+  const bililiveRecorderVideoRegex = /直播标题: ([^\\r\\n<]+)/;
+  const oneLiveRecVideoRegex = /title: ([^\\r\\n<]+)/;
 
   const regexes = [
     bililiveRecorderRegex,
@@ -80,8 +80,8 @@ export const matchUser = (str: string): string | null => {
   const bililiveRecorderRegex = /name="(.+?)"/;
   // douyu的和blrec的参数一致
   const blrecRegex = /<user_name>(.+?)<\/user_name>/;
-  const bililiveRecorderVideoRegex = /主播名: (.+)/;
-  const oneLiveRecVideoRegex = /user_name: (.+)/;
+  const bililiveRecorderVideoRegex = /主播名: ([^\\r\\n<]+)/;
+  const oneLiveRecVideoRegex = /user_name: ([^\\r\\n<]+)/;
 
   const regexes = [
     blrecRegex,
