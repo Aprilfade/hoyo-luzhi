@@ -160,6 +160,7 @@ import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 
 import type { DanmuConfig } from "@biliLive-tools/types";
 import type { Segment } from "@renderer/stores";
+import { parseBilibiliUserscriptChapters } from "./importers/bilibiliUserscriptChapters";
 
 const clientOptions = useStorage("cut-hotprogress", {
   showSetting: true,
@@ -240,6 +241,7 @@ const videoVCutOptions = toReactive(
 const projectMenuItems = computed(() => {
   const list = [
     { label: "导入项目文件", key: "importProject" },
+    { label: "导入 B 站油猴章节 JSON（追加）", key: "importUserscriptChapters" },
     { label: "加载弹幕", key: "importDanmu" },
     { label: "加载字幕", key: "importGlobalSubtitle" },
     ...projectMenuOptions.value,
@@ -455,10 +457,47 @@ const handleProjectMenuClick = async (key?: string | number) => {
     openSubWindow();
   } else if (key === "importProject") {
     await selectLoadFile(["llc"]);
+  } else if (key === "importUserscriptChapters") {
+    await importUserscriptChapters();
   } else if (key === "openQuickSongCut") {
     openWaveformAnalyzerDialog();
   } else {
     handleProjectAction(key);
+  }
+};
+
+/**
+ * 导入 Bilibili 投稿与视频章节导出脚本生成的 JSON。
+ * 采用追加方式，不替换当前切片项目，避免误覆盖用户已有内容。
+ */
+const importUserscriptChapters = async () => {
+  if (!files.value.originVideoPath || !videoDuration.value) {
+    notice.error({ title: "请先加载并等待视频时长识别完成", duration: 2500 });
+    return;
+  }
+
+  const project = files.value;
+  const selectedFiles = await showFileDialog({ extensions: ["json"] });
+  if (!selectedFiles?.length) return;
+
+  try {
+    const content = await commonApi.readLLCProject(selectedFiles[0]);
+    if (files.value !== project) return;
+
+    const imported = parseBilibiliUserscriptChapters(content, videoDuration.value);
+    const [confirmed] = await confirm.warning({
+      content: `识别到《${imported.title || imported.bvid}》P${imported.pageNo ?? "?"} 的 ${imported.chapters.length} 个章节。\n\n将以追加方式导入；当前已有的 ${segmentStore.rawCuts.length} 个片段不会被覆盖。`,
+    });
+    if (!confirmed || files.value !== project) return;
+
+    imported.chapters.forEach((chapter) => segmentStore.addSegment(chapter));
+    notice.success({ title: `已追加导入 ${imported.chapters.length} 个章节`, duration: 2500 });
+  } catch (error) {
+    notice.error({
+      title: "油猴章节导入失败",
+      content: (error as Error).message,
+      duration: 4000,
+    });
   }
 };
 
