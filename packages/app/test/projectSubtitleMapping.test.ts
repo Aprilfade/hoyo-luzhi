@@ -130,6 +130,8 @@ describe("LLC project payload validation", () => {
     { cutSegments: {} },
     { cutSegments: [null] },
     { cutSegments: [{ start: "1" }] },
+    { cutSegments: [{ end: 2, name: "missing start" }] },
+    { cutSegments: [{ start: 1, end: 2 }] },
     { cutSegments: [], subtitles: {} },
     { cutSegments: [], subtitles: [null] },
     { cutSegments: [], subtitles: [{ index: 0, content: 123 }] },
