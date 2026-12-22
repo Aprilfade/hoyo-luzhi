@@ -376,11 +376,11 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 - 注意：当前并行压制路径会将每个 Worker 的线程数限制为 `max(1, min(2, floor(requestedEncoderThreads / actualWorkerCount)))`。请求线程数 2/4/6/8 并不等于每个 Worker 使用 2/4/6/8 线程；矩阵用于观察请求配置对串行基线及并行 Worker 实际线程分配的影响，不能把请求值直接解释为 Worker 实际线程数。
 
 
-### 分段时长 × 编码线程二维矩阵
+### P0 首轮：固定编码线程的分段时长 × Worker 矩阵
 
-在线程矩阵基础上，运行器增加 `-MinSegmentMatrix`，可在同一轮中交叉测试分段最小时长与请求编码线程数。默认值仍兼容旧调用：未提供矩阵时，只测试 `-MinSegmentSeconds` 指定的单个分段时长。
+首轮实验先固定 `encoderThreads=6`，只改变最小分段时长和 Worker 上限。这样可以隔离“分段边界/Worker 数量”这两个主要变量，避免一开始把编码线程数也混进来，导致无法判断性能变化来自哪里。
 
-推荐首轮组合（共 16 个配置；每个配置都运行底层完整预热和三次正式测量）：
+推荐首轮共 **20 个配置**（4 种分段时长 × 5 种 Worker 上限）；每个配置均执行 Uniform 与 Workload 两种策略、每种策略预热 1 次并正式测量 3 次：
 
 ```powershell
 .\\scripts\\benchmark-video-burn-thread-matrix.ps1 `
@@ -390,12 +390,22 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
   -Case dense `
   -WorkerCounts "2,4,6,8,10" `
   -MinSegmentMatrix "3,6,10,15" `
-  -EncoderThreadMatrix "2,4,6,8"
+  -EncoderThreadMatrix "6"
 ```
 
-- 分段时长矩阵允许 1–60 秒；编码线程矩阵允许 1–16；拒绝非法值和重复值。
-- 每个组合写入独立的 `segments-Ns/threads-N` 目录；每次完整矩阵另有唯一 run 目录。
-- 汇总文件为 `segment-thread-matrix-summary.csv/json`，同时记录分段时长、请求线程数、估算的并行 Worker 实际线程数、Worker 上限、耗时、加速比、SSIM 和遥测可靠性。
-- 这是实验工具，不会改变生产默认参数。完整矩阵耗时较长；先用 dense、without-hot 完成首轮，不建议同时开启 hot-progress。
-- 请求线程数不等于每个 Worker 的实际线程数；必须结合报告中的实际 Worker 数和当前线程分配规则解释结果。
+- 分段时长矩阵允许 1–60 秒；Worker 上限使用 2/4/6/8/10。10 仍是规划器饱和探针，不参与默认值推荐。
+- 固定请求编码线程数为 6；并行 Worker 实际线程数仍由 `max(1, min(2, floor(6 / actualWorkerCount)))` 决定，不能把请求值当作每个 Worker 的线程数。
+- 每个配置独立保存原始 JSON 与 GPU CSV；汇总文件为 `segment-thread-matrix-summary.csv/json`。
+- 只接受 3 次有效测量、遥测覆盖率达标、SSIM/帧数/时长检查通过的结果。不同配置必须使用同一素材、FFmpeg 二进制、电源状态和显示环境。
+- 该矩阵总计包含 20 个配置；由于每个配置都会执行多档 Worker 与两种策略，运行时间较长。首轮不要同时启用 hot-progress。
+
+### P0 第二轮：固定分段时长后再测编码线程
+
+首轮选出表现稳定的分段时长后，再固定该值，使用相同素材测试请求编码线程数 `2,4,6,8`。第二轮只用于判断编码线程请求值是否影响串行基线、Worker 实际线程分配和端到端耗时；不能与首轮数据混为一个未经控制的比较。
+
+### 结果判定
+
+- 优先比较端到端耗时中位数和离散程度，其次检查 worker-batch / concat 阶段中位数，定位真正瓶颈。
+- 必须同时检查实际 Worker 数、SSIM、输出帧数/时长、输出体积及 GPU 遥测可靠性。
+- 只有在同一配置至少 3 次有效样本且两种策略具有可比 Worker 数时，才比较 Uniform 与 Workload。
 - 云端 CI 只验证 PowerShell 语法及项目测试，不具备目标 RTX 4060 Laptop GPU；性能结论必须来自本机真实报告。
