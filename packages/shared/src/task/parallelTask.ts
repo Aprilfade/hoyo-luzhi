@@ -316,6 +316,9 @@ export class ParallelFFmpegTask extends AbstractTask {
   }
 
   private runConcat(): Promise<void> {
+    if (this.cancelling) {
+      return Promise.reject(new Error(this.cancelMessage || "任务取消"));
+    }
     return new Promise((resolve, reject) => {
       const listName = "concat-list.txt";
       const listPath = `${this.tempDir}/${listName}`;
@@ -324,6 +327,11 @@ export class ParallelFFmpegTask extends AbstractTask {
       void fs
         .writeFile(listPath, listContent, "utf8")
         .then(() => {
+          // Cancellation can arrive while the concat list is being written.
+          // Do not launch a new FFmpeg process after the user has cancelled.
+          if (this.cancelling) {
+            throw new Error(this.cancelMessage || "任务取消");
+          }
           const child = spawn(this.ffmpegPath, this.concatArgs, {
             cwd: this.tempDir,
             windowsHide: true,
