@@ -50,7 +50,7 @@ describe("Rust recorder metadata shared compatibility fixture", () => {
       "直播标题: Evening stream",
       "主播名: live-user",
       "channel: 789",
-    ].join("\\n");
+    ].join("\n");
 
     expect(matchDanmaTimestamp(content)).toBe(1730906042);
     expect(matchTitle(content)).toBe("Evening stream");
