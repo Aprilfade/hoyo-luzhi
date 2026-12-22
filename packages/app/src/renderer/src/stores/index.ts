@@ -380,48 +380,8 @@ export const useAppConfig = defineStore("appConfig", () => {
   };
 });
 
-function useHistoryStore<T>({ limit }: { limit: number }) {
-  let history: T[] = [];
-  let current = -1;
-
-  const state = ref<T>();
-
-  const add = (newState: T) => {
-    if (current < history.length - 1) {
-      history.splice(current + 1);
-    }
-    history.push(cloneDeep(newState));
-    if (history.length > limit) {
-      history.shift();
-    } else {
-      current++;
-    }
-    state.value = cloneDeep(newState);
-  };
-
-  const undo = () => {
-    if (current > 0) {
-      current--;
-      state.value = cloneDeep(history[current]);
-    }
-  };
-
-  const redo = () => {
-    if (current < history.length - 1) {
-      current++;
-      state.value = cloneDeep(history[current]);
-    }
-  };
-  const clear = () => {
-    history = [];
-    current = -1;
-  };
-  const isEmpty = () => history.length === 0;
-
-  return { state, add, undo, redo, clear, isEmpty, history };
-}
-
-export default useHistoryStore;
+export { useHistoryStore } from "./segmentHistory";
+import { useHistoryStore, reconcileSelectedSegmentId } from "./segmentHistory";
 
 export interface Segment {
   id: string;
@@ -493,9 +453,7 @@ export const useSegmentStore = defineStore("segment", () => {
   const undo = () => {
     historyStore.undo();
     rawCuts.value = historyStore.state.value || [];
-    if (!rawCuts.value.some((segment) => segment.id === selectCutId.value)) {
-      selectCutId.value = rawCuts.value[rawCuts.value.length - 1]?.id ?? null;
-    }
+    selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
     rawCuts.value.forEach((segment) => {
@@ -530,6 +488,7 @@ export const useSegmentStore = defineStore("segment", () => {
   const init = (segments: Omit<Segment, "id" | "index" | "loading">[]) => {
     rawCuts.value = [];
     index.value = 0; // 初始化 index
+    selectCutId.value = null;
     segments.forEach((segment) => {
       if (!segment.start) segment.start = 0;
       addSegment(segment);
