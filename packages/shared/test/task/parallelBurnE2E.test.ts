@@ -517,10 +517,13 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           baseOptions,
         );
         let actualWorkerCount: number | null = null;
-        if (task instanceof ParallelFFmpegTask) {
-          actualWorkerCount = task.getWorkerCount();
+        if (isParallel) {
+          expect(task).toBeInstanceOf(ParallelFFmpegTask);
+          if (task instanceof ParallelFFmpegTask) {
+            actualWorkerCount = task.getWorkerCount();
+          }
         } else {
-          expect(isParallel).toBe(false);
+          expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
         }
         await promiseTask(task);
         const workerTimings =
