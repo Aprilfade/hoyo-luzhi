@@ -42,10 +42,13 @@ export function validateProjectData(value: unknown): ValidatedProjectData {
     }
 
     const item = segment as Record<string, unknown>;
-    if (typeof item.start !== "number" || !Number.isFinite(item.start)) {
+    if (typeof item.start !== "number" || !Number.isFinite(item.start) || item.start < 0) {
       throw new Error("Invalid LLC segment start");
     }
-    if (item.end !== undefined && (typeof item.end !== "number" || !Number.isFinite(item.end))) {
+    if (
+      item.end !== undefined &&
+      (typeof item.end !== "number" || !Number.isFinite(item.end) || item.end <= item.start)
+    ) {
       throw new Error("Invalid LLC segment end");
     }
     if (typeof item.name !== "string") {
