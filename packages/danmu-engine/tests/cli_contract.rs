@@ -141,7 +141,7 @@ fn executable_extracts_recorder_metadata_from_xml_file() {
     ));
     std::fs::write(
         &path,
-        br#"<i><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="123" title="Live &amp; fun" name="主播"/><BililiveRecorder version="2.1.0"/></i>"#,
+        r#"<i><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="123" title="Live &amp; fun" name="主播"/><BililiveRecorder version="2.1.0"/></i>"#.as_bytes(),
     )
     .expect("write metadata fixture");
 
