@@ -126,34 +126,54 @@ function probeKeyframes(filePath: string): number[] {
   return parseKeyframeTimes(raw);
 }
 
-function probePacketDts(filePath: string, selector: string, streamLabel: string): number[] {
+function probePacketTiming(
+  filePath: string,
+  selector: string,
+  streamLabel: string,
+): Array<{ dts: number; duration: number | null }> {
   const raw = execFileSync(
     ffprobePath,
     [
       "-v", "error",
       "-select_streams", selector,
-      "-show_entries", "packet=dts_time",
+      "-show_entries", "packet=dts_time,duration_time",
       "-of", "csv=p=0",
       filePath,
     ],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
-  const timestamps = raw
-    .split(/\r?\n/)
-    .map((value) => value.trim())
+  const packets = raw
+    .split(/\\r?\\n/)
+    .map((line) => line.trim())
     .filter(Boolean)
-    .map(Number);
-  if (timestamps.length === 0 || timestamps.some((value) => !Number.isFinite(value))) {
-    throw new Error(`ffprobe found missing or invalid ${streamLabel} packet DTS values: ${filePath}`);
+    .map((line) => {
+      const [rawDts, rawDuration] = line.split(",");
+      const dts = Number(rawDts);
+      const duration = rawDuration === undefined || rawDuration === "N/A"
+        ? null
+        : Number(rawDuration);
+      return {
+        dts,
+        duration: duration !== null && Number.isFinite(duration) && duration > 0
+          ? duration
+          : null,
+      };
+    });
+  if (packets.length === 0 || packets.some((packet) => !Number.isFinite(packet.dts))) {
+    throw new Error(`ffprobe found missing or invalid ${streamLabel} packet timing values: ${filePath}`);
   }
-  for (let index = 1; index < timestamps.length; index++) {
-    if (timestamps[index] <= timestamps[index - 1]) {
+  for (let index = 1; index < packets.length; index++) {
+    if (packets[index].dts <= packets[index - 1].dts) {
       throw new Error(
         `${streamLabel} packet DTS is not strictly increasing at packet ${index}: ${filePath}`,
       );
     }
   }
-  return timestamps;
+  return packets;
+}
+
+function probePacketDts(filePath: string, selector: string, streamLabel: string): number[] {
+  return probePacketTiming(filePath, selector, streamLabel).map((packet) => packet.dts);
 }
 
 function probeVideoPacketDts(filePath: string): number[] {
@@ -235,29 +255,41 @@ function expectCompatibleOutput(
     (stream) => stream.startTime - output.video.startTime,
   );
   outputAudioVideoOffsets.forEach((offset, index) => {
-    const sourceAudioPacketDts = probePacketDts(
+    const sourceAudioPackets = probePacketTiming(
       sourceFilePath,
       `a:${index}`,
       `source audio stream ${index}`,
     );
-    const outputAudioPacketDts = probePacketDts(
+    const outputAudioPackets = probePacketTiming(
       filePath,
       `a:${index}`,
       `output audio stream ${index}`,
     );
     expect(
-      outputAudioPacketDts.length,
+      outputAudioPackets.length,
       `${filePath}: copied audio packet count for stream ${index}`,
-    ).toBe(sourceAudioPacketDts.length);
-    for (let packetIndex = 1; packetIndex < sourceAudioPacketDts.length; packetIndex++) {
-      const sourcePacketDelta =
-        sourceAudioPacketDts[packetIndex] - sourceAudioPacketDts[packetIndex - 1];
-      const outputPacketDelta =
-        outputAudioPacketDts[packetIndex] - outputAudioPacketDts[packetIndex - 1];
-      expect(
-        Math.abs(outputPacketDelta - sourcePacketDelta),
-        `${filePath}: copied audio packet cadence drift at stream ${index}, packet ${packetIndex}`,
-      ).toBeLessThanOrEqual(0.002);
+    ).toBe(sourceAudioPackets.length);
+    for (let packetIndex = 0; packetIndex < sourceAudioPackets.length; packetIndex++) {
+      const sourcePacket = sourceAudioPackets[packetIndex];
+      const outputPacket = outputAudioPackets[packetIndex];
+      if (packetIndex > 0) {
+        const sourcePacketDelta = sourcePacket.dts - sourceAudioPackets[packetIndex - 1].dts;
+        const outputPacketDelta = outputPacket.dts - outputAudioPackets[packetIndex - 1].dts;
+        expect(
+          Math.abs(outputPacketDelta - sourcePacketDelta),
+          `${filePath}: copied audio packet cadence drift at stream ${index}, packet ${packetIndex}`,
+        ).toBeLessThanOrEqual(0.002);
+      }
+      if (source.audio[index].codec === "aac") {
+        expect(sourcePacket.duration, `${sourceFilePath}: AAC source packet duration ${packetIndex}`)
+          .not.toBeNull();
+        expect(outputPacket.duration, `${filePath}: AAC output packet duration ${packetIndex}`)
+          .not.toBeNull();
+        expect(
+          Math.abs((outputPacket.duration ?? 0) - (sourcePacket.duration ?? 0)),
+          `${filePath}: copied AAC packet duration drift at stream ${index}, packet ${packetIndex}`,
+        ).toBeLessThanOrEqual(0.002);
+      }
     }
     expect(
       Math.abs(offset - sourceAudioVideoOffsets[index]),
