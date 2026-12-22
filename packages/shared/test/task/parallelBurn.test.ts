@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeAssWorkload,
+  analyzeAssWorkloadWindows,
   parseKeyframeTimes,
   planParallelSegments,
 } from "../../src/task/parallelBurn.js";
@@ -212,6 +213,59 @@ describe("analyzeAssWorkload", () => {
     expect(analyzeAssWorkload(SAMPLE_ASS, -3)).toEqual(ZERO_WORKLOAD);
     expect(analyzeAssWorkload(SAMPLE_ASS, Number.NaN)).toEqual(ZERO_WORKLOAD);
     expect(analyzeAssWorkload(SAMPLE_ASS, Number.POSITIVE_INFINITY)).toEqual(ZERO_WORKLOAD);
+  });
+});
+
+describe("analyzeAssWorkloadWindows", () => {
+  it("识别短时高峰，并正确计算末尾不足一个完整窗口的负载", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,AAAA",
+      "Dialogue: 0,0:00:08.00,0:00:18.00,Default,,0,0,0,,BB",
+      "Dialogue: 0,0:00:15.00,0:00:25.00,Default,,0,0,0,,C",
+    ].join("\\n");
+
+    const windows = analyzeAssWorkloadWindows(ass, 25, 10);
+    expect(windows).toHaveLength(3);
+    expect(windows.map(({ start, end }) => [start, end])).toEqual([
+      [0, 10],
+      [10, 20],
+      [20, 25],
+    ]);
+
+    expect(windows[0].workload).toEqual({
+      eventCount: 2,
+      avgActive: 0.7,
+      maxActive: 2,
+      charSecPerSec: 2.4,
+      characterSeconds: 24,
+    });
+    expect(windows[1].workload).toEqual({
+      eventCount: 2,
+      avgActive: 1.3,
+      maxActive: 2,
+      charSecPerSec: 0.9,
+      characterSeconds: 9,
+    });
+    expect(windows[2].workload).toEqual({
+      eventCount: 1,
+      avgActive: 1,
+      maxActive: 1,
+      charSecPerSec: 1,
+      characterSeconds: 5,
+    });
+  });
+
+  it("空事件保留零负载窗口，并拒绝非法时间窗参数", () => {
+    expect(analyzeAssWorkloadWindows("[Events]", 21, 10)).toEqual([
+      { start: 0, end: 10, workload: ZERO_WORKLOAD },
+      { start: 10, end: 20, workload: ZERO_WORKLOAD },
+      { start: 20, end: 21, workload: ZERO_WORKLOAD },
+    ]);
+    expect(analyzeAssWorkloadWindows(SAMPLE_ASS, 0, 10)).toEqual([]);
+    expect(analyzeAssWorkloadWindows(SAMPLE_ASS, 10, 0)).toEqual([]);
+    expect(analyzeAssWorkloadWindows(SAMPLE_ASS, 10, Number.NaN)).toEqual([]);
   });
 });
 
