@@ -30,6 +30,7 @@ let xml = "";
 let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
 let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
 const profileResults: Record<string, unknown>[] = [];
+let memoryBeforeMeasurements: ReturnType<typeof memorySnapshot> | null = null;
 const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;
 
 async function runRustStreamingSidecar() {
@@ -187,6 +188,7 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
       ...parsed.guard.map((item) => ({ sourceType: "guard" as const, item })),
       ...parsed.gift.map((item) => ({ sourceType: "gift" as const, item })),
     ];
+    memoryBeforeMeasurements = memorySnapshot();
     console.info("[danmu-xml-profile] environment", {
       node: process.version,
       platform: process.platform,
@@ -220,6 +222,10 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
           iterations,
           singleLineFileBytes: singleLinePath ? (await stat(singleLinePath)).size : 0,
           multiLineFileBytes: multiLinePath ? (await stat(multiLinePath)).size : 0,
+        },
+        memory: {
+          afterFixtureParse: memoryBeforeMeasurements,
+          afterMeasurements: memorySnapshot(),
         },
         profiles: profileResults,
       }, null, 2), "utf8");
