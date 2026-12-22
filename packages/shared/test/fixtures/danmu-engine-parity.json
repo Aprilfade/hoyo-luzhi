@@ -245,6 +245,18 @@
           "@_user": "u2"
         }
       ]
+    },
+    {
+      "name": "missing-other-event-timestamp-is-filtered",
+      "items": [
+        {
+          "@_user": "u1"
+        }
+      ],
+      "videoDuration": 20,
+      "startOffset": 1,
+      "isP": false,
+      "expected": []
     }
   ]
 }
