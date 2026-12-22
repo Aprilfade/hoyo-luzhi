@@ -227,7 +227,7 @@ describe("analyzeAssWorkloadWindows", () => {
       "Dialogue: 0,0:00:00.00,0:00:12.00,Default,,0,0,0,,ABCD",
       "Dialogue: 0,0:00:08.00,0:00:20.00,Default,,0,0,0,,XYZ",
       "Dialogue: 0,0:00:18.00,0:00:25.00,Default,,0,0,0,,12345",
-    ].join("\\n");
+    ].join("\n");
 
     const combined = analyzeAssWorkloadAndWindows(ass, 25, 10);
     expect(combined.workload).toEqual(analyzeAssWorkload(ass, 25));
