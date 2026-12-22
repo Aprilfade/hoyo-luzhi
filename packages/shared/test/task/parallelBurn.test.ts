@@ -347,6 +347,22 @@ describe("planParallelSegmentsByWorkload", () => {
     });
   });
 
+  it("plans uniform segments over a large keyframe set with stable nearest-boundary selection", () => {
+    const plan = planParallelSegments({
+      duration: 10_000,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 20_001 }, (_, index) => index * 0.5),
+      maxSegments: 8,
+      minSegmentDuration: 10,
+    });
+
+    expect(plan).toEqual({
+      starts: [0, 1_250, 2_500, 3_750, 5_000, 6_250, 7_500, 8_750],
+      ends: [1_250, 2_500, 3_750, 5_000, 6_250, 7_500, 8_750, 10_000],
+      durations: [1_250, 1_250, 1_250, 1_250, 1_250, 1_250, 1_250, 1_250],
+    });
+  });
+
   it("balances a large keyframe set without scanning every candidate for each boundary", () => {
     const options = {
       duration: 10_000,
