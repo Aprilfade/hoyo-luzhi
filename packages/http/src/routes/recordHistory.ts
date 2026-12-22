@@ -24,8 +24,8 @@ const resolveVideoFileExt = (videoFile: string) => {
 };
 
 /**
- * 主播录制数据排行榜
- * @route GET /record-history/streamer-leaderboard
+ * 查询 Webhook 事件历史
+ * @route GET /record-history/webhook-history
  * 时间范围使用毫秒时间戳，结束时间为排他边界。
  */
 router.get("/webhook-history", async (ctx) => {
