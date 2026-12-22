@@ -114,3 +114,26 @@
 2. 用脱敏真实 XML 对照解析结果，确认 metadata、raw、CDATA、实体、空元素、属性顺序和异常输入行为。
 3. 独立测量 DanmakuFactory XML→ASS 的启动与执行耗时。
 4. 再决定是否引入 SAX/流式解析器；先做兼容性差分测试，不直接替换生产实现。
+
+
+## Windows x64 Rust XML 合成性能基线（2026-12-22，GitHub Actions）
+
+环境：Windows x64、Node v24.18.0、每类记录分别 10k / 50k / 100k，raw 属性 16 字节，预热 1 次、正式测量 3 次。输入均为合成 XML，每档含 d/sc/gift/guard 四类事件。
+
+| 每类记录数 | XML 输入（单行） | TS 旧路径端到端中位数 | Rust Sidecar 端到端中位数 | Rust/TS 时间比 | Rust working set 中位数 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 3.60 MB | 157.162 ms | 90.158 ms | 0.57x（约 1.74x 吞吐） | 3.87 MiB |
+| 50,000 | 18.35 MB | 769.152 ms | 409.638 ms | 0.53x（约 1.88x 吞吐） | 3.88 MiB |
+| 100,000 | 36.74 MB | 1,516.367 ms | 788.870 ms | 0.52x（约 1.92x 吞吐） | 3.87 MiB |
+
+Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行的 working set 相同。所有 Rust 样本的四类事件计数均与预期完全一致。完整原始 JSON 报告来自 workflow run `50995150838`，artifact `rust-xml-benchmark-50995150838`。
+
+解释边界：
+
+- 这里的 TS 数字是旧路径端到端（逐行累积、raw 清理、fast-xml-parser、递归提取）；Rust 数字是 Sidecar 端到端（新进程启动、文件读取、quick-xml visitor、NDJSON JSON 序列化和 stdout IPC）。它们是可集成路径的对照，不是纯 parser 微基准。
+- 在这组**合成输入**上，Rust Sidecar 端到端约为 TS 旧路径的 52%–57% 用时；不能外推成真实录播 XML 的固定加速比，也不能据此切换生产路径。
+- Node benchmark harness 的 RSS 在测量结束时分别为约 592.5 / 1059.8 / 1698.2 MiB，heapUsed 为约 422.8 / 643.2 / 409.0 MiB。这是整个 Vitest 进程在保留已解析对象和执行全部基准后的快照，**不是单次 TS 解析的峰值内存**，不得与 Rust 子进程 working set 直接比较。
+- 单行与多行文件的大小差距较小，但多行 readline 累积中位数明显更高（10k：16.125ms；50k：117.562ms；100k：224.515ms），表明换行布局会影响旧读取路径成本。
+- `generateMergedXmlContent` 中位数从 10k 的 69.514ms 增至 100k 的 692.528ms；Rust 当前只做事件 visitor/NDJSON 输出，尚未实现与现有 XML 合并序列化完全等价的产品功能，不能把该阶段计入 Rust 已完成的迁移范围。
+
+结论：性能原型已取得可重复的合成基线，Rust 流式 visitor 展示出较低的独立进程内存占用和更短的端到端耗时；下一关是脱敏真实录播素材差分、XML→ASS 实测和取消/异常恢复验证。在这些工作完成前，TypeScript 继续作为唯一生产路径。
