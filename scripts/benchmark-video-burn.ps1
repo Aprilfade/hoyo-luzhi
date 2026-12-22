@@ -146,8 +146,12 @@ try {
           $worker.Value.samples[0].actualWorkerCount,
           $worker.Value.medianMs,
           $worker.Value.speedupVsSerial)
-        Write-Host ("  SSIM vs serial reference: {0:N6}" -f
-          $worker.Value.qualityComparison.ssimAll)
+        Write-Host ("  Speedup vs uniform: {0:N2}x; time saved: {1:N0} ms" -f
+          $worker.Value.speedupVsUniform,
+          $worker.Value.timeSavedVsUniformMs)
+        Write-Host ("  SSIM vs serial: {0:N6}; SSIM vs uniform: {1:N6}" -f
+          $worker.Value.qualityComparison.ssimAll,
+          $worker.Value.qualityComparison.ssimVsUniformAll)
       }
     }
   }
