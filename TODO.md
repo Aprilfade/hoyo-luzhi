@@ -49,7 +49,7 @@ ffmpeg支持8.0
 - [x] 建立手动触发的 Windows x64 重复 benchmark workflow：同一 runner 顺序跑 10k/50k/100k，每档预热 1 次、正式测量 3 次并上传 JSON 报告。
 - [x] 审阅 workflow 产出的 10k/50k/100k 报告，记录中位数、Node/Rust 版本、输入大小及 heap/RSS（合成基线已写入 OPTIMIZATION.md；Node 全程 RSS 与 Rust 子进程 working set 不作直接比较）。
 - [x] 为 Windows Rust sidecar 的 NDJSON summary 增加 OS 进程内存指标（working set/peak working set/private bytes/peak pagefile usage），benchmark 汇总重复运行的中位数。
-- [ ] 使用脱敏后的真实录播 XML 做正确性与性能差分，覆盖大文件和多行/单行格式。
+- [x] 已对 5 份私有真实 Bilibili XML 完成事件 payload（raw off/on）与元数据正确性差分，并完成每份 1 次预热 + 3 次测量的首轮端到端性能剖析；当前样本为通用 RecorderXmlStyle，尚未覆盖真实 guard、BililiveRecorder/BLREC 专属样本及更多单行/多行格式。
 - [ ] 在真实 DanmakuFactory 环境单独测量 XML → ASS 耗时，拆分外部进程启动与实际转换时间。
 - [ ] 对比支持流式输入的 SAX/XML 解析方案；完成兼容性测试前不替换生产解析路径。
 
@@ -124,3 +124,14 @@ ffmpeg支持8.0
 - 旧版纯文本回退同时覆盖普通 XML 文本和 CDATA 内容，新增 CDATA 回归测试。
 - 旧文本注释回退缓冲限制为 16 KiB，且只在检测到元数据 marker 后开始累积，避免将整份录播 XML 文本持续复制到内存。
 - 最新 Windows CI 正在验证以上修复；真实录播素材差分仍未完成。
+
+
+### 私有真实 XML 首轮差分与性能结果（2026-12-22）
+
+- [x] 5 份真实 Bilibili XML 的 TypeScript/Rust 事件 payload 差分：10/10（raw off/on）。
+- [x] 5 份真实 XML 元数据字段差分：5/5。
+- [x] 合成 Guard 事件差分：2/2；真实语料没有 Guard，不能把合成样本记为真实覆盖。
+- [x] 合成元数据格式探针：6/6。
+- [x] 每份真实 XML 预热 1 次、正式测量 3 次；报告记录文件大小、事件数、耗时中位数和每次样本。
+- [ ] 扩充真实录播器样本、真实 Guard、单行/多行 XML 和更多大文件后再形成稳定性能结论。
+- [ ] 真实 DanmakuFactory XML → ASS 测量仍待有对应 ASS/可运行转换环境后进行。
