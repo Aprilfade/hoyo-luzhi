@@ -15,6 +15,7 @@ import {
 } from "../../src/task/parallelBurn.js";
 import { ParallelFFmpegTask } from "../../src/task/parallelTask.js";
 import { mergeAssMp4, promiseTask } from "../../src/task/video.js";
+import { summarizeWorkerWorkloadCorrelation } from "./workerWorkloadCorrelation.js";
 import * as utils from "../../src/utils/index.js";
 
 /**
@@ -678,6 +679,21 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }
       }
 
+      const summarizeWorkerWorkloadCorrelationForSamples = (
+        samples: Array<Awaited<ReturnType<typeof execute>>>,
+      ) =>
+        summarizeWorkerWorkloadCorrelation(
+          samples.flatMap((sample) =>
+            sample.workerTimings.map((worker, index) => ({
+              estimatedCharacterSeconds:
+                sample.workerWorkloadEstimates[index]?.estimatedCharacterSeconds ?? 0,
+              estimatedCharSecPerSec:
+                sample.workerWorkloadEstimates[index]?.estimatedCharSecPerSec ?? 0,
+              elapsedMs: worker.elapsedMs,
+              sourceDurationSeconds: worker.sourceDurationSeconds,
+            })),
+          ),
+        );
       const median = (values: number[]) => {
         const sorted = [...values].sort((a, b) => a - b);
         return sorted[Math.floor(sorted.length / 2)];
@@ -718,6 +734,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               samples,
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
+              workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
               timeSavedVsUniformMs: uniformMedianMs - medianMs,
@@ -746,6 +763,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               samples,
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
+              workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
