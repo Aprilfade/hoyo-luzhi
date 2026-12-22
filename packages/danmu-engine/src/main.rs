@@ -1,6 +1,7 @@
-use bililive_danmu_engine::{gen_danmu_args, process_danmu_offset};
+use bililive_danmu_engine::{gen_danmu_args, process_danmu_offset, visit_xml_events};
 use serde_json::{json, Value};
-use std::io::{self, Read};
+use std::fs::File;
+use std::io::{self, BufReader, Read};
 
 fn main() {
     let mut input = String::new();
@@ -23,7 +24,7 @@ fn main() {
             let args = gen_danmu_args(&mut request);
             json!({ "args": args, "effectiveConfig": request })
         }
-        "processDanmuOffset" => {
+        "parseXmlStream" => {\n            let input_path = request.get("inputPath").and_then(Value::as_str);\n            let parse_raw = request.get("parseRaw").and_then(Value::as_bool).unwrap_or(false);\n            match input_path.and_then(|path| File::open(path).ok()) {\n                Some(file) => {\n                    let result = visit_xml_events(BufReader::new(file), parse_raw, |_, _| Ok(()));\n                    match result {\n                        Ok(counts) => json!({ "counts": { "danmu": counts.danmu, "sc": counts.sc, "gift": counts.gift, "guard": counts.guard } }),\n                        Err(error) => { eprintln!("{error}"); std::process::exit(2); }\n                    }\n                }\n                None => { eprintln!("parseXmlStream requires a readable inputPath"); std::process::exit(2); }\n            }\n        }\n        "processDanmuOffset" => {
             let items = request.get("items").and_then(Value::as_array);
             let duration = request.get("videoDuration").and_then(Value::as_f64);
             let offset = request.get("startOffset").and_then(Value::as_f64);
