@@ -143,7 +143,7 @@ function probePacketTiming(
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   const packets = raw
-    .split(/\\r?\\n/)
+    .split(/\r?\n/)
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
