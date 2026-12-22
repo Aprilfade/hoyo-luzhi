@@ -16,6 +16,7 @@ type ParityFixtures = {
     config: Record<string, any>;
     expected: string[];
     effectiveFontsize?: number;
+    effectiveFontSizeResponsiveParams?: [number, number][];
   }>;
   offset: Array<{
     name: string;
@@ -36,12 +37,15 @@ describe("TypeScript/Rust shared parity fixtures", () => {
     expect(getFontSize(heightMap, currentHeight)).toBe(expected);
   });
 
-  it.each(fixtures.args)("DanmakuFactory arguments: $name", ({ config, expected, effectiveFontsize }) => {
+  it.each(fixtures.args)("DanmakuFactory arguments: $name", ({ config, expected, effectiveFontsize, effectiveFontSizeResponsiveParams }) => {
     const input = structuredClone(config);
     const actual = new DanmakuFactory("unused").genDanmuArgs(input as any);
     expect(actual).toEqual(expected);
     if (effectiveFontsize !== undefined) {
       expect(input.fontsize).toBe(effectiveFontsize);
+    }
+    if (effectiveFontSizeResponsiveParams !== undefined) {
+      expect(input.fontSizeResponsiveParams).toEqual(effectiveFontSizeResponsiveParams);
     }
   });
 

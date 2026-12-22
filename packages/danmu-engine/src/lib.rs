@@ -15,7 +15,23 @@ fn js_string(value: &Value) -> String {
     match value {
         Value::Null => "null".to_owned(),
         Value::Bool(value) => value.to_string(),
-        Value::Number(value) => value.to_string(),
+        Value::Number(value) => {
+            if let Some(integer) = value.as_i64() {
+                integer.to_string()
+            } else if let Some(integer) = value.as_u64() {
+                integer.to_string()
+            } else if let Some(number) = value.as_f64() {
+                if number == 0.0 {
+                    "0".to_owned()
+                } else if number.fract() == 0.0 && number.abs() < 1e21 {
+                    format!("{number:.0}")
+                } else {
+                    value.to_string()
+                }
+            } else {
+                value.to_string()
+            }
+        },
         Value::String(value) => value.clone(),
         Value::Array(values) => values.iter().map(|item| {
             if item.is_null() { String::new() } else { js_string(item) }
@@ -156,10 +172,25 @@ pub fn gen_danmu_args(config: &mut Value) -> Vec<String> {
     }
 
     if config.get("fontSizeResponsive").and_then(Value::as_bool) == Some(true) {
-        let params = config.get("fontSizeResponsiveParams").and_then(Value::as_array);
         let height = config.get("resolution").and_then(Value::as_array)
             .and_then(|resolution| resolution.get(1)).and_then(Value::as_f64);
-        if let (Some(params), Some(height)) = (params, height) {
+        if let (Some(height), Some(params)) = (
+            height,
+            config.get_mut("fontSizeResponsiveParams").and_then(Value::as_array_mut),
+        ) {
+            // The TypeScript implementation sorts fontSizeResponsiveParams in
+            // place before calculating. Preserve that observable mutation.
+            params.sort_by(|left, right| {
+                let left_height = left.as_array()
+                    .and_then(|pair| pair.first())
+                    .and_then(Value::as_f64)
+                    .unwrap_or(f64::NAN);
+                let right_height = right.as_array()
+                    .and_then(|pair| pair.first())
+                    .and_then(Value::as_f64)
+                    .unwrap_or(f64::NAN);
+                left_height.total_cmp(&right_height)
+            });
             let points: Vec<[f64; 2]> = params.iter().filter_map(|point| {
                 let pair = point.as_array()?;
                 Some([pair.first()?.as_f64()?, pair.get(1)?.as_f64()?])
