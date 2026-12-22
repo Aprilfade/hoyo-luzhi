@@ -137,3 +137,25 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - `generateMergedXmlContent` 中位数从 10k 的 69.514ms 增至 100k 的 692.528ms；Rust 当前只做事件 visitor/NDJSON 输出，尚未实现与现有 XML 合并序列化完全等价的产品功能，不能把该阶段计入 Rust 已完成的迁移范围。
 
 结论：性能原型已取得可重复的合成基线，Rust 流式 visitor 展示出较低的独立进程内存占用和更短的端到端耗时；下一关是脱敏真实录播素材差分、XML→ASS 实测和取消/异常恢复验证。在这些工作完成前，TypeScript 继续作为唯一生产路径。
+
+
+## 私有真实录播 XML 差分基线（2026-12-22）
+
+使用独立私有素材库中的 5 份真实 Bilibili `RecorderXmlStyle` XML，在 Windows x64 GitHub Runner 上构建当前 Rust Release sidecar，并与项目当前使用的 `fast-xml-parser@5.9.3` 事件对象输出进行比较。
+
+- 样本覆盖：最大样本、SC/礼物较丰富样本、中大型混合样本、小型非空样本、空事件样本。
+- 总规模：2,662,076 bytes；manifest 登记 16,379 个事件（d=16,187、sc=46、gift=146、guard=0）。
+- 对每份素材分别执行 `parseRaw=false` 与 `parseRaw=true`，逐事件对比完整 JSON payload：**10/10 比较通过**。
+- 对每份素材比较旧 TypeScript 元数据 matcher 与 Rust metadata visitor 的 startTimestamp、roomId、title、username、platform：**5/5 比较通过**。
+- Windows x64 Release sidecar 构建通过；workflow 使用 Git LFS checkout，并在解析前验证全部素材大小与 SHA-256。
+- 完整机器报告作为私有仓库 GitHub Actions artifact 保存 30 天；素材本身不复制进公开项目仓库。
+
+**覆盖边界必须保留：**
+
+- 这 5 份样本均为通用 `RecorderXmlStyle`；录制器来源无法从 XML 专属标记确认，不能标记为 BililiveRecorder 或 BLREC。
+- 样本中没有 `guard` 事件；因此不能据此声称 guard payload 已被真实素材验证。
+- 该语料未覆盖嵌套事件子元素、所有 XML 编码/异常输入及不同录制器版本。
+- 本轮验证的是 XML 事件对象和所列元数据字段，不包含完整 XML→ASS、DanmakuFactory 执行、Electron Sidecar 生命周期或生产任务管线。
+- 真实 XML 含昵称、UID、房间信息及弹幕正文，必须继续留在私有素材库；公开项目只记录统计和测试结论。
+
+结论：Rust visitor 已在当前 5 份真实通用录播样本上通过 TypeScript payload parity；这足以进入下一轮边界扩展与转换链验证，但**不构成生产切换批准**。生产默认路径继续保持 TypeScript。
