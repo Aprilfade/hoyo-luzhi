@@ -808,8 +808,10 @@ export const genMergeAssMp4Command = async (
   // hwaccel_output_format=cuda，让 FFmpeg 将解码帧下载到系统内存供软件滤镜处理。
   if (
     complexFilter.getFilters().length > 0 &&
+    (assFile || subtitleFile) &&
     ffmpegOptions.decode &&
-    getHardwareAcceleration(ffmpegOptions.encoder) === "nvenc"
+    getHardwareAcceleration(ffmpegOptions.encoder) === "nvenc" &&
+    complexFilter.getFilters()[0]?.filter !== "hwupload_cuda,scale_cuda"
   ) {
     command.inputOptions("-hwaccel cuda");
   }
