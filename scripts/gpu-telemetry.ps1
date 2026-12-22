@@ -151,9 +151,18 @@ function Get-BenchmarkMetricStats($Values) {
 function Get-BenchmarkRunTelemetryStats($Samples) {
   $items = @($Samples)
   $acceptedItems = @($items | Where-Object {
+    $summary = $_.gpuTelemetry
+    $sampleCount = if ($null -ne $summary.sampleCount) { [int]$summary.sampleCount } else { 0 }
+    $metricCounts = $summary.metricSampleCounts
+    $utilizationCount = if ($null -ne $metricCounts.gpuUtilizationPercent) { [int]$metricCounts.gpuUtilizationPercent } else { 0 }
+    $powerCount = if ($null -ne $metricCounts.powerDrawW) { [int]$metricCounts.powerDrawW } else { 0 }
+    $requiredMetricCoverage = if ($sampleCount -gt 0) {
+      [math]::Min(($utilizationCount / $sampleCount) * 100, ($powerCount / $sampleCount) * 100)
+    } else { 0 }
     $_.gpuTelemetryCoverage.status -eq "available" -and
     $null -ne $_.gpuTelemetryCoverage.coveragePercent -and
-    $_.gpuTelemetryCoverage.coveragePercent -ge 80
+    $_.gpuTelemetryCoverage.coveragePercent -ge 80 -and
+    $requiredMetricCoverage -ge 80
   })
   $rejectedCount = $items.Count - $acceptedItems.Count
   $reliabilityStatus = if ($items.Count -eq 0) { "no-runs" } elseif ($acceptedItems.Count -eq $items.Count) { "reliable" } elseif ($acceptedItems.Count -eq 0) { "insufficient-telemetry" } else { "partial-telemetry" }
@@ -251,6 +260,7 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     averageMemoryClockMHz = $null
     maxTemperatureC = $null
     averageTemperatureC = $null
+    metricSampleCounts = [ordered]@{}
     samplesCsv = $CsvName
   }
   if ($selected.Count -eq 0) { return $summary }
@@ -265,6 +275,7 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
   )
   foreach ($metric in $metrics) {
     $values = @($selected | ForEach-Object { $_.metrics[$metric.field] } | Where-Object { $null -ne $_ })
+    $summary.metricSampleCounts[$metric.field] = $values.Count
     $summary.invalidMetricCount += ($selected.Count - $values.Count)
     if ($values.Count -gt 0) {
       $summary[$metric.max] = ($values | Measure-Object -Maximum).Maximum
