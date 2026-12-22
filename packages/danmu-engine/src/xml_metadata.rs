@@ -57,9 +57,9 @@ fn decode_attributes(
     element.attributes().map(|attribute| {
         let attribute = attribute.map_err(|error| format!("invalid XML attribute: {error}"))?;
         let key = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
-        let value = attribute.unescape_value()
-            .map_err(|error| format!("invalid XML attribute value: {error}"))?
-            .into_owned();
+        // The legacy TypeScript metadata matchers operate on the raw XML text.
+        // Keep entity references encoded here rather than silently changing values.
+        let value = String::from_utf8_lossy(attribute.value.as_ref()).into_owned();
         Ok((key, value))
     }).collect()
 }
@@ -129,8 +129,8 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 }
             }
             Ok(Event::Text(text)) => {
-                let decoded = text.unescape()
-                    .map_err(|error| format!("invalid XML text: {error}"))?;
+                // Match the legacy regex-based metadata extraction: entity references remain encoded.
+                let decoded = String::from_utf8_lossy(text.as_ref());
                 let value = decoded.trim();
                 if !value.is_empty() {
                     content_seen = true;
