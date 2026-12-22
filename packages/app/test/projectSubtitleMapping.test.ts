@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   restoreProjectSubtitles,
   serializeProjectSubtitles,
+  validateProjectData,
 } from "../src/renderer/src/pages/Tools/pages/VideoCut/hooks/projectSubtitleMapping";
 
 describe("LLC subtitle link mapping", () => {
@@ -90,5 +91,50 @@ describe("LLC subtitle link mapping", () => {
       { sourceId: "segment-a", content: "A subtitle" },
       { sourceId: null, content: "deleted B subtitle" },
     ]);
+  });
+});
+
+
+describe("LLC project payload validation", () => {
+  it("accepts legacy version-one projects without a subtitles field", () => {
+    expect(
+      validateProjectData({
+        version: 1,
+        cutSegments: [{ start: 1, end: 2, name: "legacy" }],
+      }),
+    ).toEqual({
+      cutSegments: [{ start: 1, end: 2, name: "legacy" }],
+      subtitles: [],
+    });
+  });
+
+  it("normalizes null and negative subtitle indices to unlinked subtitles", () => {
+    expect(
+      validateProjectData({
+        cutSegments: [],
+        subtitles: [
+          { index: null, content: "global" },
+          { index: -1, content: "unlinked" },
+        ],
+      }).subtitles,
+    ).toEqual([
+      { index: null, content: "global" },
+      { index: null, content: "unlinked" },
+    ]);
+  });
+
+  it.each([
+    null,
+    [],
+    {},
+    { cutSegments: {} },
+    { cutSegments: [null] },
+    { cutSegments: [{ start: "1" }] },
+    { cutSegments: [], subtitles: {} },
+    { cutSegments: [], subtitles: [null] },
+    { cutSegments: [], subtitles: [{ index: 0, content: 123 }] },
+    { cutSegments: [], subtitles: [{ index: 1.5, content: "fractional" }] },
+  ])("rejects malformed LLC payloads before project state is changed: %j", (payload) => {
+    expect(() => validateProjectData(payload)).toThrow();
   });
 });
