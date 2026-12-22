@@ -1,0 +1,58 @@
+import { cloneDeep } from "lodash-es";
+import { ref } from "vue";
+
+/** Keep a bounded, deep-cloned history for undo/redo operations. */
+export function useHistoryStore<T>({ limit }: { limit: number }) {
+  let history: T[] = [];
+  let current = -1;
+
+  const state = ref<T>();
+
+  const add = (newState: T) => {
+    if (current < history.length - 1) {
+      history.splice(current + 1);
+    }
+    history.push(cloneDeep(newState));
+    if (history.length > limit) {
+      history.shift();
+    } else {
+      current++;
+    }
+    state.value = cloneDeep(newState);
+  };
+
+  const undo = () => {
+    if (current > 0) {
+      current--;
+      state.value = cloneDeep(history[current]);
+    }
+  };
+
+  const redo = () => {
+    if (current < history.length - 1) {
+      current++;
+      state.value = cloneDeep(history[current]);
+    }
+  };
+
+  const clear = () => {
+    history = [];
+    current = -1;
+    state.value = undefined;
+  };
+
+  const isEmpty = () => history.length === 0;
+
+  return { state, add, undo, redo, clear, isEmpty, history };
+}
+
+/** Preserve a selected segment only while its ID exists in the restored state. */
+export function reconcileSelectedSegmentId<T extends { id: string }>(
+  segments: T[],
+  selectedId: string | null,
+): string | null {
+  if (selectedId && segments.some((segment) => segment.id === selectedId)) {
+    return selectedId;
+  }
+  return segments[segments.length - 1]?.id ?? null;
+}
