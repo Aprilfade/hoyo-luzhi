@@ -199,3 +199,16 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 新增 `video.test.ts` 集成用例：创建临时 OneLiveRec 风格 XML 文件，直接调用应用的 `parseMeta({ danmaFilePath })`，验证前 30 行读取、时间戳解析、房间号/标题/用户名提取和 platform fallback。测试结束后会清理临时目录。
 
 这覆盖了不带视频文件时的完整弹幕文件元数据路径；视频 ffprobe 注释合并、完整 Electron 容器生命周期仍不在此用例范围内。
+
+
+## 私有真实 XML 性能剖析接入
+
+`biliLive-test-fixtures` 的 Windows x64 私有差分 runner 现对每份真实录播 XML 增加性能剖析，并将汇总写入受限 artifact：
+
+- 每种实现 1 次预热 + 3 次正式测量，报告每次耗时与中位数。
+- TypeScript：文件读取 + fast-xml-parser + 事件对象遍历。
+- Rust：sidecar 进程启动 + 文件流读取 + quick-xml + NDJSON 序列化/IPC + Node 侧收集。
+- 固定 `parseRaw=false`，同时记录文件大小与事件总数。
+- 这是完整调用路径的端到端比较，不是纯 parser benchmark；Rust 端包含进程启动成本。报告只含 fixture ID、字节数、计数和耗时，不含真实 XML 内容或元数据字段值。
+
+性能结果只用于趋势分析；在真实格式覆盖、异常/取消行为和 Electron 安装包集成完成前，不切换生产默认实现。
