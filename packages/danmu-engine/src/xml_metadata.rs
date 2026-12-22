@@ -39,6 +39,26 @@ fn parse_timestamp(value: &str) -> Option<i64> {
         .map(|timestamp| timestamp.timestamp())
 }
 
+fn append_legacy_text(buffer: &mut String, value: &str) {
+    const LEGACY_MARKERS: [&str; 7] = [
+        "录制时间: ", "start_time: ", "直播标题: ", "title: ",
+        "主播名: ", "user_name: ", "channel: ",
+    ];
+    if LEGACY_MARKERS.iter().any(|marker| value.contains(marker)) || !buffer.is_empty() {
+        let remaining = (16 * 1024usize).saturating_sub(buffer.len());
+        if remaining > 0 {
+            let end = value
+                .char_indices()
+                .map(|(index, character)| index + character.len_utf8())
+                .take_while(|end| *end <= remaining)
+                .last()
+                .unwrap_or(0);
+            buffer.push_str(&value[..end]);
+            buffer.push('\n');
+        }
+    }
+}
+
 fn set_first(target: &mut Option<String>, value: String) {
     if target.is_none() && !value.is_empty() {
         *target = Some(value);
@@ -166,25 +186,7 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 let value = decoded.trim();
                 if !value.is_empty() {
                     content_seen = true;
-                    const LEGACY_MARKERS: [&str; 7] = [
-                        "录制时间: ", "start_time: ", "直播标题: ", "title: ",
-                        "主播名: ", "user_name: ", "channel: ",
-                    ];
-                    if LEGACY_MARKERS.iter().any(|marker| value.contains(marker))
-                        || !text_content.is_empty()
-                    {
-                        let remaining = (16 * 1024usize).saturating_sub(text_content.len());
-                        if remaining > 0 {
-                            let end = value
-                                .char_indices()
-                                .map(|(index, character)| index + character.len_utf8())
-                                .take_while(|end| *end <= remaining)
-                                .last()
-                                .unwrap_or(0);
-                            text_content.push_str(&value[..end]);
-                            text_content.push('\n');
-                        }
-                    }
+                    append_legacy_text(&mut text_content, value);
                     if let Some((_, accumulated)) = active_text.as_mut() {
                         if !accumulated.is_empty() {
                             accumulated.push(' ');
@@ -199,6 +201,7 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 let value = decoded.trim();
                 if !value.is_empty() {
                     content_seen = true;
+                    append_legacy_text(&mut text_content, value);
                     if let Some((_, accumulated)) = active_text.as_mut() {
                         if !accumulated.is_empty() {
                             accumulated.push(' ');
