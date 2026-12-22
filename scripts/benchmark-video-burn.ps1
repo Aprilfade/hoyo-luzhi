@@ -12,7 +12,7 @@ param(
   [ValidateSet("normal", "dense", "both")]
   [string]$Case = "dense",
 
-  [string]$WorkerCounts = "2,4,6,8,10",
+  [string]$WorkerCounts = "2,3,4,6",
 
   [switch]$IncludeHotProgress,
 
@@ -24,6 +24,16 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $fixtureRoot = (Resolve-Path $FixtureRoot).Path
 $FfmpegPath = (Resolve-Path $FfmpegPath).Path
 $FfprobePath = (Resolve-Path $FfprobePath).Path
+
+# This benchmark is intentionally scoped to the user's NVIDIA RTX 4060 Laptop GPU (8 GB).
+$nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+if (-not $nvidiaSmi) {
+  throw "NVIDIA RTX 4060 Laptop GPU required: nvidia-smi was not found."
+}
+$gpuIdentity = (& $nvidiaSmi.Source --query-gpu=name,memory.total --format=csv,noheader 2>$null | Select-Object -First 1)
+if ($LASTEXITCODE -ne 0 -or $gpuIdentity -notmatch "RTX 4060 Laptop GPU\\s*,\\s*(7[5-9]\\d{2}|8\\d{3}|9[0-1]\\d{2}) MiB") {
+  throw "This benchmark is restricted to NVIDIA GeForce RTX 4060 Laptop GPU with approximately 8 GB VRAM. Detected: $gpuIdentity"
+}
 
 foreach ($required in @(
   (Join-Path $fixtureRoot "scripts/verify_video_burn.py"),
@@ -105,7 +115,7 @@ try {
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-        $gpuInfo = (& nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>$null) -join "; "
+        $gpuInfo = (& $nvidiaSmi.Source --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,power.draw --format=csv,noheader 2>$null) -join "; "
       }
       $env:BILI_E2E_GPU_INFO = $gpuInfo
 
