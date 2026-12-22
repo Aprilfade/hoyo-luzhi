@@ -236,3 +236,33 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - 当前仅有 5 份真实样本，且素材分布有限；数据来自单次 GitHub Windows runner 环境，每份 3 次测量，不代表所有用户机器。
 
 该轮没有修改生产默认解析路径，也没有将性能结果写成“Rust 全面更快”的结论。
+
+## 弹幕压制端到端对照基准（2026-12-22）
+
+新增手动 GPU E2E 基准入口：`packages/shared/test/task/parallelBurnE2E.test.ts`。
+
+- 通过 `BILI_E2E=1` 与 `BILI_E2E_BENCHMARK=1` 显式启用，不进入普通 CI，不会在无 GPU runner 上误跑。
+- 单进程基线通过 `mergeAssMp4` 的 `disableParallelBurn` 测试选项明确绕过并行准入，不注入额外 FFmpeg 滤镜；并行组走自动负载判断与关键帧切片。
+- 默认比较 2、4、6、8、10 路 worker 上限，可通过 `BILI_E2E_WORKER_COUNTS` 自定义（2–32）。该参数只限制自适应规划的 worker 上限，不保证实际分段数一定达到上限。
+- 每条路径预热 1 次、正式测量 3 次；测量轮次交替执行单进程与并行组的先后顺序，以减轻温度和时钟变化带来的系统性偏差。报告记录每次墙钟耗时、输出字节数、输入文件大小、编码参数、中位数和相对单进程加速比。
+- 可用 `BILI_E2E_REPORT_PATH` 将 JSON 报告写入指定位置。启用高能进度条时，每次测量都会创建独立副本，避免任务清理逻辑影响后续样本。
+- 该基准测量的是从 `mergeAssMp4` 到任务完成的端到端墙钟时间，包含滤镜/进程启动、编码、分片拼接和音轨复用；不等同于单独的 libass 渲染耗时。
+
+PowerShell 示例（路径请替换为本机真实文件）：
+
+```powershell
+$env:BILI_E2E = "1"
+$env:BILI_E2E_BENCHMARK = "1"
+$env:BILI_E2E_VIDEO = "D:\\bench\\dense-recording.mp4"
+$env:BILI_E2E_ASS = "D:\\bench\\dense-recording.ass"
+$env:BILI_E2E_HOT = "D:\\bench\\hot-progress.mp4" # 可选
+$env:BILI_E2E_OUTPUT = "D:\\bench\\burn-output.mp4"
+$env:BILI_E2E_FFMPEG = "D:\\biliLive-tools\\resources\\ffmpeg.exe"
+$env:BILI_E2E_FFPROBE = "D:\\biliLive-tools\\resources\\ffprobe.exe"
+$env:BILI_E2E_REPORT_PATH = "D:\\bench\\burn-benchmark.json"
+pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.test.ts
+# Optional: choose a smaller matrix, e.g. 2 / 4 / 6 / 8 workers
+$env:BILI_E2E_WORKER_COUNTS = "2,4,6,8"
+```
+
+边界：当前对照固定 NVENC、5000k VBR、preset p1、6 encoder threads；已覆盖 worker 上限矩阵，但尚未覆盖分段时长、编码线程、编码器或 GPU 解码参数矩阵。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
