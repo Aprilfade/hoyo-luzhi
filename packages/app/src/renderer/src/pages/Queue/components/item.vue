@@ -200,6 +200,28 @@
       </span>
       <span>{{ item.custsomProgressMsg }}</span>
     </div>
+
+    <details v-if="hasFileDetails" class="file-details">
+      <summary>文件参数</summary>
+      <div v-if="inputFiles.length > 0" class="file-detail-row">
+        <span class="file-detail-label">输入文件</span>
+        <span v-for="(file, index) in inputFiles" :key="index + '-' + file" class="file-detail-path" :title="file">
+          {{ file }}
+        </span>
+      </div>
+      <div v-if="item.output" class="file-detail-row">
+        <span class="file-detail-label">输出文件</span>
+        <span class="file-detail-path" :title="String(item.output)">{{ item.output }}</span>
+      </div>
+      <div v-if="typeof item.extra?.fileSize === 'number'" class="file-detail-row">
+        <span class="file-detail-label">文件大小</span>
+        <span>{{ formatFileSize(item.extra.fileSize) }}</span>
+      </div>
+      <div v-if="typeof item.extra?.title === 'string' && item.extra.title" class="file-detail-row">
+        <span class="file-detail-label">文件标题</span>
+        <span>{{ item.extra.title }}</span>
+      </div>
+    </details>
   </div>
 </template>
 
@@ -241,6 +263,19 @@ const props = withDefaults(defineProps<Props>(), {
 
 const item = computed(() => props.item);
 const isWeb = computed(() => window.isWeb);
+const inputFiles = computed(() => {
+  const files = item.value.extra?.inputFiles;
+  return Array.isArray(files)
+    ? files.filter((file): file is string => typeof file === "string" && file.length > 0)
+    : [];
+});
+const hasFileDetails = computed(
+  () =>
+    inputFiles.value.length > 0 ||
+    Boolean(item.value.output) ||
+    typeof item.value.extra?.fileSize === "number" ||
+    (typeof item.value.extra?.title === "string" && item.value.extra.title.length > 0),
+);
 
 const formatFileSize = (size: number) => {
   if (!Number.isFinite(size) || size < 0) return "--";
@@ -422,6 +457,37 @@ const editVideoPartName = async (taskId: string, item: Task) => {
 
 <style scoped lang="less">
 .container {
+  .file-details {
+    margin-top: 6px;
+    color: var(--text-secondary);
+    font-size: 12px;
+
+    summary {
+      width: fit-content;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .file-detail-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 10px;
+      margin-top: 5px;
+      min-width: 0;
+    }
+
+    .file-detail-label {
+      flex: none;
+      color: var(--text-color);
+    }
+
+    .file-detail-path {
+      min-width: 0;
+      overflow-wrap: anywhere;
+      user-select: text;
+    }
+  }
+
   .detail-info {
     // margin-top: 10px;
     font-size: 12px;

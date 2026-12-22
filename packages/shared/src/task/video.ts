@@ -208,6 +208,7 @@ export const convertImage2Video = async (
     {
       output,
       name: `高能进度条: ${output}`,
+      inputFiles: [inputDir],
     },
     {
       onProgress(progress) {
@@ -1269,6 +1270,9 @@ export const mergeAssMp4 = async (
       output,
       name: `压制任务:${parse(output).name}`,
       limitTime: options.limitTime,
+      inputFiles: [files.videoFilePath, files.assFilePath, files.sourceXmlPath].filter(
+        (file): file is string => typeof file === "string" && file.length > 0,
+      ),
     },
     taskCallbacks,
   );
@@ -1526,6 +1530,7 @@ export const mergeVideos = async (
     {
       output: outputFile,
       name: `合并视频任务: ${path.dirname(inputFiles[0])}等文件`,
+      inputFiles,
     },
     {
       onProgress(progress) {
@@ -1756,6 +1761,7 @@ export const addExtractAudioTask = async (
     {
       output,
       name: `提取音频任务: ${path.basename(videoFilePath)}`,
+      inputFiles: [videoFilePath],
     },
     {},
   );
