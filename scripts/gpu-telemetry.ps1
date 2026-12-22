@@ -101,6 +101,18 @@ function Assert-BenchmarkReportCompleteness(
           if ($null -eq $phaseSummary -or $null -eq $phaseSummary.medianMs -or [double]$phaseSummary.medianMs -le 0) {
             throw "Benchmark report $groupName/$($tier.Name) is missing a valid $phaseName phase summary."
           }
+          $phaseDurations = @($samples | ForEach-Object {
+            $matchingPhase = @($_.phaseTimings | Where-Object { $_.phase -eq $phaseName })
+            if ($matchingPhase.Count -eq 1) { [double]$matchingPhase[0].elapsedMs }
+          } | Where-Object { $null -ne $_ } | Sort-Object)
+          if ($phaseDurations.Count -ne $samples.Count) {
+            throw "Benchmark report $groupName/$($tier.Name) has an incomplete $phaseName phase duration set."
+          }
+          $expectedMedian = [double]$phaseDurations[[int][math]::Floor($phaseDurations.Count / 2)]
+          if ($null -eq $phaseSummary.sampleCount -or [int]$phaseSummary.sampleCount -ne $samples.Count -or
+              [math]::Abs([double]$phaseSummary.medianMs - $expectedMedian) -gt 0.001) {
+            throw "Benchmark report $groupName/$($tier.Name) has a $phaseName summary inconsistent with its samples."
+          }
         }
       }
       $ssim = $tier.Value.qualityComparison.ssimAll
