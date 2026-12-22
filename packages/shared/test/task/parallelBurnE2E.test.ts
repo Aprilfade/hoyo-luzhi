@@ -126,12 +126,12 @@ function probeKeyframes(filePath: string): number[] {
   return parseKeyframeTimes(raw);
 }
 
-function probeVideoPacketDts(filePath: string): number[] {
+function probePacketDts(filePath: string, selector: string, streamLabel: string): number[] {
   const raw = execFileSync(
     ffprobePath,
     [
       "-v", "error",
-      "-select_streams", "v:0",
+      "-select_streams", selector,
       "-show_entries", "packet=dts_time",
       "-of", "csv=p=0",
       filePath,
@@ -139,21 +139,25 @@ function probeVideoPacketDts(filePath: string): number[] {
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
   const timestamps = raw
-    .split(/\\r?\\n/)
+    .split(/\r?\n/)
     .map((value) => value.trim())
     .filter(Boolean)
     .map(Number);
   if (timestamps.length === 0 || timestamps.some((value) => !Number.isFinite(value))) {
-    throw new Error(`ffprobe found missing or invalid video packet DTS values: ${filePath}`);
+    throw new Error(\`ffprobe found missing or invalid \${streamLabel} packet DTS values: \${filePath}\`);
   }
   for (let index = 1; index < timestamps.length; index++) {
     if (timestamps[index] <= timestamps[index - 1]) {
       throw new Error(
-        `video packet DTS is not strictly increasing at packet ${index}: ${filePath}`,
+        \`\${streamLabel} packet DTS is not strictly increasing at packet \${index}: \${filePath}\`,
       );
     }
   }
   return timestamps;
+}
+
+function probeVideoPacketDts(filePath: string): number[] {
+  return probePacketDts(filePath, "v:0", "video");
 }
 
 function summarizeSegmentWork(
@@ -230,6 +234,9 @@ function expectCompatibleOutput(
     (stream) => stream.startTime - output.video.startTime,
   );
   outputAudioVideoOffsets.forEach((offset, index) => {
+    const audioPacketDts = probePacketDts(filePath, `a:${index}`, `audio stream ${index}`);
+    expect(audioPacketDts.length, `${filePath}: audio packet count for stream ${index}`)
+      .toBeGreaterThan(0);
     expect(
       Math.abs(offset - sourceAudioVideoOffsets[index]),
       `${filePath}: audio/video start offset drift for audio stream ${index}`,
