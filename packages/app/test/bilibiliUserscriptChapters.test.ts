@@ -117,6 +117,26 @@ describe("parseBilibiliUserscriptChapters", () => {
       "超出当前视频时长",
     );
   });
+
+  it("clamps tiny timestamp rounding overflow to the exact media duration", () => {
+    const input = {
+      ...sample,
+      chapters: [{ from: 90, to: 100.04, title: "尾部章节" }],
+    };
+    expect(parseBilibiliUserscriptChapters(input, 100).chapters).toEqual([
+      { start: 90, end: 100, name: "尾部章节", checked: true },
+    ]);
+  });
+
+  it("rejects a tolerated rounding overflow when clamping would make the chapter empty", () => {
+    const input = {
+      ...sample,
+      chapters: [{ from: 100.01, to: 100.04, title: "尾部空片段" }],
+    };
+    expect(() => parseBilibiliUserscriptChapters(input, 100)).toThrow(
+      "起止时间无效",
+    );
+  });
   it("rejects the whole import when a later chapter is invalid instead of returning a partial batch", () => {
     const input = {
       ...sample,
