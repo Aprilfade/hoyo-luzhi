@@ -126,7 +126,11 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-      Write-Host ("Serial median: {0:N0} ms" -f $result.serialMedianMs)
+      Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
+      Write-Host ("Serial ASS median: {0:N0} ms" -f $result.serialMedianMs)
+      Write-Host ("Estimated ASS overhead: {0:N0} ms ({1:N1}%)" -f
+        $result.estimatedSubtitleOverheadMs,
+        $result.estimatedSubtitleOverheadPercent)
       foreach ($worker in $result.parallel.PSObject.Properties) {
         Write-Host ("{0} workers (actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
           $worker.Name,
