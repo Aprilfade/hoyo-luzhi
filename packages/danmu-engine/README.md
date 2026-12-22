@@ -174,3 +174,6 @@ Example:
 ```
 
 This is a protocol/lifecycle prototype, not yet the production Electron adapter. The caller must keep stdin/stdout pipes alive, correlate records by `requestId`, apply timeouts, and shut down the process. Production routing remains TypeScript until the Node client, cancellation policy, crash recovery, Windows resources packaging, and installer tests are complete.
+
+
+A Node client prototype lives at `packages/shared/src/task/danmuEngineSidecar.ts`. It starts `--server`, correlates records by requestId, dispatches streamed events, applies per-request timeouts, rejects pending calls on process exit, and performs bounded graceful shutdown. A timeout only stops waiting; it does not cancel an in-flight Rust operation. Windows CI builds the sidecar before shared tests and runs a real client/server integration test. The client remains opt-in and is not imported by the production conversion flow.
