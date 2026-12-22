@@ -11,7 +11,7 @@ async function writePe(filePath, machine = 0x8664) {
   bytes[0] = 0x4d;
   bytes[1] = 0x5a;
   bytes.writeUInt32LE(0x40, 0x3c);
-  bytes.write("PE\0\0", 0x40, "binary");
+  bytes.write("PE\0\0", 0x40, 4, "binary");
   bytes.writeUInt16LE(machine, 0x44);
   await writeFile(filePath, bytes);
 }
