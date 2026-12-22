@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { summarizeWorkerWorkloadCorrelation } from "./workerWorkloadCorrelation.js";
 import {
   analyzeAssWorkload,
   analyzeAssWorkloadWindows,
@@ -884,5 +885,44 @@ describe("planParallelSegments", () => {
       const totalDuration = result.durations.reduce((sum, value) => sum + value, 0);
       expect(totalDuration).toBeCloseTo(options.duration - result.starts[0], 9);
     }
+  });
+});
+
+
+describe("summarizeWorkerWorkloadCorrelation", () => {
+  it("reports perfect positive correlation for aligned workload and elapsed observations", () => {
+    const result = summarizeWorkerWorkloadCorrelation([
+      { estimatedCharacterSeconds: 10, estimatedCharSecPerSec: 2, elapsedMs: 100, sourceDurationSeconds: 5 },
+      { estimatedCharacterSeconds: 20, estimatedCharSecPerSec: 4, elapsedMs: 200, sourceDurationSeconds: 5 },
+      { estimatedCharacterSeconds: 30, estimatedCharSecPerSec: 6, elapsedMs: 300, sourceDurationSeconds: 5 },
+    ]);
+    expect(result.sampleCount).toBe(3);
+    expect(result.estimatedCharacterSecondsVsElapsedMs).toBe(1);
+    expect(result.estimatedCharSecPerSecVsElapsedMsPerSourceSecond).toBe(1);
+  });
+
+  it("returns null when the sample is too small or either variable has no variance", () => {
+    const tooSmall = summarizeWorkerWorkloadCorrelation([
+      { estimatedCharacterSeconds: 10, estimatedCharSecPerSec: 2, elapsedMs: 100, sourceDurationSeconds: 5 },
+    ]);
+    expect(tooSmall.sampleCount).toBe(1);
+    expect(tooSmall.estimatedCharacterSecondsVsElapsedMs).toBeNull();
+
+    const noVariance = summarizeWorkerWorkloadCorrelation([
+      { estimatedCharacterSeconds: 10, estimatedCharSecPerSec: 2, elapsedMs: 100, sourceDurationSeconds: 5 },
+      { estimatedCharacterSeconds: 10, estimatedCharSecPerSec: 2, elapsedMs: 200, sourceDurationSeconds: 5 },
+    ]);
+    expect(noVariance.estimatedCharacterSecondsVsElapsedMs).toBeNull();
+  });
+
+  it("excludes invalid and non-positive timing observations", () => {
+    const result = summarizeWorkerWorkloadCorrelation([
+      { estimatedCharacterSeconds: 10, estimatedCharSecPerSec: 2, elapsedMs: 100, sourceDurationSeconds: 5 },
+      { estimatedCharacterSeconds: 20, estimatedCharSecPerSec: 4, elapsedMs: 0, sourceDurationSeconds: 5 },
+      { estimatedCharacterSeconds: Number.NaN, estimatedCharSecPerSec: 6, elapsedMs: 300, sourceDurationSeconds: 5 },
+      { estimatedCharacterSeconds: 40, estimatedCharSecPerSec: 8, elapsedMs: 400, sourceDurationSeconds: 0 },
+    ]);
+    expect(result.sampleCount).toBe(1);
+    expect(result.estimatedCharacterSecondsVsElapsedMs).toBeNull();
   });
 });
