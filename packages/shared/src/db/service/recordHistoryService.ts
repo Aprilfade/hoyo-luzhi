@@ -91,6 +91,16 @@ export default class RecordHistoryService {
     return this.recordHistoryModel.getLastRecordTimes(streamerIds);
   }
 
+  getStreamerLeaderboard(options: {
+    page: number;
+    pageSize: number;
+    startTime?: number;
+    endTime?: number;
+    orderBy: "sessionCount" | "totalDuration" | "totalDanmaNum" | "totalInteractNum";
+  }) {
+    return this.recordHistoryModel.getStreamerLeaderboard(options);
+  }
+
   getRecordStartTimes(streamerId: number, startTime: number, endTime: number): number[] {
     return this.recordHistoryModel.getRecordStartTimes(streamerId, startTime, endTime);
   }
