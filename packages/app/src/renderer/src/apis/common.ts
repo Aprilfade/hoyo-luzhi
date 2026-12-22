@@ -187,6 +187,10 @@ export async function readLLCProject(filepath: string): Promise<string> {
   });
   return res.data;
 }
+export async function readJsonFile(filepath: string): Promise<string> {
+  const res = await request.post("/common/readJson", { filepath });
+  return res.data;
+}
 
 export async function writeLLCProject(filepath: string, content: string): Promise<void> {
   await request.post("/common/writeLLC", {
