@@ -36,7 +36,7 @@ describe("WebhookHistoryModel", () => {
   it("persists normalized events and starts them in received state", () => {
     const store = createModel();
     store.add(record("event-1", 1_000));
-    const result = store.paginate({ page: 1, pageSize: 10 });
+    const result = store.queryPage({ page: 1, pageSize: 10 });
     expect(result.total).toBe(1);
     expect(result.data[0]).toMatchObject({
       event_id: "event-1",
@@ -52,7 +52,7 @@ describe("WebhookHistoryModel", () => {
     const store = createModel();
     store.add(record("event-1", 1_000));
     expect(store.updateStatus("event-1", "failed", "测试失败")).toBe(1);
-    expect(store.paginate({ page: 1, pageSize: 10 }).data[0]).toMatchObject({
+    expect(store.queryPage({ page: 1, pageSize: 10 }).data[0]).toMatchObject({
       status: "failed",
       error_message: "测试失败",
     });
@@ -65,7 +65,7 @@ describe("WebhookHistoryModel", () => {
     store.add(record("event-3", 2_000, { room_id: "2002" }));
     store.updateStatus("event-2", "accepted");
 
-    const result = store.paginate({
+    const result = store.queryPage({
       page: 1,
       pageSize: 10,
       status: "accepted",
@@ -83,8 +83,8 @@ describe("WebhookHistoryModel", () => {
     store.add(record("event-1", 1_000));
     store.add(record("event-2", 2_000));
     store.add(record("event-3", 2_000));
-    const firstPage = store.paginate({ page: 1, pageSize: 2 });
-    const secondPage = store.paginate({ page: 2, pageSize: 2 });
+    const firstPage = store.queryPage({ page: 1, pageSize: 2 });
+    const secondPage = store.queryPage({ page: 2, pageSize: 2 });
     expect(firstPage.data.map((item) => item.event_id)).toEqual(["event-3", "event-2"]);
     expect(secondPage.data.map((item) => item.event_id)).toEqual(["event-1"]);
   });
