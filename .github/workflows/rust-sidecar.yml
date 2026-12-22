@@ -1,4 +1,4 @@
-name: Rust sidecar builds
+name: Rust Windows sidecar
 
 on:
   workflow_dispatch:
@@ -17,26 +17,9 @@ permissions:
   contents: read
 
 jobs:
-  build-sidecar:
-    name: Build ${{ matrix.label }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: Windows x64
-            os: windows-latest
-            binary: packages/danmu-engine/target/release/danmu-engine.exe
-            artifact: danmu-engine-windows-x64
-          - label: Linux x64
-            os: ubuntu-latest
-            binary: packages/danmu-engine/target/release/danmu-engine
-            artifact: danmu-engine-linux-x64
-          - label: macOS (host architecture)
-            os: macos-latest
-            binary: packages/danmu-engine/target/release/danmu-engine
-            artifact: danmu-engine-macos-native
-
-    runs-on: ${{ matrix.os }}
+  build-windows-x64:
+    name: Build Windows x64
+    runs-on: windows-latest
     timeout-minutes: 20
 
     steps:
@@ -51,21 +34,20 @@ jobs:
         with:
           workspaces: packages/danmu-engine
 
-      - name: Show macOS runner architecture
-        if: runner.os == 'macOS'
-        run: rustc -vV
-
       - name: Build release sidecar
         run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
 
       - name: Verify executable exists
-        shell: bash
-        run: test -f "${{ matrix.binary }}"
+        shell: pwsh
+        run: |
+          if (!(Test-Path "packages/danmu-engine/target/release/danmu-engine.exe")) {
+            throw "Rust sidecar executable was not produced"
+          }
 
-      - name: Upload sidecar artifact
+      - name: Upload Windows sidecar artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.binary }}
+          name: danmu-engine-windows-x64
+          path: packages/danmu-engine/target/release/danmu-engine.exe
           if-no-files-found: error
           retention-days: 14
