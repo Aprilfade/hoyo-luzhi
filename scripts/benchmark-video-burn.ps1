@@ -209,16 +209,8 @@ try {
           "graphicsClockMHz", "memoryClockMHz", "temperatureC"
         ))
         foreach ($row in $rawRows) {
-          $timestampUtc = $null
-          $parsedTimestamp = [DateTimeOffset]::MinValue
-          if ([DateTimeOffset]::TryParse(
-            ([string]$row.timestamp).Trim(),
-            [Globalization.CultureInfo]::InvariantCulture,
-            [Globalization.DateTimeStyles]::AssumeLocal,
-            [ref]$parsedTimestamp
-          )) {
-            $timestampUtc = $parsedTimestamp.UtcDateTime
-          } else {
+          $timestampUtc = ConvertTo-GpuTimestampUtc ([string]$row.timestamp)
+          if ($null -eq $timestampUtc) {
             $invalidTimestampCount++
           }
           $metrics = [ordered]@{}
