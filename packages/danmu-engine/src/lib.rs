@@ -103,12 +103,29 @@ pub fn process_danmu_offset(
     for item in items {
         let object = item.as_object().ok_or_else(|| "danmu item must be an object".to_owned())?;
         let key = if is_p { "@_p" } else { "@_ts" };
-        let raw = object.get(key).and_then(Value::as_str)
-            .ok_or_else(|| format!("danmu item missing string field {key}"))?;
+        let raw_value = object.get(key);
+        // Match the legacy TypeScript helper: a missing @_ts parses as NaN
+        // and is filtered out; a missing/non-string @_p throws at .split().
+        let Some(raw_value) = raw_value else {
+            if is_p {
+                return Err(format!("danmu item missing string field {key}"));
+            }
+            continue;
+        };
+        let raw = match raw_value {
+            Value::String(value) => value.clone(),
+            Value::Number(value) if !is_p => value.to_string(),
+            _ => {
+                if is_p {
+                    return Err(format!("danmu item missing string field {key}"));
+                }
+                continue;
+            }
+        };
         let time = if is_p {
             raw.split(',').next().and_then(parse_float_prefix)
         } else {
-            parse_float_prefix(raw)
+            parse_float_prefix(&raw)
         };
         let Some(time) = time.filter(|time| *time <= video_duration) else { continue; };
 
@@ -244,11 +261,17 @@ mod tests {
     }
 
     #[test]
-    fn missing_timestamp_field_returns_clear_error() {
+    fn missing_other_event_timestamp_is_filtered_like_typescript_nan() {
+        let items: Vec<Value> = serde_json::from_str(r#"[{"@_user":"u1"}]"#).unwrap();
+        assert!(process_danmu_offset(&items, 20.0, 1.0, false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn missing_regular_danmaku_timestamp_returns_error_like_split_on_undefined() {
         let items: Vec<Value> = serde_json::from_str(r#"[{"@_user":"u1"}]"#).unwrap();
         assert_eq!(
-            process_danmu_offset(&items, 20.0, 1.0, false).unwrap_err(),
-            "danmu item missing string field @_ts"
+            process_danmu_offset(&items, 20.0, 1.0, true).unwrap_err(),
+            "danmu item missing string field @_p"
         );
     }
 
