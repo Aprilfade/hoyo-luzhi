@@ -160,6 +160,22 @@ integrationTest("restarts a crashed Windows sidecar once and coalesces concurren
     crashedChild!.kill();
     await exited;
 
+    // Recovery is opt-in. The first request observes the dead process and
+    // rejects rather than silently replaying work.
+    await expect(manager.request({ operation: "genDanmuArgs" }))
+      .rejects.toThrow("Rust sidecar is not running");
+
+    const originalGetClient = (manager as unknown as {
+      getClient: () => unknown;
+    }).getClient.bind(manager);
+    let replacementProcessCreations = 0;
+    (manager as unknown as { getClient: () => unknown }).getClient = () => {
+      const before = (manager as unknown as { client?: unknown }).client;
+      const client = originalGetClient();
+      if (client !== before) replacementProcessCreations += 1;
+      return client;
+    };
+
     // Both calls initially observe the dead client. Recovery must converge on
     // one replacement process rather than spawning one child per caller.
     const [first, second] = await Promise.all([
@@ -177,6 +193,7 @@ integrationTest("restarts a crashed Windows sidecar once and coalesces concurren
     expect(second.args).toEqual(["--fontsize 38"]);
     expect(internals.client).toBeDefined();
     expect(internals.client!.child).not.toBe(crashedChild);
+    expect(replacementProcessCreations).toBe(1);
   } finally {
     await manager.close();
   }
