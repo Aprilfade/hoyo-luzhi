@@ -155,51 +155,97 @@ function parseAssDialogues(assContent: string): AssDialogueEvent[] {
   let endIndex = columns.indexOf("end");
   let textIndex = columns.indexOf("text");
 
-  const lines = assContent.replace(/^\uFEFF/, "").split(/\r?\n/);
-  for (const rawLine of lines) {
-    const line = rawLine.trimStart();
-    if (!line) continue;
+  // Walk line boundaries in the original string instead of creating a full
+  // normalized copy and an array containing every line.
+  let lineStart = assContent.charCodeAt(0) === 0xfeff ? 1 : 0;
+  while (lineStart <= assContent.length) {
+    let lineEnd = assContent.indexOf("\n", lineStart);
+    if (lineEnd === -1) lineEnd = assContent.length;
+    let contentEnd = lineEnd;
+    if (contentEnd > lineStart && assContent.charCodeAt(contentEnd - 1) === 0x0d) {
+      contentEnd -= 1;
+    }
 
-    const formatMatch = /^format\s*:(.*)$/i.exec(line);
-    if (formatMatch) {
-      const names = formatMatch[1].split(",").map((part) => part.trim().toLowerCase());
-      const nextStart = names.indexOf("start");
-      const nextEnd = names.indexOf("end");
-      const nextText = names.indexOf("text");
-      // 只采纳真正包含 Start/End/Text 的事件格式行，忽略样式区的 Format。
-      if (nextStart !== -1 && nextEnd !== -1 && nextText !== -1) {
-        columns = names;
-        startIndex = nextStart;
-        endIndex = nextEnd;
-        textIndex = nextText;
+    let trimmedStart = lineStart;
+    while (trimmedStart < contentEnd && /\s/.test(assContent[trimmedStart])) {
+      trimmedStart += 1;
+    }
+    const line = assContent.slice(trimmedStart, contentEnd);
+
+    if (line) {
+      const formatMatch = /^format\s*:(.*)$/i.exec(line);
+      if (formatMatch) {
+        const names = formatMatch[1].split(",").map((part) => part.trim().toLowerCase());
+        const nextStart = names.indexOf("start");
+        const nextEnd = names.indexOf("end");
+        const nextText = names.indexOf("text");
+        // 只采纳真正包含 Start/End/Text 的事件格式行，忽略样式区的 Format。
+        if (nextStart !== -1 && nextEnd !== -1 && nextText !== -1) {
+          columns = names;
+          startIndex = nextStart;
+          endIndex = nextEnd;
+          textIndex = nextText;
+        }
+      } else {
+        const dialogueMatch = /^dialogue\s*:/i.exec(line);
+        if (dialogueMatch) {
+          let payloadStart = dialogueMatch[0].length;
+          while (payloadStart < line.length && /\s/.test(line[payloadStart])) {
+            payloadStart += 1;
+          }
+
+          // Extract only the fields needed by the estimator. Avoid split(',')
+          // allocating an array/string for every column of every Dialogue.
+          let fieldIndex = 0;
+          let fieldStart = payloadStart;
+          let startRaw = "";
+          let endRaw = "";
+          let text = "";
+          let hasStart = false;
+          let hasEnd = false;
+          let hasText = false;
+
+          for (let cursor = payloadStart; cursor <= line.length; cursor += 1) {
+            if (cursor !== line.length && line.charCodeAt(cursor) !== 0x2c) continue;
+
+            if (fieldIndex === startIndex) {
+              startRaw = line.slice(fieldStart, cursor);
+              hasStart = true;
+            } else if (fieldIndex === endIndex) {
+              endRaw = line.slice(fieldStart, cursor);
+              hasEnd = true;
+            } else if (fieldIndex === textIndex) {
+              // Text is normally the last column and may contain commas.
+              // For non-standard formats retain the old single-field behavior.
+              const textEnd = textIndex === columns.length - 1 ? line.length : cursor;
+              text = line.slice(fieldStart, textEnd);
+              hasText = true;
+              if (textIndex === columns.length - 1) break;
+            }
+
+            if (cursor === line.length) break;
+            fieldIndex += 1;
+            fieldStart = cursor + 1;
+          }
+
+          if (hasStart && hasEnd) {
+            const start = parseAssTime(startRaw);
+            const end = parseAssTime(endRaw);
+            if (start !== null && end !== null && start >= 0 && end > start) {
+              events.push({
+                start,
+                end,
+                characters: hasText ? countVisibleCharacters(text) : 0,
+              });
+            }
+          }
+        }
       }
-      continue;
     }
 
-    if (!/^dialogue\s*:/i.test(line)) continue;
-
-    const payload = line.slice(line.indexOf(":") + 1).replace(/^\s+/, "");
-    const fields = payload.split(",");
-    if (fields.length <= startIndex || fields.length <= endIndex) continue;
-
-    const start = parseAssTime(fields[startIndex]);
-    const end = parseAssTime(fields[endIndex]);
-    if (start === null || end === null) continue;
-    // 起点不早于 0；结束时间必须晚于开始时间，零时长 / 倒置的坏数据直接跳过。
-    if (start < 0 || end <= start) continue;
-
-    let text = "";
-    if (textIndex < fields.length) {
-      // ASS 规定 Text 为最后一列且自身可以包含逗号；非标准格式时只取对应列。
-      text =
-        textIndex === columns.length - 1
-          ? fields.slice(textIndex).join(",")
-          : fields[textIndex];
-    }
-
-    events.push({ start, end, characters: countVisibleCharacters(text) });
+    if (lineEnd === assContent.length) break;
+    lineStart = lineEnd + 1;
   }
-
   return events;
 }
 
