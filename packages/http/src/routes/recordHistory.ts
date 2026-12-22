@@ -4,6 +4,7 @@ import fs from "fs-extra";
 import Router from "@koa/router";
 import { replaceExtName } from "@biliLive-tools/shared/utils/index.js";
 import recordHistory from "@biliLive-tools/shared/recorder/recordHistory.js";
+import log from "@biliLive-tools/shared/utils/log.js";
 import { webhookHistoryService } from "@biliLive-tools/shared/db/index.js";
 import { fileCache } from "../index.js";
 
