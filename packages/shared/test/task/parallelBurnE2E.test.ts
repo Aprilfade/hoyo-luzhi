@@ -126,6 +126,36 @@ function probeKeyframes(filePath: string): number[] {
   return parseKeyframeTimes(raw);
 }
 
+function probeVideoPacketDts(filePath: string): number[] {
+  const raw = execFileSync(
+    ffprobePath,
+    [
+      "-v", "error",
+      "-select_streams", "v:0",
+      "-show_entries", "packet=dts_time",
+      "-of", "csv=p=0",
+      filePath,
+    ],
+    { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
+  );
+  const timestamps = raw
+    .split(/\\r?\\n/)
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map(Number);
+  if (timestamps.length === 0 || timestamps.some((value) => !Number.isFinite(value))) {
+    throw new Error(`ffprobe found missing or invalid video packet DTS values: ${filePath}`);
+  }
+  for (let index = 1; index < timestamps.length; index++) {
+    if (timestamps[index] <= timestamps[index - 1]) {
+      throw new Error(
+        `video packet DTS is not strictly increasing at packet ${index}: ${filePath}`,
+      );
+    }
+  }
+  return timestamps;
+}
+
 function summarizeSegmentWork(
   starts: number[],
   ends: number[],
@@ -191,6 +221,10 @@ function expectCompatibleOutput(
     .toBeLessThanOrEqual(1);
   expect(output.audio.map((stream) => stream.codec), `${filePath}: audio streams`)
     .toEqual(source.audio.map((stream) => stream.codec));
+  const videoPacketDts = probeVideoPacketDts(filePath);
+  expect(videoPacketDts.length, `${filePath}: video packet count`).toBeGreaterThanOrEqual(
+    output.video.frameCount,
+  );
   const sourceAudioVideoOffsets = source.audio.map(
     (stream) => stream.startTime - source.video.startTime,
   );
