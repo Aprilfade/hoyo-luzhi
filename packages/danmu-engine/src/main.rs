@@ -86,10 +86,11 @@ fn main() {
                     "guard": counts.guard
                 }
             });
-            if let Err(error) = serde_json::to_writer(&mut writer, &summary)
-                .and_then(|_| writer.write_all(b"\n").map_err(serde_json::Error::io))
-                .and_then(|_| writer.flush().map_err(serde_json::Error::io))
-            {
+            if let Err(error) = serde_json::to_writer(&mut writer, &summary) {
+                eprintln!("failed to serialize XML stream summary: {error}");
+                std::process::exit(2);
+            }
+            if let Err(error) = writer.write_all(b"\\n").and_then(|_| writer.flush()) {
                 eprintln!("failed to finish XML event stream: {error}");
                 std::process::exit(2);
             }
