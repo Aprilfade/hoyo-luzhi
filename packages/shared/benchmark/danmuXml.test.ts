@@ -31,7 +31,9 @@ let multiLinePath = "";
 let xml = "";
 let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
 let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
-let benchmarkEnvironment: Record<string, unknown> = {};\nconst benchmarkResults: Record<string, unknown>[] = [];\nlet finalMemory: ReturnType<typeof memorySnapshot> | undefined;
+let benchmarkEnvironment: Record<string, unknown> = {};
+const benchmarkResults: Record<string, unknown>[] = [];
+let finalMemory: ReturnType<typeof memorySnapshot> | undefined;
 
 const writeChunk = async (stream: ReturnType<typeof createWriteStream>, chunk: string) => {
   if (!stream.write(chunk)) await once(stream, "drain");
