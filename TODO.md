@@ -147,5 +147,6 @@ ffmpeg支持8.0
 - [ ] 明确取消语义。当前 Rust server 顺序处理请求；客户端超时只停止等待，不会取消 Rust 正在执行的操作，也不支持并行执行。优先评估进程隔离式取消，避免一次取消误杀其他请求。
 - [x] 增加 opt-in RestartingDanmuSidecar：仅对显式允许的纯操作在意外退出后重试一次；流式事件已交付后不重试，避免重复回调。
 - [x] Node 端写入前限制请求体 8 MiB；Rust 服务端改为有界逐行读取，超限行被完整丢弃后继续处理下一条请求。
+- [x] 修复 manager shutdown 与崩溃恢复竞态：close() 开始后，仍在途请求即使随后遇到进程退出也不会重新拉起 Sidecar；增加回归测试。
 - [ ] 对 sidecar 崩溃重启策略做 Windows 故障注入验收，并完成 Electron resources/installer 集成。
 - [ ] 完成以上生命周期验收前，生产仍使用 TypeScript。
