@@ -1,4 +1,5 @@
 import { createReadStream, createWriteStream } from "node:fs";
+import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
@@ -16,6 +17,7 @@ const itemCount = Math.max(100, Number(process.env.DANMU_XML_BENCH_COUNT ?? 10_0
 const rawPayloadBytes = Math.max(0, Number(process.env.DANMU_XML_BENCH_RAW_BYTES ?? 128));
 const iterations = Math.max(1, Number(process.env.DANMU_XML_BENCH_ITERATIONS ?? 5));
 const rawPayload = "x".repeat(rawPayloadBytes);
+const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;
 const parser = new XMLParser({
   ignoreAttributes: ["raw"],
   parseTagValue: false,
@@ -76,6 +78,73 @@ function filter(type, item) {
 }
 `;
 
+
+
+async function runRustXmlStream(filePath: string) {
+  if (!rustEnginePath) throw new Error("DANMU_RUST_ENGINE_PATH is not configured");
+
+  const child = spawn(rustEnginePath, [], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+
+  const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code, signal) => resolve({ code, signal }));
+    },
+  );
+
+  const counts = { danmu: 0, sc: 0, gift: 0, guard: 0 };
+  let summary: Record<string, any> | undefined;
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+
+  child.stdin.end(JSON.stringify({
+    operation: "streamXmlEvents",
+    inputPath: filePath,
+    parseRaw: false,
+  }));
+
+  try {
+    for await (const line of lines) {
+      if (!line) continue;
+      const record = JSON.parse(line) as { type?: string; counts?: Record<string, number> };
+      if (record.type === "summary") {
+        summary = record.counts;
+        continue;
+      }
+      const key = record.type === "d" ? "danmu" : record.type;
+      if (key !== "danmu" && key !== "sc" && key !== "gift" && key !== "guard") {
+        throw new Error(`Unexpected Rust XML event type: ${record.type}`);
+      }
+      counts[key] += 1;
+    }
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+
+  const { code, signal } = await exit;
+  if (code !== 0) {
+    throw new Error(`Rust XML sidecar exited with code ${code} (signal ${signal}): ${stderr}`);
+  }
+  if (!summary || JSON.stringify(summary) !== JSON.stringify(counts)) {
+    throw new Error(`Rust XML sidecar summary mismatch: ${JSON.stringify({ counts, summary })}`);
+  }
+
+  const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
+  if (JSON.stringify(counts) !== JSON.stringify(expected)) {
+    throw new Error(`Rust XML sidecar event count mismatch: ${JSON.stringify({ counts, expected })}`);
+  }
+
+  return counts;
+}
+
 function memorySnapshot() {
   const usage = process.memoryUsage();
   return {
@@ -110,6 +179,7 @@ describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
       workspace = await mkdtemp(join(tmpdir(), "bililive-danmu-xml-profile-"));
       singleLinePath = join(workspace, "synthetic-single-line.xml");
       multiLinePath = join(workspace, "synthetic-multi-line.xml");
+      if (rustEnginePath) await stat(rustEnginePath);
       await writeSyntheticXml(singleLinePath, false);
       await writeSyntheticXml(multiLinePath, true);
       xml = await readByLegacyLineAccumulation(singleLinePath);
@@ -152,6 +222,12 @@ describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
       ["legacy readline accumulation (single-line)", () => readByLegacyLineAccumulation(singleLinePath)],
       ["legacy readline accumulation (multi-line)", () => readByLegacyLineAccumulation(multiLinePath)],
       ["fast-xml-parser parse only", () => parser.parse(xml)],
+      ...(rustEnginePath
+        ? [
+            ["Rust quick-xml NDJSON stream (single-line; spawn + parse + IPC)", () => runRustXmlStream(singleLinePath)] as [string, () => unknown | Promise<unknown>],
+            ["Rust quick-xml NDJSON stream (multi-line; spawn + parse + IPC)", () => runRustXmlStream(multiLinePath)] as [string, () => unknown | Promise<unknown>],
+          ]
+        : []),
       ["parseXmlObj parser + recursive extraction", () => parseXmlObj(xml)],
       ["processXmlItems default bucketing", () => processXmlItems(events, "")],
       ["processXmlItems custom filter", () => processXmlItems(events, eventFilter)],

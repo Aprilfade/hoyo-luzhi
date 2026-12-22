@@ -41,11 +41,23 @@ jobs:
         working-directory: packages/shared
         run: node ../../node_modules/vitest/vitest.mjs run
 
-      - name: Smoke-test danmaku XML benchmark harness
+      - name: Install stable Rust for XML benchmark
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust XML benchmark build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/danmu-engine
+
+      - name: Build Rust XML benchmark sidecar
+        run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
+
+      - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
         env:
           DANMU_XML_BENCH_COUNT: "250"
           DANMU_XML_BENCH_RAW_BYTES: "16"
+          DANMU_RUST_ENGINE_PATH: ../../packages/danmu-engine/target/release/danmu-engine.exe
         run: pnpm run benchmark:danmu-xml
 
       # Manual GPU E2E test (packages/shared/test/task/parallelBurnE2E.test.ts) is skipped by default.

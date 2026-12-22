@@ -69,6 +69,25 @@ The existing implementation remains authoritative until parity tests cover
 real-world presets and the Electron packaging/sidecar lifecycle is implemented.
 Do not remove or change the legacy TypeScript implementation during this phase.
 
+## Rust/TypeScript XML benchmark
+
+The shared benchmark harness can include the Rust sidecar end-to-end path when
+`DANMU_RUST_ENGINE_PATH` points to a built executable:
+
+```powershell
+cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
+$env:DANMU_RUST_ENGINE_PATH = (Resolve-Path "packages/danmu-engine/target/release/danmu-engine.exe").Path
+$env:DANMU_XML_BENCH_COUNT = "10000"
+$env:DANMU_XML_BENCH_ITERATIONS = "3"
+pnpm --filter @biliLive-tools/shared run benchmark:danmu-xml
+```
+
+The Rust number includes process startup, XML parsing, JSON serialization, and
+stdout IPC; it is an end-to-end comparison, not a parser-only microbenchmark.
+The CI smoke test uses a small fixture to validate the protocol and counts,
+not to establish a performance claim. Record Node/Rust versions, input bytes,
+median time, and memory snapshots when running the larger local profiles.
+
 The next stages are:
 
 1. expand golden parity fixtures from the existing DanmuConfig defaults and
