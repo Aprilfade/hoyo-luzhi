@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -75,6 +75,32 @@ function probeMedia(filePath: string): {
       .filter((stream) => stream.codec_type === "audio")
       .map((stream) => ({ codec: stream.codec_name ?? "unknown" })),
   };
+}
+
+function measureSsim(referencePath: string, candidatePath: string): number {
+  const result = spawnSync(
+    ffmpegPath,
+    [
+      "-hide_banner",
+      "-i", referencePath,
+      "-i", candidatePath,
+      "-filter_complex", "[0:v][1:v]ssim[out]",
+      "-map", "[out]",
+      "-f", "null",
+      "-",
+    ],
+    { encoding: "utf8", maxBuffer: 16 * 1024 * 1024, windowsHide: true },
+  );
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `FFmpeg SSIM comparison failed: ${result.error?.message ?? result.stderr}`,
+    );
+  }
+  const match = result.stderr.match(/SSIM Y:[0-9.]+ \\([^)]*\\).*?All:([0-9.]+)/);
+  if (!match) {
+    throw new Error(`Could not parse FFmpeg SSIM result: ${result.stderr.slice(-2000)}`);
+  }
+  return Number(match[1]);
 }
 
 function expectCompatibleOutput(
@@ -283,12 +309,20 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         workerCounts.map((workerLimit) => {
           const samples = parallelByWorkers[String(workerLimit)];
           const medianMs = median(samples.map((item) => item.elapsedMs));
+          const referencePath = path.join(tempRoot, "serial-1.mp4");
+          const candidatePath = path.join(tempRoot, `parallel-${workerLimit}-1.mp4`);
+          const ssim = measureSsim(referencePath, candidatePath);
           return [
             String(workerLimit),
             {
               samples,
               medianMs,
               speedupVsSerial: serialMedianMs / medianMs,
+              qualityComparison: {
+                reference: "serial iteration 1",
+                candidate: "parallel iteration 1",
+                ssimAll: ssim,
+              },
             },
           ];
         }),
