@@ -27,3 +27,24 @@ it("片段字幕裁剪到本段，跨界的全局字幕保留段外部分", () =
     [20, 21, "全局"],
   ]);
 });
+
+
+it("replaces subtitle data and preserves IDs supplied by an undo snapshot", () => {
+  setActivePinia(createPinia());
+  const store = useSubtitles();
+  store.add({ sourceId: "old-segment", content: "old" });
+
+  store.replaceAll([
+    { id: "stable-subtitle", sourceId: "segment-a", content: "restored" },
+    { sourceId: null, content: "global" },
+  ]);
+
+  expect(store.items).toHaveLength(2);
+  expect(store.items[0]).toEqual({
+    id: "stable-subtitle",
+    sourceId: "segment-a",
+    content: "restored",
+  });
+  expect(store.items[1].sourceId).toBeNull();
+  expect(store.items[1].id).toBeTruthy();
+});
