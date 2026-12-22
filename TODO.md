@@ -112,6 +112,9 @@ ffmpeg支持8.0
 
 ## Rust XML metadata CI 修复与兼容性加固（2026-12-22）
 
+- 追加修复：平台识别严格对齐 `matchPlatform`，只有出现 `<BililiveRecorderRecordInfo` 才优先判定为 Bilibili；单独的 `<BililiveRecorder version=.../>` 不再误判为 Bilibili，且 RecordInfo 优先于 platform 子节点。
+- CLI 元数据 title 的 XML entity 保留编码（例如 `&amp;`），与旧 TypeScript 正则提取结果一致；修正 CLI 合同测试的期望值，避免把流式事件解析器的实体解码语义混入元数据 matcher 契约。
+
 - Windows Rust CI 首次暴露 UTF-8 中文测试数据误用 byte string literal 的编译错误；已改为 UTF-8 字符串并显式传入字节切片。
 - 按现有 TypeScript matcher 的规则固定元数据来源优先级，避免 XML 节点顺序改变最终字段值。
 - 增加优先级回归测试：即使 BLREC 子节点先出现，后出现的 BililiveRecorder 属性仍按旧 matcher 的优先级覆盖；用户名则保持 user_name 优先于 name。
