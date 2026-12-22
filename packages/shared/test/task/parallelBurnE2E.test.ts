@@ -144,12 +144,12 @@ function probePacketDts(filePath: string, selector: string, streamLabel: string)
     .filter(Boolean)
     .map(Number);
   if (timestamps.length === 0 || timestamps.some((value) => !Number.isFinite(value))) {
-    throw new Error(\`ffprobe found missing or invalid \${streamLabel} packet DTS values: \${filePath}\`);
+    throw new Error(`ffprobe found missing or invalid ${streamLabel} packet DTS values: ${filePath}`);
   }
   for (let index = 1; index < timestamps.length; index++) {
     if (timestamps[index] <= timestamps[index - 1]) {
       throw new Error(
-        \`\${streamLabel} packet DTS is not strictly increasing at packet \${index}: \${filePath}\`,
+        `${streamLabel} packet DTS is not strictly increasing at packet ${index}: ${filePath}`,
       );
     }
   }
