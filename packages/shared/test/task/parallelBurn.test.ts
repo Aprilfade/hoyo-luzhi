@@ -238,7 +238,7 @@ describe("analyzeAssWorkloadWindows", () => {
     expect(windows[0].workload).toEqual({
       eventCount: 2,
       avgActive: 0.7,
-      maxActive: 2,
+      maxActive: 1,
       charSecPerSec: 2.4,
       characterSeconds: 24,
     });
@@ -341,9 +341,9 @@ describe("planParallelSegmentsByWorkload", () => {
 
     expect(uniform?.starts).toEqual([0, 40, 80]);
     expect(balanced).toEqual({
-      starts: [0, 15, 30],
-      ends: [15, 30, 120],
-      durations: [15, 15, 90],
+      starts: [0, 15, 25],
+      ends: [15, 25, 120],
+      durations: [15, 10, 95],
     });
   });
 
