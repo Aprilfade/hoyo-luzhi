@@ -301,7 +301,7 @@ export default class RecordHistoryModel extends BaseModel<LiveHistory> {
         s.name AS name,
         s.platform AS platform,
         s.room_id AS roomId,
-        COUNT(DISTINCT COALESCE(NULLIF(rh.live_id, ''), '__unknown_live_id__')) AS sessionCount,
+        COUNT(DISTINCT CASE WHEN rh.live_id IS NOT NULL AND TRIM(rh.live_id) <> '' THEN rh.live_id END) AS sessionCount,
         COUNT(*) AS clipCount,
         COALESCE(SUM(
           CASE
