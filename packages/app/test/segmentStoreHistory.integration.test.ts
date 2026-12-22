@@ -77,4 +77,56 @@ describe("segment and subtitle store history integration", () => {
     expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId]);
     expect(subtitles.getBySourceId(firstId)[0].content).toContain("subtitle B");
   });
+  it("restores both subtitle links when undoing a backward merge", () => {
+    const segments = useSegmentStore();
+    const subtitles = useSubtitles();
+    segments.init([
+      { start: 0, end: 10, name: "A", checked: true },
+      { start: 10, end: 20, name: "B", checked: true },
+    ]);
+
+    const firstId = segments.rawCuts[0].id;
+    const secondId = segments.rawCuts[1].id;
+    subtitles.setForSegment(firstId, "subtitle A");
+    subtitles.setForSegment(secondId, "subtitle B");
+
+    expect(segments.mergeBackward(firstId)).toBe(true);
+    expect(subtitles.getBySourceId(secondId)).toHaveLength(0);
+    expect(subtitles.getBySourceId(firstId)[0].content).toBe("subtitle A\\nsubtitle B");
+
+    segments.undo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId, secondId]);
+    expect(subtitles.getBySourceId(firstId)[0].content).toBe("subtitle A");
+    expect(subtitles.getBySourceId(secondId)[0].content).toBe("subtitle B");
+
+    segments.redo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId]);
+    expect(subtitles.getBySourceId(firstId)[0].content).toBe("subtitle A\\nsubtitle B");
+  });
+
+  it("keeps global subtitles intact when a segment is removed and history is replayed", () => {
+    const segments = useSegmentStore();
+    const subtitles = useSubtitles();
+    segments.init(
+      [
+        { start: 0, end: 10, name: "A", checked: true },
+        { start: 10, end: 20, name: "B", checked: true },
+      ],
+      [{ sourceId: null, content: "global subtitle" }],
+    );
+
+    const deletedId = segments.rawCuts[1].id;
+    subtitles.setForSegment(deletedId, "subtitle B");
+    segments.removeSegment(deletedId);
+
+    expect(subtitles.getGlobal().map((item) => item.content)).toEqual(["global subtitle"]);
+    segments.undo();
+    expect(subtitles.getGlobal().map((item) => item.content)).toEqual(["global subtitle"]);
+    expect(subtitles.getBySourceId(deletedId).map((item) => item.content)).toEqual(["subtitle B"]);
+
+    segments.redo();
+    expect(subtitles.getGlobal().map((item) => item.content)).toEqual(["global subtitle"]);
+    expect(subtitles.getBySourceId(deletedId)).toHaveLength(0);
+  });
+
 });
