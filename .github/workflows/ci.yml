@@ -32,6 +32,8 @@ jobs:
         run: |
           $script = Get-Content -LiteralPath scripts/benchmark-video-burn.ps1 -Raw
           [void][scriptblock]::Create($script)
+          $matrixScript = Get-Content -LiteralPath scripts/benchmark-video-burn-thread-matrix.ps1 -Raw
+          [void][scriptblock]::Create($matrixScript)
           $helpers = Get-Content -LiteralPath scripts/gpu-telemetry.ps1 -Raw
           [void][scriptblock]::Create($helpers)
           & (Join-Path $PWD "scripts/test-gpu-telemetry.ps1")
