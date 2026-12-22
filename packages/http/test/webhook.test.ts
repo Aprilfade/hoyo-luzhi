@@ -223,7 +223,8 @@ describe("WebhookHandler", () => {
 
       const currentLiveData = webhookHandler.liveData;
       expect(currentLiveData).toHaveLength(1);
-      expect(currentLiveData[0].parts[0].recordStatus).toBe("recorded");
+      // The matched-pair handler has completed the full processing pipeline, not just recording closure.
+      expect(currentLiveData[0].parts[0].recordStatus).toBe("handled");
     });
   });
 
