@@ -125,11 +125,11 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       };
 
       const execute = async (
-        mode: "serial" | "parallel",
+        mode: "video-only" | "serial" | "parallel",
         iteration: number,
         workerLimit?: number,
       ) => {
-        const runLabel = mode === "serial" ? "serial" : `parallel-${workerLimit}`;
+        const runLabel = mode === "parallel" ? `parallel-${workerLimit}` : mode;
         const target = path.join(tempRoot, `${runLabel}-${iteration}.mp4`);
         const hotInput = hot ? path.join(tempRoot, `hot-${runLabel}-${iteration}.mp4`) : undefined;
         await fs.promises.rm(target, { force: true });
@@ -138,7 +138,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const task = await mergeAssMp4(
           {
             videoFilePath: video,
-            assFilePath: ass,
+            assFilePath: mode === "video-only" ? undefined : ass,
             outputPath: target,
             hotProgressFilePath: hotInput,
           },
@@ -146,7 +146,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             removeOrigin: false,
             override: true,
             autoRun: true,
-            disableParallelBurn: mode === "serial",
+            disableParallelBurn: mode !== "parallel",
             parallelBurnMaxWorkers: workerLimit,
           },
           baseOptions,
@@ -174,18 +174,21 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         };
       };
 
-      // Warm up every path once before measuring to reduce cold-start bias.
+      // A video-only encode estimates decode + encode + audio-copy cost without libass.
+      await execute("video-only", 0);
       await execute("serial", 0);
       for (const workerLimit of workerCounts) {
         await execute("parallel", 0, workerLimit);
       }
 
+      const videoOnly = [];
       const serial = [];
       const parallelByWorkers: Record<string, Awaited<ReturnType<typeof execute>>[]> = {};
       for (const workerLimit of workerCounts) parallelByWorkers[String(workerLimit)] = [];
 
       for (let iteration = 1; iteration <= 3; iteration++) {
-        // Alternate serial-first / parallel-first order to reduce thermal and clock bias.
+        // Alternate video-only / serial order and worker order to reduce thermal and clock bias.
+        if (iteration % 2 === 1) videoOnly.push(await execute("video-only", iteration));
         if (iteration % 2 === 1) serial.push(await execute("serial", iteration));
         const iterationWorkerOrder =
           iteration % 2 === 1 ? workerCounts : [...workerCounts].reverse();
@@ -194,13 +197,17 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             await execute("parallel", iteration, workerLimit),
           );
         }
-        if (iteration % 2 === 0) serial.push(await execute("serial", iteration));
+        if (iteration % 2 === 0) {
+          serial.push(await execute("serial", iteration));
+          videoOnly.push(await execute("video-only", iteration));
+        }
       }
 
       const median = (values: number[]) => {
         const sorted = [...values].sort((a, b) => a - b);
         return sorted[Math.floor(sorted.length / 2)];
       };
+      const videoOnlyMedianMs = median(videoOnly.map((item) => item.elapsedMs));
       const serialMedianMs = median(serial.map((item) => item.elapsedMs));
       const parallelResults = Object.fromEntries(
         workerCounts.map((workerLimit) => {
@@ -235,8 +242,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         workerLimits: workerCounts,
         warmupRunsPerPath: 1,
         measuredRunsPerPath: 3,
+        videoOnly,
+        videoOnlyMedianMs,
         serial,
         serialMedianMs,
+        estimatedSubtitleOverheadMs: Math.max(0, serialMedianMs - videoOnlyMedianMs),
+        estimatedSubtitleOverheadPercent:
+          serialMedianMs > 0
+            ? Math.max(0, (serialMedianMs - videoOnlyMedianMs) / serialMedianMs) * 100
+            : null,
         parallel: parallelResults,
       };
       const reportPath = process.env.BILI_E2E_REPORT_PATH;
