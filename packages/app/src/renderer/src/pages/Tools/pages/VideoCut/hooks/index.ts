@@ -50,12 +50,8 @@ export function useProjectManager(
         checked: true,
       }));
 
-      // Commit the new project only after parsing and validation have succeeded.
-      segmentStore.init(segments);
-      subtitleStore.clear();
-      restoreProjectSubtitles(projectData.subtitles, segmentStore.cuts).forEach((subtitle) => {
-        subtitleStore.add(subtitle);
-      });
+      // Commit segments and their subtitle links as one history baseline.
+      segmentStore.init(segments, restoreProjectSubtitles(projectData.subtitles, segments));
       projectFilePath.value = filePath;
     } catch (error) {
       notice.error({
