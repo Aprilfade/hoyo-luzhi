@@ -517,15 +517,19 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           baseOptions,
         );
         let actualWorkerCount: number | null = null;
-        if (isParallel) {
-          expect(task).toBeInstanceOf(ParallelFFmpegTask);
-          // ParallelFFmpegTask keeps its planned worker specs on the instance; read-only benchmark telemetry.
-          actualWorkerCount =
-            (task as unknown as { workers?: unknown[] }).workers?.length ?? null;
+        if (task instanceof ParallelFFmpegTask) {
+          actualWorkerCount = task.getWorkerCount();
         } else {
-          expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
+          expect(isParallel).toBe(false);
         }
         await promiseTask(task);
+        const workerTimings =
+          task instanceof ParallelFFmpegTask ? task.getWorkerTimings() : [];
+        if (isParallel) {
+          expect(workerTimings).toHaveLength(actualWorkerCount ?? 0);
+        } else {
+          expect(workerTimings).toHaveLength(0);
+        }
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
         // Wall-clock adjustments must not skew benchmark duration measurements.
@@ -538,6 +542,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           mode,
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
+          workerTimings,
           iteration,
           startedAtIso,
           finishedAtIso,
@@ -691,7 +696,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 4,
+        schemaVersion: 5,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
