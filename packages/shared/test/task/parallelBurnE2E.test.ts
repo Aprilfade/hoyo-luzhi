@@ -241,6 +241,10 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       if (workerCounts.length === 0) {
         throw new Error("BILI_E2E_WORKER_COUNTS must contain worker limits from 2 to 32");
       }
+      const encoderThreads = Number(process.env.BILI_E2E_ENCODER_THREADS ?? "6");
+      if (!Number.isInteger(encoderThreads) || encoderThreads < 1 || encoderThreads > 32) {
+        throw new Error("BILI_E2E_ENCODER_THREADS must be an integer from 1 to 32");
+      }
 
       const tempRoot = path.join(os.tmpdir(), "bililive-burn-benchmark");
       await fs.promises.mkdir(tempRoot, { recursive: true });
@@ -324,7 +328,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         bitrate: 5000,
         preset: "p1",
         audioCodec: "copy" as const,
-        encoderThreads: 6,
+        encoderThreads,
       };
 
       const execute = async (
