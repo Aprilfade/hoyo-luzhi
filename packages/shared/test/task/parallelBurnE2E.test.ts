@@ -212,6 +212,7 @@ function measureSsim(referencePath: string, candidatePath: string): number {
 function expectCompatibleOutput(
   source: ReturnType<typeof probeMedia>,
   output: ReturnType<typeof probeMedia>,
+  sourceFilePath: string,
   filePath: string,
 ) {
   expect(output.video.width, `${filePath}: output width`).toBe(source.video.width);
@@ -234,9 +235,30 @@ function expectCompatibleOutput(
     (stream) => stream.startTime - output.video.startTime,
   );
   outputAudioVideoOffsets.forEach((offset, index) => {
-    const audioPacketDts = probePacketDts(filePath, `a:${index}`, `audio stream ${index}`);
-    expect(audioPacketDts.length, `${filePath}: audio packet count for stream ${index}`)
-      .toBeGreaterThan(0);
+    const sourceAudioPacketDts = probePacketDts(
+      sourceFilePath,
+      `a:${index}`,
+      `source audio stream ${index}`,
+    );
+    const outputAudioPacketDts = probePacketDts(
+      filePath,
+      `a:${index}`,
+      `output audio stream ${index}`,
+    );
+    expect(
+      outputAudioPacketDts.length,
+      `${filePath}: copied audio packet count for stream ${index}`,
+    ).toBe(sourceAudioPacketDts.length);
+    for (let packetIndex = 1; packetIndex < sourceAudioPacketDts.length; packetIndex++) {
+      const sourcePacketDelta =
+        sourceAudioPacketDts[packetIndex] - sourceAudioPacketDts[packetIndex - 1];
+      const outputPacketDelta =
+        outputAudioPacketDts[packetIndex] - outputAudioPacketDts[packetIndex - 1];
+      expect(
+        Math.abs(outputPacketDelta - sourcePacketDelta),
+        `${filePath}: copied audio packet cadence drift at stream ${index}, packet ${packetIndex}`,
+      ).toBeLessThanOrEqual(0.002);
+    }
     expect(
       Math.abs(offset - sourceAudioVideoOffsets[index]),
       `${filePath}: audio/video start offset drift for audio stream ${index}`,
@@ -529,7 +551,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
-        expectCompatibleOutput(sourceMedia, media, target);
+        expectCompatibleOutput(sourceMedia, media, video, target);
         return {
           mode,
           workerLimit: workerLimit ?? null,
