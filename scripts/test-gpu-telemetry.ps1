@@ -237,6 +237,7 @@ $tooFewRunsStats = [ordered]@{
 }
 $tooFewRunsComparison = Get-BenchmarkTierComparison $tooFewRunsStats $tooFewRunsStats
 Assert-Equal $tooFewRunsComparison.status "insufficient-runs" "One run cannot support a strategy comparison"
+Assert-Equal $tooFewRunsComparison.elapsedMedianDeltaMs $null "Insufficient runs suppress comparison deltas"
 
 $mismatchedWorkerStats = [ordered]@{
   reliabilityStatus = "reliable"
@@ -250,6 +251,7 @@ $mismatchedWorkerStats = [ordered]@{
 }
 $mismatchedComparison = Get-BenchmarkTierComparison $uniformComparisonStats $mismatchedWorkerStats
 Assert-Equal $mismatchedComparison.status "worker-count-mismatch" "Different actual worker counts are not compared"
+Assert-Equal $mismatchedComparison.elapsedMedianDeltaMs $null "Worker mismatch suppresses comparison deltas"
 
 $lowCoverageStats = [ordered]@{
   reliabilityStatus = "partial-telemetry"
@@ -263,5 +265,6 @@ $lowCoverageStats = [ordered]@{
 }
 $unreliableComparison = Get-BenchmarkTierComparison $uniformComparisonStats $lowCoverageStats
 Assert-Equal $unreliableComparison.status "insufficient-telemetry" "Unreliable tiers are not comparable"
+Assert-Equal $unreliableComparison.gpuAveragePowerMedianDeltaW $null "Unreliable telemetry suppresses GPU deltas"
 
 Write-Host "GPU telemetry helper tests passed."
