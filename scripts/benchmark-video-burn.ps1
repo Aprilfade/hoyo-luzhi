@@ -16,7 +16,9 @@ param(
 
   [switch]$IncludeHotProgress,
 
-  [string]$ReportDirectory = ""
+  [string]$ReportDirectory = "",
+  [ValidateRange(100, 5000)]
+  [int]$TelemetryIntervalMs = 250
 )
 
 $ErrorActionPreference = "Stop"
@@ -138,6 +140,10 @@ try {
       $telemetryStarted = $false
       $telemetryExitedUnexpectedly = $false
       $telemetryExitCode = 0
+      $baselineBeforeStartedAtIso = $null
+      $baselineBeforeFinishedAtIso = $null
+      $baselineAfterStartedAtIso = $null
+      $baselineAfterFinishedAtIso = $null
 
       Write-Host ""
       Write-Host "=== $caseName / $runMode ==="
@@ -151,7 +157,8 @@ try {
         $telemetryArguments = @(
           "--query-gpu=timestamp,power.draw,utilization.gpu,memory.used,clocks.gr,clocks.mem,temperature.gpu",
           "--format=csv,noheader,nounits",
-          "--loop=1"
+          "-lms",
+          "$TelemetryIntervalMs"
         )
         $telemetryProcess = Start-Process -FilePath $nvidiaSmi.Source -ArgumentList $telemetryArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $telemetryPath
         $telemetryStarted = $true
@@ -161,8 +168,16 @@ try {
           $telemetryExitCode = $telemetryProcess.ExitCode
           throw "nvidia-smi telemetry process exited during startup (exit code $telemetryExitCode)."
         }
+        $baselineBeforeStartedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
+        Start-Sleep -Seconds 3
+        $baselineBeforeFinishedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
         pnpm exec vitest run test/task/parallelBurnE2E.test.ts -t "真实 FFmpeg 压制性能对照"
         $benchmarkExitCode = $LASTEXITCODE
+        if ($benchmarkExitCode -eq 0) {
+          $baselineAfterStartedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
+          Start-Sleep -Seconds 3
+          $baselineAfterFinishedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
+        }
       } finally {
         if ($telemetryProcess) {
           if (-not $telemetryProcess.HasExited) {
@@ -225,6 +240,12 @@ try {
       $environmentTelemetry["invalidTimestampCount"] = $invalidTimestampCount
       $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $environmentTelemetry -Force
       $result.environment | Add-Member -NotePropertyName gpuTelemetryProcess -NotePropertyValue $telemetryProcessStatus -Force
+      $result.environment | Add-Member -NotePropertyName gpuTelemetryIntervalMs -NotePropertyValue $TelemetryIntervalMs -Force
+      $result.environment | Add-Member -NotePropertyName gpuTelemetryBaseline -NotePropertyValue ([ordered]@{
+        before = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $baselineBeforeStartedAtIso $baselineBeforeFinishedAtIso
+        after = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $baselineAfterStartedAtIso $baselineAfterFinishedAtIso
+        note = "Whole-GPU idle-window reference; includes OS, display, and background activity."
+      }) -Force
 
       Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
       Add-GpuTelemetryToSamples @($result.serial) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
