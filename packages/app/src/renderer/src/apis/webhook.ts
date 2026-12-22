@@ -46,7 +46,7 @@ export interface WebhookHistoryResponse {
 }
 
 export async function getWebhookHistory(params: WebhookHistoryQuery = {}) {
-  const res = await request.get("/webhook/history", { params });
+  const res = await request.get("/record-history/webhook-history", { params });
   return res.data as WebhookHistoryResponse;
 }
 
