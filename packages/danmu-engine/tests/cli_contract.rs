@@ -223,6 +223,9 @@ fn persistent_server_handles_multiple_requests_errors_and_streams_without_restar
     assert_eq!(records[1]["result"]["args"], serde_json::json!([
         "--resolution 1920x1080", "--fontsize 40"
     ]));
+    assert_eq!(records[1]["result"]["effectiveConfig"]["resolution"], serde_json::json!([1920, 1080]));
+    assert!(records[1]["result"]["effectiveConfig"].get("operation").is_none());
+    assert!(records[1]["result"]["effectiveConfig"].get("requestId").is_none());
 
     let stream_records: Vec<_> = records.iter()
         .filter(|record| record["requestId"] == "stream")
