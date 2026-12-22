@@ -270,7 +270,7 @@ export default class RecordHistoryModel extends BaseModel<LiveHistory> {
   } {
     const { page, pageSize, startTime, endTime, orderBy } = options;
     const conditions: string[] = [];
-    const params: Array<number> = [];
+    const params: number[] = [];
     if (startTime !== undefined) {
       conditions.push("rh.record_start_time >= ?");
       params.push(startTime);
@@ -419,6 +419,57 @@ export default class RecordHistoryModel extends BaseModel<LiveHistory> {
     const data = dataStmt.all(...params, pageSize, offset) as LiveHistory[];
 
     return { data, total };
+  }
+
+  /**
+   * 聚合 Dashboard 录制统计。时间范围按 record_start_time（毫秒）筛选，endTime 为排他边界。
+   * 直播场次仅统计具有 live_id 的记录，并按主播 + live_id 去重；无 live_id 的旧记录不猜测场次。
+   */
+  getDashboardStats(options?: { startTime?: number; endTime?: number }): {
+    recordCount: number;
+    sessionCount: number;
+    totalVideoDuration: number;
+    totalDanmaNum: number;
+    totalInteractNum: number;
+  } {
+    const { startTime, endTime } = options || {};
+    const conditions: string[] = [];
+    const params: number[] = [];
+    if (startTime !== undefined) {
+      conditions.push("record_start_time >= ?");
+      params.push(startTime);
+    }
+    if (endTime !== undefined) {
+      conditions.push("record_start_time < ?");
+      params.push(endTime);
+    }
+    const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const result = this.db.prepare(`
+      SELECT
+        COUNT(*) AS record_count,
+        COUNT(DISTINCT CASE
+          WHEN live_id IS NOT NULL AND TRIM(live_id) <> ''
+          THEN CAST(streamer_id AS TEXT) || ':' || live_id
+        END) AS session_count,
+        COALESCE(SUM(video_duration), 0) AS total_video_duration,
+        COALESCE(SUM(danma_num), 0) AS total_danma_num,
+        COALESCE(SUM(interact_num), 0) AS total_interact_num
+      FROM ${this.tableName}
+      ${whereClause}
+    `).get(...params) as {
+      record_count: number;
+      session_count: number;
+      total_video_duration: number;
+      total_danma_num: number;
+      total_interact_num: number;
+    };
+    return {
+      recordCount: result.record_count,
+      sessionCount: result.session_count,
+      totalVideoDuration: result.total_video_duration,
+      totalDanmaNum: result.total_danma_num,
+      totalInteractNum: result.total_interact_num,
+    };
   }
 
   /**
