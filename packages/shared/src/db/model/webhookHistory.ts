@@ -67,6 +67,8 @@ export default class WebhookHistoryModel extends BaseModel<WebhookHistoryRecord>
         ON webhook_event_history(status, received_at DESC);
       CREATE INDEX IF NOT EXISTS idx_webhook_history_room_received
         ON webhook_event_history(room_id, received_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_webhook_history_event_received
+        ON webhook_event_history(event_type, received_at DESC, id DESC);
     `);
   }
 
