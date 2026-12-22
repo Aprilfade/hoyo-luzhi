@@ -366,3 +366,6 @@ mod tests {
 
 pub mod xml_stream;
 pub use xml_stream::{visit_xml_events, XmlEventCounts};
+
+pub mod xml_metadata;
+pub use xml_metadata::{parse_xml_metadata, XmlMetadata};
