@@ -37,6 +37,7 @@ const benchmarkEncoderThreads =
   Number.isInteger(configuredEncoderThreads) && configuredEncoderThreads >= 1 && configuredEncoderThreads <= 16
     ? configuredEncoderThreads
     : 6;
+const benchmarkHardwareDecode = process.env.BILI_E2E_HARDWARE_DECODE === "1";
 const configuredMinSegmentSeconds = Number(process.env.BILI_E2E_MIN_SEGMENT_SECONDS ?? "3");
 const benchmarkMinSegmentSeconds =
   Number.isFinite(configuredMinSegmentSeconds) &&
@@ -483,6 +484,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         preset: "p1",
         audioCodec: "copy" as const,
         encoderThreads: benchmarkEncoderThreads,
+        decode: benchmarkHardwareDecode,
       };
 
       const execute = async (
@@ -838,6 +840,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         benchmarkTuning: {
           minSegmentDurationSeconds: benchmarkMinSegmentSeconds,
           requestedEncoderThreads: benchmarkEncoderThreads,
+          hardwareDecode: benchmarkHardwareDecode,
           note: "Benchmark-only overrides; production defaults and automatic strategy are unchanged.",
         },
         workerLimits: workerCounts,
