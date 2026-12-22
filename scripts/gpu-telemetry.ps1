@@ -87,6 +87,10 @@ function Assert-BenchmarkReportCompleteness(
             if ($phaseFinish -lt $phaseStart) {
               throw "Benchmark report $groupName/$($tier.Name) contains a phase that finishes before it starts."
             }
+            $timestampElapsedMs = ($phaseFinish - $phaseStart).TotalMilliseconds
+            if ([math]::Abs($timestampElapsedMs - [double]$phase.elapsedMs) -gt 5) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a phase duration inconsistent with its timestamps."
+            }
             if ($phaseStart -lt $sampleStart -or $phaseFinish -gt $sampleFinish) {
               throw "Benchmark report $groupName/$($tier.Name) contains a phase outside its sample timing window."
             }
