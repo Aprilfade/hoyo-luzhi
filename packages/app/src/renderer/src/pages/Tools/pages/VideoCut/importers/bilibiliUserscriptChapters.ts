@@ -95,3 +95,23 @@ export function parseBilibiliUserscriptChapters(
     chapters,
   };
 }
+
+export function excludeExistingBilibiliChapters<T extends { start: number; end?: number; name: string }>(
+  chapters: ImportedBilibiliChapter[],
+  existing: T[],
+): { chapters: ImportedBilibiliChapter[]; duplicateCount: number } {
+  const existingKeys = new Set(
+    existing.map((item) => JSON.stringify([item.start, item.end, item.name.trim()])),
+  );
+  const unique: ImportedBilibiliChapter[] = [];
+  const seen = new Set<string>();
+
+  for (const chapter of chapters) {
+    const key = JSON.stringify([chapter.start, chapter.end, chapter.name.trim()]);
+    if (existingKeys.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    unique.push(chapter);
+  }
+
+  return { chapters: unique, duplicateCount: chapters.length - unique.length };
+}
