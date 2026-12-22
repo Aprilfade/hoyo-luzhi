@@ -344,6 +344,7 @@ const common = {
   checkUpdate,
   getTempPath,
   readLLCProject,
+  readJsonFile,
   writeLLCProject,
   fileExists,
   getDiskSpace,
