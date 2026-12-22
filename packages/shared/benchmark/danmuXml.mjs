@@ -34,7 +34,7 @@ const writeChunk = async (stream, chunk) => {
 
 async function writeSyntheticXml(filePath, multiline) {
   const stream = createWriteStream(filePath, { encoding: "utf8" });
-  const separator = multiline ? "\\n" : "";
+    const separator = multiline ? "\n" : "";
   try {
     await writeChunk(stream, `<?xml version="1.0" encoding="utf-8"?>${separator}<i>${separator}`);
     for (let index = 0; index < itemCount; index++) {
@@ -67,7 +67,7 @@ async function readByLegacyLineAccumulation(filePath) {
   try {
     for await (const line of lines) {
       // Mirrors processRawStream() in src/danmu/index.ts.
-      data += line.replace(/raw=".*?"/, "") + "\\n";
+            data += line.replace(/raw=".*?"/, "") + "\n";
     }
   } finally {
     lines.close();
