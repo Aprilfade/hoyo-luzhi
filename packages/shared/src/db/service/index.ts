@@ -5,6 +5,7 @@ import VideoSubDataService from "./videoSubDataService.js";
 import StreamerService from "./streamerService.js";
 import VideoSubService from "./videoSubService.js";
 import UploadPartService from "./uploadPartService.js";
+import WebhookHistoryService from "./webhookHistoryService.js";
 
 export {
   StatisticsService,
@@ -14,4 +15,5 @@ export {
   StreamerService,
   VideoSubService,
   UploadPartService,
+  WebhookHistoryService,
 };
