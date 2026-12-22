@@ -415,9 +415,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       // A video-only encode estimates decode + encode + audio-copy cost without libass.
       await execute("video-only", 0);
       await execute("serial", 0);
-      for (const workerLimit of workerCounts) {
-        await execute("parallel", 0, workerLimit);
-        await execute("parallel-workload", 0, workerLimit);
+      // Alternate warm-up order too, so one planner does not always receive the warmer GPU.
+      for (const [index, workerLimit] of workerCounts.entries()) {
+        if (index % 2 === 0) {
+          await execute("parallel", 0, workerLimit);
+          await execute("parallel-workload", 0, workerLimit);
+        } else {
+          await execute("parallel-workload", 0, workerLimit);
+          await execute("parallel", 0, workerLimit);
+        }
       }
 
       const videoOnly = [];
@@ -436,12 +442,22 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const iterationWorkerOrder =
           iteration % 2 === 1 ? workerCounts : [...workerCounts].reverse();
         for (const workerLimit of iterationWorkerOrder) {
-          parallelByWorkers[String(workerLimit)].push(
-            await execute("parallel", iteration, workerLimit),
-          );
-          workloadBalancedByWorkers[String(workerLimit)].push(
-            await execute("parallel-workload", iteration, workerLimit),
-          );
+          // Alternate planner order per measured pass to reduce GPU clock/thermal bias.
+          if (iteration % 2 === 1) {
+            parallelByWorkers[String(workerLimit)].push(
+              await execute("parallel", iteration, workerLimit),
+            );
+            workloadBalancedByWorkers[String(workerLimit)].push(
+              await execute("parallel-workload", iteration, workerLimit),
+            );
+          } else {
+            workloadBalancedByWorkers[String(workerLimit)].push(
+              await execute("parallel-workload", iteration, workerLimit),
+            );
+            parallelByWorkers[String(workerLimit)].push(
+              await execute("parallel", iteration, workerLimit),
+            );
+          }
         }
         if (iteration % 2 === 0) {
           serial.push(await execute("serial", iteration));
