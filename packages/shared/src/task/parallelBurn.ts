@@ -579,11 +579,13 @@ export function planParallelSegmentsByWorkload(
 
     for (let layer = 1; layer < segmentCount; layer++) {
       const next = new Uint8Array(candidates.length);
-      const predecessors = new Int32Array(candidates.length);
-      predecessors.fill(-1);
+      const predecessors = keepPredecessors ? new Int32Array(candidates.length) : null;
+      if (predecessors) predecessors.fill(-1);
       const reachablePrefix = new Int32Array(candidates.length + 1);
+      const reachableIndices: number[] = [];
       for (let index = 0; index < candidates.length; index++) {
         reachablePrefix[index + 1] = reachablePrefix[index] + reachable[index];
+        if (reachable[index]) reachableIndices.push(index);
       }
 
       let minWorkIndex = 0;
@@ -610,12 +612,23 @@ export function planParallelSegmentsByWorkload(
           continue;
         }
         next[endIndex] = 1;
-        if (keepPredecessors) {
+        if (predecessors) {
           const targetWork = (totalWork * (layer - 1)) / segmentCount;
+          // Search the sorted reachable indices instead of scanning every
+          // possible predecessor for every end keyframe (avoids O(N²) rebuild).
+          let lower = 0;
+          let upper = reachableIndices.length;
+          while (lower < upper) {
+            const middle = (lower + upper) >>> 1;
+            if (workValues[reachableIndices[middle]] < targetWork) lower = middle + 1;
+            else upper = middle;
+          }
           let selected = -1;
           let selectedDistance = Number.POSITIVE_INFINITY;
-          for (let index = minWorkIndex; index <= upperIndex; index++) {
-            if (!reachable[index]) continue;
+          for (const position of [lower - 1, lower]) {
+            if (position < 0 || position >= reachableIndices.length) continue;
+            const index = reachableIndices[position];
+            if (index < minWorkIndex || index > upperIndex) continue;
             const distance = Math.abs(workValues[index] - targetWork);
             if (distance < selectedDistance - EPSILON) {
               selected = index;
@@ -626,7 +639,7 @@ export function planParallelSegmentsByWorkload(
         }
       }
       reachable = next;
-      if (keepPredecessors) predecessorLayers.push(predecessors);
+      if (predecessors) predecessorLayers.push(predecessors);
     }
 
     let minFinalStart = 0;
