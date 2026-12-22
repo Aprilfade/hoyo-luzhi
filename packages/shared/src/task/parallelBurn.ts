@@ -505,6 +505,15 @@ export function planParallelSegmentsByWorkload(
     .filter((item) => item.end > item.start)
     .sort((a, b) => a.start - b.start);
 
+  // workAt() uses binary search and assumes non-overlapping windows. If callers
+  // provide overlapping windows, avoid double-counting work and fall back to
+  // the deterministic uniform plan rather than producing misleading boundaries.
+  for (let index = 1; index < windows.length; index++) {
+    if (windows[index].start < windows[index - 1].end - EPSILON) {
+      return uniformPlan;
+    }
+  }
+
   const prefixWork: number[] = [];
   let totalWork = 0;
   for (const window of windows) {
