@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileSelectedSegmentId, useHistoryStore } from "../src/renderer/src/stores/segmentHistory";
+import { reconcileSelectedSegmentId, seedHistoryForBatch, useHistoryStore } from "../src/renderer/src/stores/segmentHistory";
 
 describe("segment history", () => {
   it("restores snapshots through undo and redo without sharing mutable objects", () => {
@@ -51,6 +51,40 @@ describe("segment history", () => {
     expect(history.state.value).toBeUndefined();
     history.undo();
     expect(history.state.value).toBeUndefined();
+  });
+});
+
+
+describe("batch import history seeding", () => {
+  it("makes a batch imported into an empty project undoable back to empty", () => {
+    const history = useHistoryStore<{ id: string }[]>({ limit: 10 });
+    const emptyProject: { id: string }[] = [];
+    const importedProject = [{ id: "chapter-1" }, { id: "chapter-2" }];
+
+    seedHistoryForBatch(history, emptyProject);
+    history.add(importedProject);
+
+    history.undo();
+    expect(history.state.value).toEqual([]);
+
+    history.redo();
+    expect(history.state.value).toEqual(importedProject);
+  });
+
+  it("preserves the existing project as the single undo target for a batch import", () => {
+    const history = useHistoryStore<{ id: string }[]>({ limit: 10 });
+    const existingProject = [{ id: "existing-1" }, { id: "existing-2" }];
+    const importedProject = [...existingProject, { id: "chapter-1" }];
+
+    history.add(existingProject);
+    seedHistoryForBatch(history, existingProject);
+    history.add(importedProject);
+
+    expect(history.history).toHaveLength(2);
+    history.undo();
+    expect(history.state.value).toEqual(existingProject);
+    history.redo();
+    expect(history.state.value).toEqual(importedProject);
   });
 });
 
