@@ -266,3 +266,29 @@ $env:BILI_E2E_WORKER_COUNTS = "2,4,6,8"
 ```
 
 边界：当前对照固定 NVENC、5000k VBR、preset p1、6 encoder threads；已覆盖 worker 上限矩阵，但尚未覆盖分段时长、编码线程、编码器或 GPU 解码参数矩阵。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
+
+### 使用私有真实录播素材运行 Windows GPU 基准
+
+素材仓库：`Aprilfade/biliLive-test-fixtures`（Private）。先在本机分别克隆两个仓库，并确保素材仓库执行过 `git lfs pull`：
+
+```powershell
+git clone https://github.com/Aprilfade/biliLive-test-fixtures.git ..\\biliLive-test-fixtures
+git -C ..\\biliLive-test-fixtures lfs pull
+```
+
+在 `biliLive-tools` 仓库根目录执行（FFmpeg/FFprobe 路径请指向应用实际使用的 Windows 二进制）：
+
+```powershell
+.\\scripts\\benchmark-video-burn.ps1 `
+  -FixtureRoot ..\\biliLive-test-fixtures `
+  -FfmpegPath .\\resources\\ffmpeg.exe `
+  -FfprobePath .\\resources\\ffprobe.exe `
+  -Case dense
+```
+
+- 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10。
+- `-Case normal` 跑 4 分钟普通负载；`-Case both` 跑两种负载。
+- 增加 `-IncludeHotProgress` 会为每种负载额外跑高能进度条对照，耗时会明显增加。
+- 报告输出到 `benchmark-results/video-burn/`，包含逐次耗时、实际 worker 数、输出大小和中位数。
+- 脚本先调用素材仓库的 SHA-256/大小验证脚本，并拒绝把 Git LFS 指针误当成 MP4/ASS 输入。
+- 当前脚本只负责真实机器测量，不自动上传视频素材或性能报告，也不改变默认压制策略。
