@@ -247,6 +247,95 @@ export default class RecordHistoryModel extends BaseModel<LiveHistory> {
     return resultMap;
   }
 
+  getStreamerLeaderboard(options: {
+    page: number;
+    pageSize: number;
+    startTime?: number;
+    endTime?: number;
+    orderBy: "sessionCount" | "totalDuration" | "totalDanmaNum" | "totalInteractNum";
+  }): {
+    data: Array<{
+      streamerId: number;
+      name: string;
+      platform: string;
+      roomId: string;
+      sessionCount: number;
+      clipCount: number;
+      totalDuration: number;
+      totalDanmaNum: number;
+      totalInteractNum: number;
+      lastRecordTime: number | null;
+    }>;
+    total: number;
+  } {
+    const { page, pageSize, startTime, endTime, orderBy } = options;
+    const conditions: string[] = [];
+    const params: number[] = [];
+    if (startTime !== undefined) {
+      conditions.push("rh.record_start_time >= ?");
+      params.push(startTime);
+    }
+    if (endTime !== undefined) {
+      conditions.push("rh.record_start_time < ?");
+      params.push(endTime);
+    }
+    const whereClause = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const orderColumns = {
+      sessionCount: "sessionCount",
+      totalDuration: "totalDuration",
+      totalDanmaNum: "totalDanmaNum",
+      totalInteractNum: "totalInteractNum",
+    } as const;
+    const orderColumn = orderColumns[orderBy];
+
+    const count = this.db.prepare(`
+      SELECT COUNT(DISTINCT rh.streamer_id) AS total
+      FROM record_history rh
+      INNER JOIN streamer s ON s.id = rh.streamer_id
+      ${whereClause}
+    `).get(...params) as { total: number };
+
+    const data = this.db.prepare(`
+      SELECT
+        s.id AS streamerId,
+        s.name AS name,
+        s.platform AS platform,
+        s.room_id AS roomId,
+        COUNT(DISTINCT CASE WHEN rh.live_id IS NOT NULL AND TRIM(rh.live_id) <> '' THEN rh.live_id END) AS sessionCount,
+        COUNT(*) AS clipCount,
+        COALESCE(SUM(
+          CASE
+            WHEN rh.video_duration > 0 THEN rh.video_duration
+            WHEN rh.record_end_time > rh.record_start_time
+              THEN (rh.record_end_time - rh.record_start_time) / 1000.0
+            ELSE 0
+          END
+        ), 0) AS totalDuration,
+        COALESCE(SUM(rh.danma_num), 0) AS totalDanmaNum,
+        COALESCE(SUM(rh.interact_num), 0) AS totalInteractNum,
+        MAX(rh.record_start_time) AS lastRecordTime
+      FROM record_history rh
+      INNER JOIN streamer s ON s.id = rh.streamer_id
+      ${whereClause}
+      GROUP BY s.id, s.name, s.platform, s.room_id
+      ORDER BY ${orderColumn} DESC, lastRecordTime DESC, s.id ASC
+      LIMIT ? OFFSET ?
+    `).all(...params, pageSize, (page - 1) * pageSize) as Array<{
+      streamerId: number;
+      name: string;
+      platform: string;
+      roomId: string;
+      sessionCount: number;
+      clipCount: number;
+      totalDuration: number;
+      totalDanmaNum: number;
+      totalInteractNum: number;
+      lastRecordTime: number | null;
+    }>;
+
+    return { data, total: count.total };
+  }
+
   getRecordStartTimes(streamerId: number, startTime: number, endTime: number): number[] {
     const rows = this.db
       .prepare(
