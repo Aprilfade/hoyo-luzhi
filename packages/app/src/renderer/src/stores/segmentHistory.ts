@@ -63,6 +63,14 @@ export function seedHistoryForBatch<T>(
   if (history.isEmpty()) history.add(currentState);
 }
 
+/** Keep the segment index allocator monotonic while restoring older snapshots. */
+export function reconcileNextSegmentIndex<T extends { index: number }>(
+  currentIndex: number,
+  segments: T[],
+): number {
+  return segments.reduce((nextIndex, segment) => Math.max(nextIndex, segment.index + 1), currentIndex);
+}
+
 /** Preserve a selected segment only while its ID exists in the restored state. */
 export function reconcileSelectedSegmentId<T extends { id: string }>(
   segments: T[],
