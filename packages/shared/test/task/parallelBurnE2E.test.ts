@@ -49,7 +49,14 @@ type ProbeResult = {
 
 function probeMedia(filePath: string): {
   durationSeconds: number;
-  video: { codec: string; width: number; height: number; frameCount: number; startTime: number };
+  video: {
+    codec: string;
+    width: number;
+    height: number;
+    frameCount: number;
+    startTime: number;
+    durationSeconds: number;
+  };
   audio: Array<{ codec: string; startTime: number; durationSeconds: number }>;
 } {
   const raw = execFileSync(
@@ -72,8 +79,22 @@ function probeMedia(filePath: string): {
     throw new Error(`ffprobe found no complete video stream metadata or valid frame count: ${filePath}`);
   }
   const durationSeconds = Number(parsed.format?.duration);
+  const videoDurationSeconds = Number(video.duration);
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
     throw new Error(`ffprobe found invalid media duration: ${filePath}`);
+  }
+  if (!Number.isFinite(videoDurationSeconds) || videoDurationSeconds <= 0) {
+    throw new Error(`ffprobe found invalid video stream duration: ${filePath}`);
+  }
+  const audio = (parsed.streams ?? [])
+    .filter((stream) => stream.codec_type === "audio")
+    .map((stream) => ({
+      codec: stream.codec_name ?? "unknown",
+      startTime: Number(stream.start_time ?? 0),
+      durationSeconds: Number(stream.duration),
+    }));
+  if (audio.some((stream) => !Number.isFinite(stream.durationSeconds) || stream.durationSeconds <= 0)) {
+    throw new Error(`ffprobe found invalid per-stream audio duration: ${filePath}`);
   }
   return {
     durationSeconds,
@@ -83,14 +104,9 @@ function probeMedia(filePath: string): {
       height: video.height,
       frameCount,
       startTime: Number(video.start_time ?? 0),
+      durationSeconds: videoDurationSeconds,
     },
-    audio: (parsed.streams ?? [])
-      .filter((stream) => stream.codec_type === "audio")
-      .map((stream) => ({
-        codec: stream.codec_name ?? "unknown",
-        startTime: Number(stream.start_time ?? 0),
-        durationSeconds: Number(stream.duration ?? parsed.format?.duration ?? 0),
-      })),
+    audio,
   };
 }
 
@@ -188,10 +204,10 @@ function expectCompatibleOutput(
     ).toBeLessThanOrEqual(0.1);
     const sourceAudioEndOffset =
       source.audio[index].startTime + source.audio[index].durationSeconds -
-      (source.video.startTime + source.durationSeconds);
+      (source.video.startTime + source.video.durationSeconds);
     const outputAudioEndOffset =
       output.audio[index].startTime + output.audio[index].durationSeconds -
-      (output.video.startTime + output.durationSeconds);
+      (output.video.startTime + output.video.durationSeconds);
     expect(
       Math.abs(outputAudioEndOffset - sourceAudioEndOffset),
       `${filePath}: audio/video end offset drift for audio stream ${index}`,
