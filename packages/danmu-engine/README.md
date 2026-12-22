@@ -55,15 +55,12 @@ Example request:
 }
 ```
 
-The CLI currently returns per-type counts. The library visitor is available for
-future streaming transforms. It decodes XML entities and CDATA, supports empty
+The `parseXmlStream` CLI operation returns per-type counts. The `streamXmlEvents` operation writes one JSON object per line (event type plus item), followed by a final summary line. This NDJSON protocol lets a TypeScript consumer apply existing JavaScript filters/transforms as events arrive without buffering the entire XML document. The library visitor is also available directly. It decodes XML entities and CDATA, supports empty
 event elements, and can optionally preserve the `raw` attribute.
 
 This is a compatibility prototype only. It does not replace
 `fast-xml-parser`, does not yet reproduce the full recorder metadata object,
-and does not generate merged XML. Do not route user conversions through it
-until differential fixtures cover real recorder files and the Windows
-performance/memory benchmark is complete.
+and does not generate merged XML. Do not route user conversions through it until differential fixtures cover real recorder files and the Windows performance/memory benchmark is complete. The NDJSON protocol is an integration seam only; no production task currently launches it.
 
 ## Migration boundary
 
