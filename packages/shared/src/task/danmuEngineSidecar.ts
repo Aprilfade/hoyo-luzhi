@@ -112,7 +112,7 @@ export class PersistentDanmuSidecar {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
       return Promise.reject(new RangeError("timeoutMs must be a positive finite number"));
     }
-    const line = `${JSON.stringify({ ...request, requestId })}\\n`;
+    const line = `${JSON.stringify({ ...request, requestId })}\n`;
     if (Buffer.byteLength(line, "utf8") > 8 * 1024 * 1024) {
       return Promise.reject(new RangeError("sidecar request exceeds the 8 MiB protocol limit"));
     }
@@ -130,7 +130,6 @@ export class PersistentDanmuSidecar {
         timeout,
       });
 
-      const line = `${JSON.stringify({ ...request, requestId })}\n`;
       this.child.stdin.write(line, (error) => {
         if (!error) return;
         const pending = this.pending.get(requestId);
