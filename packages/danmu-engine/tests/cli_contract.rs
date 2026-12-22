@@ -171,3 +171,73 @@ fn executable_extracts_recorder_metadata_from_xml_file() {
     assert_eq!(value["platform"], "Bilibili");
     assert_eq!(value["BililiveRecorderVersion"], "2.1.0");
 }
+
+
+#[test]
+fn persistent_server_handles_multiple_requests_errors_and_streams_without_restarting() {
+    use std::io::{BufRead, BufReader};
+
+    let path = std::env::temp_dir().join(format!(
+        "bililive-danmu-server-{}.xml",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        br#"<i><d p="1,1" user="a">hello</d><sc ts="2">paid</sc><gift ts="3"/><guard ts="4"/></i>"#,
+    )
+    .expect("write server XML fixture");
+
+    let mut child = Command::new(env!("CARGO_BIN_EXE_danmu-engine"))
+        .arg("--server")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start persistent danmu-engine server");
+
+    let input = child.stdin.as_mut().unwrap();
+    writeln!(input, r#"{{"requestId":"bad","operation":"parseXmlMetadata","inputPath":"missing-server-fixture.xml"}}"#).unwrap();
+    writeln!(input, r#"{{"requestId":"config","operation":"genDanmuArgs","resolution":[1920,1080],"fontsize":40}}"#).unwrap();
+    writeln!(input, "{}", serde_json::json!({
+        "requestId": "stream",
+        "operation": "streamXmlEvents",
+        "inputPath": path,
+        "parseRaw": false
+    })).unwrap();
+    writeln!(input, r#"{{"requestId":"stop","operation":"shutdown"}}"#).unwrap();
+    drop(child.stdin.take());
+
+    let output = child.wait_with_output().expect("wait for persistent server");
+    let _ = std::fs::remove_file(&path);
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+
+    let records: Vec<serde_json::Value> = BufReader::new(output.stdout.as_slice())
+        .lines()
+        .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
+        .collect();
+
+    assert_eq!(records[0]["requestId"], "bad");
+    assert_eq!(records[0]["type"], "error");
+    assert_eq!(records[1]["requestId"], "config");
+    assert_eq!(records[1]["type"], "result");
+    assert_eq!(records[1]["result"]["args"], serde_json::json!([
+        "--resolution 1920x1080", "--fontsize 40"
+    ]));
+
+    let stream_records: Vec<_> = records.iter()
+        .filter(|record| record["requestId"] == "stream")
+        .collect();
+    assert_eq!(stream_records.len(), 5);
+    assert_eq!(
+        stream_records.iter().take(4)
+            .map(|record| record["eventType"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["d", "sc", "gift", "guard"]
+    );
+    assert_eq!(stream_records[4]["type"], "summary");
+    assert_eq!(stream_records[4]["counts"], serde_json::json!({
+        "danmu": 1, "sc": 1, "gift": 1, "guard": 1
+    }));
+    assert_eq!(records.last().unwrap()["requestId"], "stop");
+    assert_eq!(records.last().unwrap()["result"]["stopped"], true);
+}
