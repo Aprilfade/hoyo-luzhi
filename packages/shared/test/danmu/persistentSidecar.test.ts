@@ -1,4 +1,3 @@
-import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -155,7 +154,9 @@ integrationTest("restarts a crashed Windows sidecar once and coalesces concurren
     const crashedChild = internals.client?.child;
     expect(crashedChild).toBeDefined();
 
-    const exited = once(crashedChild!, "exit");
+    const exited = new Promise<void>((resolve) => {
+      crashedChild!.once("exit", () => resolve());
+    });
     crashedChild!.kill();
     await exited;
 
