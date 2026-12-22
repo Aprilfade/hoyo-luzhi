@@ -235,6 +235,79 @@ export function analyzeAssWorkload(assContent: string, duration?: number): AssWo
   };
 }
 
+/** ASS 固定时间窗的负载快照，用于识别短时弹幕峰值。 */
+export interface AssWorkloadWindow {
+  start: number;
+  end: number;
+  workload: AssWorkload;
+}
+
+/**
+ * 按固定时间窗统计 ASS 负载。最后一个窗口允许短于 windowSeconds。
+ * 与全片平均值不同，该结果可暴露局部弹幕峰值；它只用于分析/调度评估，不改变渲染输出。
+ */
+export function analyzeAssWorkloadWindows(
+  assContent: string,
+  duration: number,
+  windowSeconds = 30,
+): AssWorkloadWindow[] {
+  if (
+    typeof duration !== "number" ||
+    !Number.isFinite(duration) ||
+    duration <= 0 ||
+    typeof windowSeconds !== "number" ||
+    !Number.isFinite(windowSeconds) ||
+    windowSeconds <= 0
+  ) {
+    return [];
+  }
+
+  const events = parseAssDialogues(assContent);
+  const windows: AssWorkloadWindow[] = [];
+  for (let start = 0; start < duration; start += windowSeconds) {
+    const end = Math.min(duration, start + windowSeconds);
+    const sweep: { time: number; delta: number }[] = [];
+    let eventCount = 0;
+    let activeSeconds = 0;
+    let characterSeconds = 0;
+
+    for (const event of events) {
+      const clippedStart = Math.max(start, event.start);
+      const clippedEnd = Math.min(end, event.end);
+      if (clippedEnd <= clippedStart) continue;
+      eventCount += 1;
+      activeSeconds += clippedEnd - clippedStart;
+      characterSeconds += (clippedEnd - clippedStart) * event.characters;
+      sweep.push(
+        { time: clippedStart, delta: 1 },
+        { time: clippedEnd, delta: -1 },
+      );
+    }
+
+    sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
+    let active = 0;
+    let maxActive = 0;
+    for (const point of sweep) {
+      active += point.delta;
+      if (active > maxActive) maxActive = active;
+    }
+
+    const windowDuration = end - start;
+    windows.push({
+      start,
+      end,
+      workload: {
+        eventCount,
+        avgActive: activeSeconds / windowDuration,
+        maxActive,
+        charSecPerSec: characterSeconds / windowDuration,
+        characterSeconds,
+      },
+    });
+  }
+  return windows;
+}
+
 /**
  * 解析 `ffprobe ... -show_entries frame=best_effort_timestamp_time -of csv=p=0` 的输出。
  *
