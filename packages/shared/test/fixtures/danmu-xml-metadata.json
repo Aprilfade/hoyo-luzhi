@@ -4,7 +4,7 @@
   "expected": {
     "startTimestamp": 1724118487,
     "roomId": "123",
-    "title": "Live & fun",
+    "title": "Live &amp; fun",
     "username": "主播",
     "platform": "Bilibili",
     "BililiveRecorderVersion": "2.1.0"
