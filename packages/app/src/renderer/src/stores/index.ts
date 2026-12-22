@@ -416,8 +416,9 @@ function useHistoryStore<T>({ limit }: { limit: number }) {
     history = [];
     current = -1;
   };
+  const isEmpty = () => history.length === 0;
 
-  return { state, add, undo, redo, clear, history };
+  return { state, add, undo, redo, clear, isEmpty, history };
 }
 
 export default useHistoryStore;
@@ -547,6 +548,8 @@ export const useSegmentStore = defineStore("segment", () => {
   /** Add multiple segments as one undoable history operation. */
   const addSegments = (cutsToAdd: Omit<Segment, "id" | "index" | "loading">[]) => {
     if (cutsToAdd.length === 0) return [];
+    // Seed the undo stack so importing into an empty project is undoable too.
+    if (historyStore.isEmpty()) recordHistory();
 
     const added = cutsToAdd.map((cut) => ({
       id: uuid(),
