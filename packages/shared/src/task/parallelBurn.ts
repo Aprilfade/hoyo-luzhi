@@ -235,6 +235,90 @@ export function analyzeAssWorkload(assContent: string, duration?: number): AssWo
   };
 }
 
+/** ASS 固定时间窗的负载快照，用于识别短时弹幕峰值。 */
+export interface AssWorkloadWindow {
+  start: number;
+  end: number;
+  workload: AssWorkload;
+}
+
+/**
+ * 按固定时间窗统计 ASS 负载。最后一个窗口允许短于 windowSeconds。
+ * 与全片平均值不同，该结果可暴露局部弹幕峰值；它只用于分析/调度评估，不改变渲染输出。
+ */
+export function analyzeAssWorkloadWindows(
+  assContent: string,
+  duration: number,
+  windowSeconds = 30,
+): AssWorkloadWindow[] {
+  if (
+    typeof duration !== "number" ||
+    !Number.isFinite(duration) ||
+    duration <= 0 ||
+    typeof windowSeconds !== "number" ||
+    !Number.isFinite(windowSeconds) ||
+    windowSeconds <= 0
+  ) {
+    return [];
+  }
+
+  const windowCount = Math.ceil(duration / windowSeconds);
+  const buckets = Array.from({ length: windowCount }, (_, index) => ({
+    start: index * windowSeconds,
+    end: Math.min(duration, (index + 1) * windowSeconds),
+    eventCount: 0,
+    activeSeconds: 0,
+    characterSeconds: 0,
+    sweep: [] as { time: number; delta: number }[],
+  }));
+
+  // 将每个事件只分发到它实际覆盖的窗口，避免逐窗口重复扫描整份 ASS。
+  for (const event of parseAssDialogues(assContent)) {
+    const clippedStart = Math.max(0, event.start);
+    const clippedEnd = Math.min(duration, event.end);
+    if (clippedEnd <= clippedStart) continue;
+
+    const firstIndex = Math.floor(clippedStart / windowSeconds);
+    const lastIndex = Math.min(
+      windowCount - 1,
+      Math.ceil(clippedEnd / windowSeconds) - 1,
+    );
+    for (let index = firstIndex; index <= lastIndex; index++) {
+      const bucket = buckets[index];
+      const start = Math.max(clippedStart, bucket.start);
+      const end = Math.min(clippedEnd, bucket.end);
+      if (end <= start) continue;
+      bucket.eventCount += 1;
+      bucket.activeSeconds += end - start;
+      bucket.characterSeconds += (end - start) * event.characters;
+      bucket.sweep.push({ time: start, delta: 1 }, { time: end, delta: -1 });
+    }
+  }
+
+  return buckets.map((bucket) => {
+    bucket.sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
+    let active = 0;
+    let maxActive = 0;
+    for (const point of bucket.sweep) {
+      active += point.delta;
+      if (active > maxActive) maxActive = active;
+    }
+
+    const windowDuration = bucket.end - bucket.start;
+    return {
+      start: bucket.start,
+      end: bucket.end,
+      workload: {
+        eventCount: bucket.eventCount,
+        avgActive: bucket.activeSeconds / windowDuration,
+        maxActive,
+        charSecPerSec: bucket.characterSeconds / windowDuration,
+        characterSeconds: bucket.characterSeconds,
+      },
+    };
+  });
+}
+
 /**
  * 解析 `ffprobe ... -show_entries frame=best_effort_timestamp_time -of csv=p=0` 的输出。
  *
@@ -349,14 +433,25 @@ export function planParallelSegments(
       const target = previousStart + (duration - previousStart) / (segmentCount - k + 1);
       // 给剩余的边界预留足够的关键帧。
       const maxIndex = candidates.length - (segmentCount - k);
-      let bestIndex = previousIndex + 1;
-      let bestDistance = Math.abs(candidates[bestIndex] - target);
-      for (let index = previousIndex + 2; index <= maxIndex; index++) {
-        const distance = Math.abs(candidates[index] - target);
-        // 只有严格更近才替换，距离相同时保留更早的关键帧。
-        if (distance < bestDistance - EPSILON) {
-          bestDistance = distance;
-          bestIndex = index;
+      // candidates is sorted: locate the first keyframe at/after target,
+      // then compare it with its predecessor. The bounded search preserves
+      // the original earliest-keyframe tie break without scanning the range.
+      let low = previousIndex + 1;
+      let high = maxIndex + 1;
+      while (low < high) {
+        const middle = (low + high) >>> 1;
+        if (candidates[middle] < target) low = middle + 1;
+        else high = middle;
+      }
+
+      let bestIndex = low <= maxIndex ? low : maxIndex;
+      const previousCandidateIndex = low - 1;
+      if (previousCandidateIndex > previousIndex) {
+        const bestDistance = Math.abs(candidates[bestIndex] - target);
+        const previousDistance = Math.abs(candidates[previousCandidateIndex] - target);
+        // Strictly closer replaces; ties (including EPSILON ties) keep the earlier keyframe.
+        if (previousDistance <= bestDistance + EPSILON) {
+          bestIndex = previousCandidateIndex;
         }
       }
       starts.push(candidates[bestIndex]);
@@ -377,4 +472,166 @@ export function planParallelSegments(
   }
 
   return null;
+}
+
+
+/**
+ * 在保留关键帧边界的前提下，按 ASS 字符·秒负载分布规划分片。
+ * 这是实验性规划器：调用方需显式选择；生产压制路径暂不启用。
+ */
+export function planParallelSegmentsByWorkload(
+  options: PlanParallelSegmentsOptions,
+  workloadWindows: AssWorkloadWindow[],
+): ParallelSegments | null {
+  const uniformPlan = planParallelSegments(options);
+  if (!uniformPlan) return null;
+  if (!Array.isArray(workloadWindows) || workloadWindows.length === 0) return uniformPlan;
+
+  const duration = options.duration;
+  const startTime = options.startTime;
+  const segmentCount = uniformPlan.starts.length;
+  const minSegmentDuration =
+    typeof options.minSegmentDuration === "number" &&
+    Number.isFinite(options.minSegmentDuration) &&
+    options.minSegmentDuration >= 0
+      ? options.minSegmentDuration
+      : DEFAULT_MIN_SEGMENT_DURATION;
+
+  const windows = workloadWindows
+    .filter(
+      (item) =>
+        item &&
+        Number.isFinite(item.start) &&
+        Number.isFinite(item.end) &&
+        item.end > item.start &&
+        item.workload &&
+        Number.isFinite(item.workload.charSecPerSec) &&
+        item.workload.charSecPerSec >= 0,
+    )
+    .map((item) => ({
+      start: Math.max(startTime, item.start),
+      end: Math.min(duration, item.end),
+      rate: item.workload.charSecPerSec,
+    }))
+    .filter((item) => item.end > item.start)
+    .sort((a, b) => a.start - b.start);
+
+  // workAt() uses binary search and assumes non-overlapping windows. If callers
+  // provide overlapping windows, avoid double-counting work and fall back to
+  // the deterministic uniform plan rather than producing misleading boundaries.
+  for (let index = 1; index < windows.length; index++) {
+    if (windows[index].start < windows[index - 1].end - EPSILON) {
+      return uniformPlan;
+    }
+  }
+
+  const prefixWork: number[] = [];
+  let totalWork = 0;
+  for (const window of windows) {
+    prefixWork.push(totalWork);
+    totalWork += (window.end - window.start) * window.rate;
+  }
+  if (!Number.isFinite(totalWork) || totalWork <= EPSILON) return uniformPlan;
+
+  // O(log n) 查询起点之前累计负载，避免对每个关键帧重新扫描所有窗口。
+  const workAt = (time: number): number => {
+    let low = 0;
+    let high = windows.length - 1;
+    let found = -1;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      if (windows[middle].start <= time) {
+        found = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+    if (found < 0) return 0;
+    const window = windows[found];
+    const elapsed = Math.max(0, Math.min(time, window.end) - window.start);
+    return prefixWork[found] + elapsed * window.rate;
+  };
+
+  const keyframes = options.keyframeTimes
+    .filter(
+      (time): time is number =>
+        typeof time === "number" &&
+        Number.isFinite(time) &&
+        time >= startTime - KEYFRAME_TOLERANCE &&
+        time < duration,
+    )
+    .sort((a, b) => a - b)
+    .filter((time, index, values) => index === 0 || time - values[index - 1] > EPSILON);
+  const anchorIndex = keyframes.findIndex(
+    (time) => Math.abs(time - startTime) <= KEYFRAME_TOLERANCE + EPSILON,
+  );
+  if (anchorIndex < 0) return uniformPlan;
+  const candidates = keyframes.slice(anchorIndex);
+  if (candidates.length < segmentCount) return uniformPlan;
+
+  const starts = [candidates[0]];
+  let previousIndex = 0;
+  for (let boundary = 1; boundary < segmentCount; boundary++) {
+    const remainingSegments = segmentCount - boundary;
+    const targetWork = (totalWork * boundary) / segmentCount;
+    const previousStart = starts[starts.length - 1];
+    const maxIndex = candidates.length - remainingSegments;
+
+    // Restrict the candidate range by the minimum segment duration using a
+    // lower-bound search over sorted keyframes.
+    let low = previousIndex + 1;
+    let high = maxIndex + 1;
+    const earliestAllowed = previousStart + minSegmentDuration - EPSILON;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (candidates[middle] < earliestAllowed) low = middle + 1;
+      else high = middle;
+    }
+    const minIndex = low;
+    if (minIndex > maxIndex) return uniformPlan;
+
+    // workAt() is monotonic because workload windows are non-overlapping and
+    // their rates are non-negative. Find the first keyframe at/above target
+    // work, then compare it with its predecessor. This replaces a full scan
+    // of every remaining keyframe for each of the (at most 10) boundaries.
+    low = minIndex;
+    high = maxIndex + 1;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (workAt(candidates[middle]) < targetWork) low = middle + 1;
+      else high = middle;
+    }
+
+    const upperIndex = low;
+    let bestIndex = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const index of [upperIndex - 1, upperIndex]) {
+      if (index < minIndex || index > maxIndex) continue;
+      const candidate = candidates[index];
+      if (duration - candidate + EPSILON < remainingSegments * minSegmentDuration) continue;
+      const distance = Math.abs(workAt(candidate) - targetWork);
+      if (distance < bestDistance - EPSILON || (Math.abs(distance - bestDistance) <= EPSILON && index < bestIndex)) {
+        bestDistance = distance;
+        bestIndex = index;
+      }
+    }
+
+    if (bestIndex < 0) return uniformPlan;
+    starts.push(candidates[bestIndex]);
+    previousIndex = bestIndex;
+  }
+
+  const ends = starts.map((_, index) =>
+    index === segmentCount - 1 ? duration : starts[index + 1],
+  );
+  const durations = ends.map((end, index) => end - starts[index]);
+  if (
+    durations.some(
+      (value) => value <= 0 || value + EPSILON < minSegmentDuration,
+    )
+  ) {
+    return uniformPlan;
+  }
+  return { starts, ends, durations };
 }

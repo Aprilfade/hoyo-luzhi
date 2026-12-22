@@ -1,0 +1,241 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-22T15:58:20.655Z",
+  "environment": {
+    "platform": "win32",
+    "release": "10.0.26300",
+    "architecture": "x64",
+    "cpuModel": "AMD Ryzen 7 8845H w/ Radeon 780M Graphics      ",
+    "logicalCpuCount": 16,
+    "totalMemoryBytes": 33599172608,
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU, 595.71, 8188 MiB"
+  },
+  "videoBytes": 179453262,
+  "assBytes": 258088,
+  "hotProgress": false,
+  "encoder": {
+    "encoder": "h264_nvenc",
+    "bitrateControl": "VBR",
+    "bitrate": 5000,
+    "preset": "p1",
+    "audioCodec": "copy",
+    "encoderThreads": 6
+  },
+  "workerLimits": [
+    2,
+    4,
+    6,
+    8,
+    10
+  ],
+  "warmupRunsPerPath": 1,
+  "measuredRunsPerPath": 3,
+  "videoOnly": [
+    {
+      "mode": "video-only",
+      "workerLimit": null,
+      "actualWorkerCount": null,
+      "iteration": 1,
+      "elapsedMs": 35935,
+      "outputBytes": 584136954
+    },
+    {
+      "mode": "video-only",
+      "workerLimit": null,
+      "actualWorkerCount": null,
+      "iteration": 2,
+      "elapsedMs": 35534,
+      "outputBytes": 584136954
+    },
+    {
+      "mode": "video-only",
+      "workerLimit": null,
+      "actualWorkerCount": null,
+      "iteration": 3,
+      "elapsedMs": 35923,
+      "outputBytes": 584136954
+    }
+  ],
+  "videoOnlyMedianMs": 35923,
+  "serial": [
+    {
+      "mode": "serial",
+      "workerLimit": null,
+      "actualWorkerCount": null,
+      "iteration": 1,
+      "elapsedMs": 167467,
+      "outputBytes": 579721528
+    },
+    {
+      "mode": "serial",
+      "workerLimit": null,
+      "actualWorkerCount": null,
+      "iteration": 2,
+      "elapsedMs": 167563,
+      "outputBytes": 579721528
+    },
+    {
+      "mode": "serial",
+      "workerLimit": null,
+      "actualWorkerCount": null,
+      "iteration": 3,
+      "elapsedMs": 168342,
+      "outputBytes": 579721528
+    }
+  ],
+  "serialMedianMs": 167563,
+  "estimatedSubtitleOverheadMs": 131640,
+  "estimatedSubtitleOverheadPercent": 78.56149627304357,
+  "parallel": {
+    "2": {
+      "samples": [
+        {
+          "mode": "parallel",
+          "workerLimit": 2,
+          "actualWorkerCount": 2,
+          "iteration": 1,
+          "elapsedMs": 102132,
+          "outputBytes": 581630801
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 2,
+          "actualWorkerCount": 2,
+          "iteration": 2,
+          "elapsedMs": 100553,
+          "outputBytes": 581630801
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 2,
+          "actualWorkerCount": 2,
+          "iteration": 3,
+          "elapsedMs": 93961,
+          "outputBytes": 581630801
+        }
+      ],
+      "medianMs": 100553,
+      "speedupVsSerial": 1.6664147265621114
+    },
+    "4": {
+      "samples": [
+        {
+          "mode": "parallel",
+          "workerLimit": 4,
+          "actualWorkerCount": 4,
+          "iteration": 1,
+          "elapsedMs": 68568,
+          "outputBytes": 579268434
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 4,
+          "actualWorkerCount": 4,
+          "iteration": 2,
+          "elapsedMs": 61293,
+          "outputBytes": 579268434
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 4,
+          "actualWorkerCount": 4,
+          "iteration": 3,
+          "elapsedMs": 68573,
+          "outputBytes": 579268434
+        }
+      ],
+      "medianMs": 68568,
+      "speedupVsSerial": 2.4437492707968733
+    },
+    "6": {
+      "samples": [
+        {
+          "mode": "parallel",
+          "workerLimit": 6,
+          "actualWorkerCount": 6,
+          "iteration": 1,
+          "elapsedMs": 58454,
+          "outputBytes": 584283518
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 6,
+          "actualWorkerCount": 6,
+          "iteration": 2,
+          "elapsedMs": 54229,
+          "outputBytes": 584283518
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 6,
+          "actualWorkerCount": 6,
+          "iteration": 3,
+          "elapsedMs": 49231,
+          "outputBytes": 584283518
+        }
+      ],
+      "medianMs": 54229,
+      "speedupVsSerial": 3.08991499013443
+    },
+    "8": {
+      "samples": [
+        {
+          "mode": "parallel",
+          "workerLimit": 8,
+          "actualWorkerCount": 8,
+          "iteration": 1,
+          "elapsedMs": 49198,
+          "outputBytes": 584604281
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 8,
+          "actualWorkerCount": 8,
+          "iteration": 2,
+          "elapsedMs": 50942,
+          "outputBytes": 584604281
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 8,
+          "actualWorkerCount": 8,
+          "iteration": 3,
+          "elapsedMs": 48813,
+          "outputBytes": 584604281
+        }
+      ],
+      "medianMs": 49198,
+      "speedupVsSerial": 3.405890483352982
+    },
+    "10": {
+      "samples": [
+        {
+          "mode": "parallel",
+          "workerLimit": 10,
+          "actualWorkerCount": 8,
+          "iteration": 1,
+          "elapsedMs": 45662,
+          "outputBytes": 584604281
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 10,
+          "actualWorkerCount": 8,
+          "iteration": 2,
+          "elapsedMs": 48386,
+          "outputBytes": 584604281
+        },
+        {
+          "mode": "parallel",
+          "workerLimit": 10,
+          "actualWorkerCount": 8,
+          "iteration": 3,
+          "elapsedMs": 42974,
+          "outputBytes": 584604281
+        }
+      ],
+      "medianMs": 45662,
+      "speedupVsSerial": 3.669637773203101
+    }
+  }
+}

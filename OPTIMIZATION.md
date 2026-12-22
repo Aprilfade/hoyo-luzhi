@@ -236,3 +236,103 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - 当前仅有 5 份真实样本，且素材分布有限；数据来自单次 GitHub Windows runner 环境，每份 3 次测量，不代表所有用户机器。
 
 该轮没有修改生产默认解析路径，也没有将性能结果写成“Rust 全面更快”的结论。
+
+## 弹幕压制端到端对照基准（2026-12-22）
+
+新增手动 GPU E2E 基准入口：`packages/shared/test/task/parallelBurnE2E.test.ts`。
+
+- 通过 `BILI_E2E=1` 与 `BILI_E2E_BENCHMARK=1` 显式启用，不进入普通 CI，不会在无 GPU runner 上误跑。
+- 单进程基线通过 `mergeAssMp4` 的 `disableParallelBurn` 测试选项明确绕过并行准入，不注入额外 FFmpeg 滤镜；并行组走自动负载判断与关键帧切片。
+- 额外测量 video-only 基线（相同输入视频、编码器、码率与可选高能进度条，但不传 ASS），用来估算解码/编码/音轨复用基础成本；ASS 单进程中位数减去该基线可作为字幕渲染开销的粗略估计，不是纯 libass 微基准。
+- 默认比较 2、4、6、8、10 路 worker 上限，可通过 `BILI_E2E_WORKER_COUNTS` 自定义（2–32）。该参数只限制自适应规划的 worker 上限，不保证实际分段数一定达到上限。
+- 每条路径预热 1 次、正式测量 3 次；测量轮次交替执行单进程与并行组的先后顺序，并反转 worker 数量测试顺序，以减轻温度和时钟变化带来的系统性偏差。报告记录每次墙钟耗时、输出字节数、输入文件大小、配置 worker 上限、实际规划 worker 数、编码参数、中位数和相对单进程加速比。
+- 可用 `BILI_E2E_REPORT_PATH` 将 JSON 报告写入指定位置。启用高能进度条时，每次测量都会创建独立副本，避免任务清理逻辑影响后续样本。
+- 该基准测量的是从 `mergeAssMp4` 到任务完成的端到端墙钟时间，包含滤镜/进程启动、编码、分片拼接和音轨复用；不等同于单独的 libass 渲染耗时。
+- 每个 worker 上限额外选取第 1 轮并行输出，与第 1 轮单进程输出执行 FFmpeg SSIM 对比，报告 `qualityComparison.ssimAll`。该值衡量并行输出相对单进程参考输出的帧级相似度，不是相对原始无字幕视频的画质分数，也不能替代人工检查；比较失败会使基准失败。
+- 报告还会把 ASS 按 30 秒窗口统计事件数、平均/峰值并发和字符·秒速率，列出最繁忙的 10 个窗口。该数据用于判断全片平均密度是否掩盖局部峰值；本轮只增加观测，不改变生产分片边界。
+- E2E 报告会基于同一组真实 MP4 关键帧和 ASS 窗口，记录两种边界、每段估算字符·秒负载、变异系数（CV）和最大/最小非零负载比；并通过显式 `parallelBurnStrategy: "workload"` 实际执行负载均衡压制，与默认均匀策略对照耗时和 SSIM。代理负载指标不等同于 FFmpeg 实际耗时；必须以真实 Windows GPU 报告判断收益。 每个实际 Worker 样本还会记录 `workerWorkload`，按其真实源视频时间范围关联估算字符·秒负载、平均字符密度和实测耗时，可用于检查“估算负载高但实际耗时低”等模型偏差；该估算仍是 ASS 代理指标，不是 libass CPU 时间。
+
+PowerShell 示例（路径请替换为本机真实文件）：
+
+```powershell
+$env:BILI_E2E = "1"
+$env:BILI_E2E_BENCHMARK = "1"
+$env:BILI_E2E_VIDEO = "D:\\bench\\dense-recording.mp4"
+$env:BILI_E2E_ASS = "D:\\bench\\dense-recording.ass"
+$env:BILI_E2E_HOT = "D:\\bench\\hot-progress.mp4" # 可选
+$env:BILI_E2E_OUTPUT = "D:\\bench\\burn-output.mp4"
+$env:BILI_E2E_FFMPEG = "D:\\biliLive-tools\\resources\\ffmpeg.exe"
+$env:BILI_E2E_FFPROBE = "D:\\biliLive-tools\\resources\\ffprobe.exe"
+$env:BILI_E2E_REPORT_PATH = "D:\\bench\\burn-benchmark.json"
+pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.test.ts
+# Optional: choose a smaller matrix, e.g. 2 / 4 / 6 / 8 workers
+$env:BILI_E2E_WORKER_COUNTS = "2,4,6,8"
+```
+
+边界：当前对照固定 NVENC、5000k VBR、preset p1；并行线程预算默认 6，可通过 `-EncoderThreadBudget` / `BILI_E2E_ENCODER_THREAD_BUDGET` 在 1–32 范围内配置，再按实际 Worker 数分配。worker 上限矩阵已覆盖；分段时长、编码器和 GPU 解码参数矩阵仍未覆盖。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
+
+### 使用私有真实录播素材运行 Windows GPU 基准
+
+素材仓库：`Aprilfade/biliLive-test-fixtures`（Private）。先在本机分别克隆两个仓库，并确保素材仓库执行过 `git lfs pull`：
+
+```powershell
+git clone https://github.com/Aprilfade/biliLive-test-fixtures.git ..\\biliLive-test-fixtures
+git -C ..\\biliLive-test-fixtures lfs pull
+```
+
+在 `biliLive-tools` 仓库根目录执行（FFmpeg/FFprobe 路径请指向应用实际使用的 Windows 二进制）：
+
+```powershell
+.\\scripts\\benchmark-video-burn.ps1 `
+  -FixtureRoot ..\\biliLive-test-fixtures `
+  -FfmpegPath .\\resources\\ffmpeg.exe `
+  -FfprobePath .\\resources\\ffprobe.exe `
+  -Case dense
+```
+
+- 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10（10 为规划器饱和探针，不代表会启动 10 个 Worker）。 CUDA 解码对照默认使用 8 Worker；若自定义 `-WorkerCounts` 不包含 8，需同时设置 `-CudaDecodeWorkerLimit` 为所选矩阵中的一个值（例如 `-WorkerCounts "2,4,6" -CudaDecodeWorkerLimit 6`），脚本会在启动 GPU 测试前验证该约束。
+- 可通过 `-EncoderThreadBudget 1|2|4|6` 调整并行压制的总线程预算（默认 6），不是每个 Worker 独立线程数。当前实现按 `max(1, min(2, floor(budget / actualWorkerCount) || 1))` 分配每个 Worker 的 `-threads`；报告新增 `effectiveThreadsPerWorker`，便于确认某组测试是否真的改变了线程数。对于 4 路及以上 Worker，预算 1/2/4/6 目前都会落到每 Worker 1 线程，因此线程预算对照应重点看 2 路组；不要把预算值误读成每进程线程数。 串行样本的该字段为 `null`，并行样本按实际规划 Worker 数计算，而不是按配置上限推算。
+- `-Case normal` 跑 4 分钟普通负载；`-Case both` 跑两种负载。
+- 增加 `-IncludeHotProgress` 会为每种负载额外跑高能进度条对照，耗时会明显增加。
+- 报告输出到 `benchmark-results/video-burn/`，包含逐次耗时、实际 worker 数、输出大小和中位数。
+- 脚本先调用素材仓库的 SHA-256/大小验证脚本，并拒绝把 Git LFS 指针误当成 MP4/ASS 输入。
+- 当前脚本只负责真实机器测量，不自动上传视频素材或性能报告，也不改变默认压制策略。
+
+
+### 均匀分片与负载均衡分片的真实压制对照
+
+性能基准现在会在同一组 MP4/ASS、编码器参数和 Worker 上限下，分别执行 `uniform` 与显式 opt-in 的 `workload` 分片策略；两者均执行一次预热和三次正式测量，并分别报告耗时中位数、相对单进程加速比，以及与单进程参考输出的 SSIM。结果写入 `workloadBalanced` 字段，报告 schemaVersion 升至 4；每个正式样本同时记录 startedAtIso / finishedAtIso，以便将 GPU 每秒遥测 CSV 与具体 worker 策略、迭代样本对齐。`parallelBurnStrategy` 默认不设置时仍使用原有均匀关键帧分片；负载均衡策略目前仅用于实验和基准验证，不改变生产默认行为。
+
+
+### 目标硬件范围：NVIDIA GeForce RTX 4060 Laptop GPU（8GB）
+
+本项目当前弹幕压制性能优化只针对 NVIDIA GeForce RTX 4060 Laptop GPU、8GB 显存，不扩展 AMD/Intel GPU 或其他 NVIDIA 型号的调优矩阵。基准脚本会通过 `nvidia-smi` 校验 GPU 型号及约 8GB 显存，避免在不匹配的设备上生成误导性数据；报告同时记录驱动、显存总量/占用、GPU 利用率和功耗快照；基准运行期间每秒采样 GPU 利用率、显存占用、功耗、核心频率和温度，并将汇总写入报告、原始采样保留为 CSV；同时记录 WMI 识别到的电脑型号、BIOS、活动电源计划和显示适配器/分辨率，便于识别 Turbo/电源计划变化及 Parsec 等虚拟显示环境。
+
+Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是已观察到的实际并行分片上限；10 是规划器饱和探针，用于检查提高 worker limit 是否改变分片边界/调度结果，不代表预期会启动 10 个 Worker。2/4/6 路用于观察扩展曲线和资源争用，不预设 Worker 越多越快。所有策略仍使用同一编码参数和素材进行对照。当前测试采用 H.264 NVENC；不为其他 GPU 厂商增加兼容分支或额外调参工作。
+
+
+#### RTX 4060 Laptop 实测基线（用户提供，2026-12-22）
+
+- 设备：ASUS TUF Gaming A15 FA507UV；Ryzen 7 8845H（8C/16T）、32 GB DDR5-5600；RTX 4060 Laptop GPU 8188 MiB；驱动 595.71；Turbo、接通电源。
+- GPU 标称/观察功耗边界：查询时默认限制约 55 W、最大可配置上限 140 W。远程/虚拟显示环境（Parsec Virtual Display 等）可能改变显示占用、功耗和 GPU 空闲基线；不同会话测量必须保留这些环境信息，不能把桌面独显结果直接类比。
+- FFmpeg n7.1.1-5-g276bd388f3-20250322，H.264 NVENC、VBR 5000k、preset p1、音频 copy、encoderThreads 6。
+- 15 分钟 dense 1080p30、无 hot-progress 的已测中位数：video-only 35.923 s；serial ASS 167.563 s；2 workers 100.553 s；4 workers 68.568 s；6 workers 54.229 s；8 workers 49.198 s。worker limit 10 仍只规划 8 个实际分片，中位数 45.662 s，较 limit 8 的 49.198 s 快约 7.2%；由于两组各仅 3 次测量且分片边界/运行波动尚需复核，保留 10 作为饱和探针，不把它解释成 10 路并发收益。
+- 上述数据仅是已有版本/旧实验的基线，不代表新 workload-balanced 策略结果。normal 和 hot-progress 组合仍未完成实测。
+- 默认对照矩阵为 2/4/6/8/10（10 为饱和探针）；每轮应固定 Turbo/接电状态、远程显示连接状态、FFmpeg 二进制和编码参数。PowerShell 5.1 脚本保持 ASCII/UTF-8 兼容；若加入中文文本，需保存 UTF-8 BOM。
+
+
+#### GPU 遥测与单次样本时间关联
+
+性能报告 schemaVersion 6 在 schemaVersion 5 的单 Worker 遥测基础上，为每个并行样本增加 `phaseTimings`，分别记录全部 Worker 执行批次（worker-batch）与最终无损拼接（concat）的开始/结束时间和墙钟耗时。两者可用于判断并行提速是否被拼接阶段抵消；Worker 批次时间包含子进程启动和 FFmpeg 实际处理，不能解释为纯编码时间。
+
+性能报告 schemaVersion 6 在 schemaVersion 5 的单 Worker 遥测基础上，为每个并行样本增加 `workerTimings`：每个 Worker 的索引、源视频时间范围、启动/结束 UTC 时间和单 Worker 墙钟耗时。这样可以直接计算 Worker 完成时间跨度、尾部拖延和分片耗时离散度，避免只用整轮任务耗时推断负载均衡效果。该指标包含 FFmpeg 子进程启动、解码、字幕渲染和编码全过程，不等同于纯 libass 耗时。
+
+性能报告 schemaVersion 5 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。
+
+
+性能报告 schemaVersion 7：在 schemaVersion 6 的 Worker 与阶段计时基础上，为每个实际 Worker 增加 `workerWorkload`，将其源视频时间范围与 30 秒 ASS 负载窗口求交，记录估算字符·秒、平均字符密度和该 Worker 的实测耗时。该字段用于分析代理负载与实际耗时的相关性，不是 FFmpeg/libass 的真实 CPU 工作量；消费者应按 schemaVersion 7 解析此字段。
+
+
+### NVDEC + libass 软件滤镜实验（schemaVersion 8）
+
+真实 GPU 基准增加一个独立的 CUDA 解码对照：在指定 Worker 上限（`BILI_E2E_CUDA_DECODE_WORKER_LIMIT`，默认 8，必须包含于 `BILI_E2E_WORKER_COUNTS`）下，以 `decode: true` 运行额外预热 1 次和正式测量 3 次。对于包含 libass 软件滤镜的 NVENC 任务，FFmpeg 只加 `-hwaccel cuda`，不加 `-hwaccel_output_format cuda`，使解码帧下载到系统内存后再交给 libass；这样对照的是 NVDEC 解码 + CPU/libass 滤镜 + NVENC 编码，而不是错误地把 CUDA 硬件帧直接送进不支持 CUDA 帧的字幕滤镜。并行 Worker 的每条命令均断言包含 CUDA 解码参数。报告新增 `cudaDecode`，比较其与同 Worker 上限 uniform 软件解码基线的中位耗时、相对串行加速比和 SSIM。该模式仅为显式基准实验，不改变任何默认生产设置；真实 RTX 4060 测量前不预设其更快。

@@ -32,8 +32,10 @@ import { taskQueue, FFmpegTask, AbstractTask } from "./task.js";
 import { ParallelFFmpegTask } from "./parallelTask.js";
 import {
   analyzeAssWorkload,
+  analyzeAssWorkloadWindows,
   parseKeyframeTimes,
   planParallelSegments,
+  planParallelSegmentsByWorkload,
 } from "./parallelBurn.js";
 import { isEmptyDanmu, convertXml2Ass, genHotProgress } from "./danmu.js";
 import { recordHistoryService } from "../db/index.js";
@@ -802,6 +804,18 @@ export const genMergeAssMp4Command = async (
     command.inputOptions(`-to ${ffmpegOptions.to}`);
   }
 
+  // CUDA 解码后仍需交给 libass 等软件滤镜时，只启用硬件解码，不设置
+  // hwaccel_output_format=cuda，让 FFmpeg 将解码帧下载到系统内存供软件滤镜处理。
+  if (
+    complexFilter.getFilters().length > 0 &&
+    (assFile || subtitleFile) &&
+    ffmpegOptions.decode &&
+    getHardwareAcceleration(ffmpegOptions.encoder) === "nvenc" &&
+    complexFilter.getFilters()[0]?.filter !== "hwupload_cuda,scale_cuda"
+  ) {
+    command.inputOptions("-hwaccel cuda");
+  }
+
   // 如果不存在滤镜，但存在硬件编码，添加硬件解码
   if (!complexFilter.getFilters().length && ffmpegOptions.decode) {
     const hardware = getHardwareAcceleration(ffmpegOptions.encoder);
@@ -930,7 +944,12 @@ async function prepareParallelBurn(
     hotProgressFilePath: string | undefined;
     subtitlePath?: string;
   },
-  options: { limitTime?: [] | [string, string] },
+  options: {
+    limitTime?: [] | [string, string];
+    parallelBurnMaxWorkers?: number;
+    /** Benchmark-only opt-in: balance keyframe segments using ASS window workload. */
+    parallelBurnStrategy?: "uniform" | "workload";
+  },
   ffmpegOptions: FfmpegOptions,
 ): Promise<ParallelBurnLaunchPlan | null> {
   const assFile = files.assFilePath;
@@ -1017,13 +1036,30 @@ async function prepareParallelBurn(
   if (hardware !== "nvenc") {
     maxSegments = Math.min(maxSegments, Math.max(2, Math.min(8, cpuCount - 1)));
   }
-  const plan = planParallelSegments({
+  if (
+    typeof options.parallelBurnMaxWorkers === "number" &&
+    Number.isFinite(options.parallelBurnMaxWorkers)
+  ) {
+    maxSegments = Math.min(maxSegments, Math.max(2, Math.floor(options.parallelBurnMaxWorkers)));
+  }
+  const planOptions = {
     duration,
     startTime,
     keyframeTimes,
     maxSegments,
     minSegmentDuration: 3,
-  });
+  };
+  const plan =
+    options.parallelBurnStrategy === "workload"
+      ? planParallelSegmentsByWorkload(
+          planOptions,
+          analyzeAssWorkloadWindows(assContent, duration).map((window) => ({
+            ...window,
+            start: window.start + startTime,
+            end: window.end + startTime,
+          })),
+        )
+      : planParallelSegments(planOptions);
   log.debug("prepareParallelBurn plan", {
     startTime,
     duration,
@@ -1075,6 +1111,9 @@ async function prepareParallelBurn(
     ];
     if (start > 0.0005) args.push("-ss", start.toFixed(3));
     if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+    // Match the serial experiment: NVDEC decodes, then frames are downloaded
+    // for the software subtitles filter (no hwaccel_output_format=cuda).
+    if (ffmpegOptions.decode && hardware === "nvenc") args.push("-hwaccel", "cuda");
     args.push("-i", videoAbs);
     if (hotAbs) args.push("-i", hotAbs);
 
@@ -1154,6 +1193,12 @@ export const mergeAssMp4 = async (
     limitTime?: [] | [string, string];
     autoRun?: boolean;
     removeSubtitle?: boolean;
+    /** Benchmark/testing override: bypass adaptive parallel burn and use the original single-process path. */
+    disableParallelBurn?: boolean;
+    /** Benchmark/testing override: cap adaptive parallel burn worker count. */
+    parallelBurnMaxWorkers?: number;
+    /** Benchmark-only opt-in; production default remains uniform keyframe planning. */
+    parallelBurnStrategy?: "uniform" | "workload";
   } = {
     removeOrigin: false,
     startTimestamp: 0,
@@ -1230,7 +1275,9 @@ export const mergeAssMp4 = async (
   // 高密度 / 长视频：按关键帧切段并行渲染，最后无损拼接并复用原始音轨。
   let parallelPlan: ParallelBurnLaunchPlan | null = null;
   try {
-    parallelPlan = await prepareParallelBurn(files, options, ffmpegOptions);
+    if (!options.disableParallelBurn) {
+      parallelPlan = await prepareParallelBurn(files, options, ffmpegOptions);
+    }
   } catch (error) {
     log.warn("prepareParallelBurn failed, fallback to single ffmpeg task", error);
   }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeAssWorkload,
+  analyzeAssWorkloadWindows,
   parseKeyframeTimes,
   planParallelSegments,
+  planParallelSegmentsByWorkload,
 } from "../../src/task/parallelBurn.js";
 import type {
   AssWorkload,
@@ -215,6 +217,87 @@ describe("analyzeAssWorkload", () => {
   });
 });
 
+describe("analyzeAssWorkloadWindows", () => {
+  it("识别短时高峰，并正确计算末尾不足一个完整窗口的负载", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,AAAA",
+      "Dialogue: 0,0:00:08.00,0:00:18.00,Default,,0,0,0,,BB",
+      "Dialogue: 0,0:00:15.00,0:00:25.00,Default,,0,0,0,,C",
+    ].join("\n");
+
+    const windows = analyzeAssWorkloadWindows(ass, 25, 10);
+    expect(windows).toHaveLength(3);
+    expect(windows.map(({ start, end }) => [start, end])).toEqual([
+      [0, 10],
+      [10, 20],
+      [20, 25],
+    ]);
+
+    expect(windows[0].workload).toEqual({
+      eventCount: 2,
+      avgActive: 0.7,
+      maxActive: 1,
+      charSecPerSec: 2.4,
+      characterSeconds: 24,
+    });
+    expect(windows[1].workload).toEqual({
+      eventCount: 2,
+      avgActive: 1.3,
+      maxActive: 2,
+      charSecPerSec: 2.1,
+      characterSeconds: 21,
+    });
+    expect(windows[2].workload).toEqual({
+      eventCount: 1,
+      avgActive: 1,
+      maxActive: 1,
+      charSecPerSec: 1,
+      characterSeconds: 5,
+    });
+  });
+
+  it("跨越切片边界的 ASS Dialogue 会完整计入边界两侧且不重复计时", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:09.00,0:00:11.00,Default,,0,0,0,,AB",
+    ].join("\n");
+
+    const windows = analyzeAssWorkloadWindows(ass, 20, 10);
+    expect(windows).toHaveLength(2);
+    expect(windows[0].workload).toEqual({
+      eventCount: 1,
+      avgActive: 0.1,
+      maxActive: 1,
+      charSecPerSec: 0.2,
+      characterSeconds: 2,
+    });
+    expect(windows[1].workload).toEqual({
+      eventCount: 1,
+      avgActive: 0.1,
+      maxActive: 1,
+      charSecPerSec: 0.2,
+      characterSeconds: 2,
+    });
+    expect(
+      windows.reduce((sum, window) => sum + window.workload.characterSeconds, 0),
+    ).toBe(4);
+  });
+
+  it("空事件保留零负载窗口，并拒绝非法时间窗参数", () => {
+    expect(analyzeAssWorkloadWindows("[Events]", 21, 10)).toEqual([
+      { start: 0, end: 10, workload: ZERO_WORKLOAD },
+      { start: 10, end: 20, workload: ZERO_WORKLOAD },
+      { start: 20, end: 21, workload: ZERO_WORKLOAD },
+    ]);
+    expect(analyzeAssWorkloadWindows(SAMPLE_ASS, 0, 10)).toEqual([]);
+    expect(analyzeAssWorkloadWindows(SAMPLE_ASS, 10, 0)).toEqual([]);
+    expect(analyzeAssWorkloadWindows(SAMPLE_ASS, 10, Number.NaN)).toEqual([]);
+  });
+});
+
 describe("parseKeyframeTimes", () => {
   it("解析标准 CSV 输出为升序、去重的秒数，兼容逗号、空行、CRLF、首尾空白与 N/A", () => {
     const stdout = [
@@ -251,6 +334,116 @@ describe("parseKeyframeTimes", () => {
     expect(parseKeyframeTimes("N/A\nbogus\n,\n")).toEqual([]);
     expect(parseKeyframeTimes(null as unknown as string)).toEqual([]);
     expect(parseKeyframeTimes(undefined as unknown as string)).toEqual([]);
+  });
+});
+
+describe("planParallelSegmentsByWorkload", () => {
+  it("moves keyframe boundaries toward dense ASS regions to balance estimated character work", () => {
+    const options = {
+      duration: 120,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 25 }, (_, index) => index * 5),
+      maxSegments: 3,
+      minSegmentDuration: 10,
+    };
+    const windows = [
+      {
+        start: 0,
+        end: 30,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: 10 },
+      },
+      {
+        start: 30,
+        end: 60,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 },
+      },
+      {
+        start: 60,
+        end: 120,
+        workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 },
+      },
+    ];
+
+    const uniform = planParallelSegments(options);
+    const balanced = planParallelSegmentsByWorkload(options, windows);
+
+    expect(uniform?.starts).toEqual([0, 40, 80]);
+    expect(balanced).toEqual({
+      starts: [0, 15, 25],
+      ends: [15, 25, 120],
+      durations: [15, 10, 95],
+    });
+  });
+
+  it("plans uniform segments over a large keyframe set with stable nearest-boundary selection", () => {
+    const plan = planParallelSegments({
+      duration: 10_000,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 20_001 }, (_, index) => index * 0.5),
+      maxSegments: 8,
+      minSegmentDuration: 10,
+    });
+
+    expect(plan).toEqual({
+      starts: [0, 1_250, 2_500, 3_750, 5_000, 6_250, 7_500, 8_750],
+      ends: [1_250, 2_500, 3_750, 5_000, 6_250, 7_500, 8_750, 10_000],
+      durations: [1_250, 1_250, 1_250, 1_250, 1_250, 1_250, 1_250, 1_250],
+    });
+  });
+
+  it("balances a large keyframe set without scanning every candidate for each boundary", () => {
+    const options = {
+      duration: 10_000,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 20_001 }, (_, index) => index * 0.5),
+      maxSegments: 8,
+      minSegmentDuration: 10,
+    };
+    const windows = [
+      { start: 0, end: 2_000, workload: { ...ZERO_WORKLOAD, charSecPerSec: 10 } },
+      { start: 2_000, end: 10_000, workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 } },
+    ];
+
+    expect(planParallelSegmentsByWorkload(options, windows)).toEqual({
+      starts: [0, 350, 700, 1_050, 1_400, 1_750, 3_000, 6_500],
+      ends: [350, 700, 1_050, 1_400, 1_750, 3_000, 6_500, 10_000],
+      durations: [350, 350, 350, 350, 350, 1_250, 3_500, 3_500],
+    });
+  });
+
+  it("falls back to uniform planning when workload windows overlap", () => {
+    const options = {
+      duration: 120,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 25 }, (_, index) => index * 5),
+      maxSegments: 3,
+      minSegmentDuration: 10,
+    };
+    const uniform = planParallelSegments(options);
+    const overlappingWindows = [
+      { start: 0, end: 50, workload: { ...ZERO_WORKLOAD, charSecPerSec: 10 } },
+      { start: 40, end: 80, workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 } },
+      { start: 80, end: 120, workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 } },
+    ];
+
+    expect(planParallelSegmentsByWorkload(options, overlappingWindows)).toEqual(uniform);
+  });
+
+  it("falls back to uniform planning when workload is empty or zero", () => {
+    const options = {
+      duration: 120,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 25 }, (_, index) => index * 5),
+      maxSegments: 3,
+      minSegmentDuration: 10,
+    };
+    const uniform = planParallelSegments(options);
+    expect(planParallelSegmentsByWorkload(options, [])).toEqual(uniform);
+    expect(
+      planParallelSegmentsByWorkload(options, [
+        { start: 0, end: 120, workload: ZERO_WORKLOAD },
+      ]),
+    ).toEqual(uniform);
   });
 });
 

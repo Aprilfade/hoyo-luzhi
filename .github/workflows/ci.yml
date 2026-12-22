@@ -1,9 +1,12 @@
 name: CI
 
 on:
+  # Feature branches are validated by pull_request events; running both push
+  # and pull_request for the same head branch caused the two runs to cancel
+  # each other through the shared concurrency group.
   push:
     branches:
-      - "**"
+      - main
   pull_request:
   workflow_dispatch:
 
@@ -24,6 +27,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate RTX 4060 benchmark script with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $script = Get-Content -LiteralPath scripts/benchmark-video-burn.ps1 -Raw
+          [void][scriptblock]::Create($script)
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
