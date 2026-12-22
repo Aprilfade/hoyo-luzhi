@@ -1,3 +1,32 @@
+function Assert-BenchmarkReportCompleteness($Report, [int]$ExpectedRunCount = 3) {
+  if ($Report.schemaVersion -ne 4) {
+    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; expected 4."
+  }
+  foreach ($groupName in @("parallel", "workloadBalanced")) {
+    $tierGroup = $Report.$groupName
+    if ($null -eq $tierGroup) {
+      throw "Benchmark report is missing required strategy group '$groupName'."
+    }
+    foreach ($tier in $tierGroup.PSObject.Properties) {
+      $samples = @($tier.Value.samples)
+      if ($samples.Count -ne $ExpectedRunCount) {
+        throw "Benchmark report $groupName/$($tier.Name) has $($samples.Count) measured runs; expected exactly $ExpectedRunCount."
+      }
+      foreach ($sample in $samples) {
+        if ([string]::IsNullOrWhiteSpace([string]$sample.startedAtIso) -or
+            [string]::IsNullOrWhiteSpace([string]$sample.finishedAtIso) -or
+            $null -eq $sample.elapsedMs -or $sample.elapsedMs -le 0) {
+          throw "Benchmark report $groupName/$($tier.Name) contains a sample without a valid timed window."
+        }
+      }
+      if ($null -eq $tier.Value.qualityComparison -or $null -eq $tier.Value.qualityComparison.ssimAll) {
+        throw "Benchmark report $groupName/$($tier.Name) is missing its SSIM quality comparison."
+      }
+    }
+  }
+  return $true
+}
+
 function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
   $minimumRecommendedRunCount = 3
   $uniformReliable = $UniformStats.reliabilityStatus -eq "reliable"
