@@ -25,6 +25,12 @@ on:
       - ".github/workflows/electron-windows-sidecar-package.yml"
   workflow_dispatch:
 
+# A PR receives many commits during iterative fixes. Keep only the newest
+# package attempt for that PR so stale Windows builds do not consume runners.
+concurrency:
+  group: electron-windows-sidecar-package-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
