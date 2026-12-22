@@ -291,6 +291,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
 ```
 
 - 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10（10 为规划器饱和探针，不代表会启动 10 个 Worker）。
+- 可通过 `-EncoderThreads 1|2|4|6` 控制每个 FFmpeg Worker 的线程参数；默认 6，值会写入报告 `encoder.encoderThreads`。建议保持素材、worker 矩阵、编码器和功耗条件不变，分次运行 1/2/4/6，对比总耗时、Worker 拖尾、GPU 利用率与 CPU 资源，避免一次运行扩展成过大的组合矩阵。
 - `-Case normal` 跑 4 分钟普通负载；`-Case both` 跑两种负载。
 - 增加 `-IncludeHotProgress` 会为每种负载额外跑高能进度条对照，耗时会明显增加。
 - 报告输出到 `benchmark-results/video-burn/`，包含逐次耗时、实际 worker 数、输出大小和中位数。
