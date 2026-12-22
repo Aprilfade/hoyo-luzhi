@@ -116,7 +116,7 @@ Metadata parsing is exposed as a separate operation:
 }
 ```
 
-It returns nullable start timestamp, room ID, title, username, platform, and BililiveRecorder version fields. This first pass covers common BililiveRecorder attributes, BLREC-style metadata elements, RFC3339 timestamps, and numeric millisecond timestamps. Legacy plain-text comment fallbacks and real-world fixture parity remain open.
+It returns nullable start timestamp, room ID, title, username, platform, and BililiveRecorder version fields. This first pass covers common BililiveRecorder attributes, BLREC-style metadata elements, RFC3339 timestamps, numeric millisecond timestamps, and the legacy plain-text comment aliases. Rust and TypeScript tests share a metadata fixture and compare the existing TypeScript matchers. Source-priority precedence is preserved independently of XML element order. The parser only retains a bounded 16 KiB window when a legacy metadata marker is detected; real recorder-file parity remains open.
 
 The next stages are:
 
