@@ -3,9 +3,9 @@ function Assert-BenchmarkReportCompleteness(
   [int]$ExpectedRunCount = 3,
   [int[]]$ExpectedWorkerLimits = @(2, 4, 6, 8, 10)
 ) {
-  # Schema v5/v6 add diagnostics while retaining the v4 report fields used here.
-  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 6) {
-    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 6."
+  # Schema v5-v7 add diagnostics while retaining the v4 report fields used here.
+  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 7) {
+    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 7."
   }
   if ($ExpectedRunCount -le 0 -or $ExpectedWorkerLimits.Count -eq 0) {
     throw "Expected run count and worker limits must be non-empty positive values."
@@ -39,6 +39,27 @@ function Assert-BenchmarkReportCompleteness(
             [int]$sample.actualWorkerCount -lt 1 -or
             [int]$sample.actualWorkerCount -gt $workerLimit) {
           throw "Benchmark report $groupName/$($tier.Name) contains an invalid actual worker count."
+        }
+      }
+      if ([int]$Report.schemaVersion -ge 7) {
+        foreach ($sample in $samples) {
+          $phaseNames = @($sample.phaseTimings | ForEach-Object { $_.phase } | Sort-Object)
+          if (($phaseNames -join ",") -ne "concat,worker-batch") {
+            throw "Benchmark report $groupName/$($tier.Name) contains missing or duplicate phase timings."
+          }
+          foreach ($phase in $sample.phaseTimings) {
+            if ($null -eq $phase.elapsedMs -or [double]$phase.elapsedMs -le 0 -or
+                [string]::IsNullOrWhiteSpace([string]$phase.startedAtIso) -or
+                [string]::IsNullOrWhiteSpace([string]$phase.finishedAtIso)) {
+              throw "Benchmark report $groupName/$($tier.Name) contains an invalid phase timing."
+            }
+          }
+        }
+        foreach ($phaseName in @("worker-batch", "concat")) {
+          $phaseSummary = $tier.Value.phaseTimingSummary.$phaseName
+          if ($null -eq $phaseSummary -or $null -eq $phaseSummary.medianMs -or [double]$phaseSummary.medianMs -le 0) {
+            throw "Benchmark report $groupName/$($tier.Name) is missing a valid $phaseName phase summary."
+          }
         }
       }
       $ssim = $tier.Value.qualityComparison.ssimAll
