@@ -36,7 +36,7 @@ ffmpeg支持8.0
 2. [x] 迁移纯函数 processDanmuOffset：支持普通弹幕与 SC/礼物/舰长事件的时间过滤和偏移，并提供 JSON CLI 操作。
 3. [x] 建立 TypeScript / Rust 共用黄金样本，覆盖字体插值/外推、参数转换、时间偏移和边界值；待 CI 通过后确认。
 4. [ ] 对 XML 弹幕解析、过滤和 ASS 生成进行性能剖析，按实测瓶颈决定迁移顺序。
-5. [ ] 建立 Windows / macOS / Linux sidecar 构建与 Electron 打包流程。
+5. [ ] 建立 Windows / macOS / Linux sidecar 构建与 Electron 打包流程（跨平台 release 二进制 CI 已建立；Electron resources 集成、安装包验证仍未完成）。
 6. [ ] 增加可回退的 Rust 引擎适配层，先灰度验证，确认兼容后再考虑默认启用。
 7. [ ] 对真实录播素材完成正确性、性能、内存和取消/异常恢复测试。
 
