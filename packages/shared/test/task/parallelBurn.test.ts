@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { summarizeWorkerWorkloadCorrelation } from "./workerWorkloadCorrelation.js";
 import {
   analyzeAssWorkload,
+  analyzeAssWorkloadAndWindows,
   analyzeAssWorkloadWindows,
   parseKeyframeTimes,
   planParallelSegments,
@@ -219,6 +220,20 @@ describe("analyzeAssWorkload", () => {
 });
 
 describe("analyzeAssWorkloadWindows", () => {
+  it("computes whole-file and window summaries from the same parsed ASS events", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:00.00,0:00:12.00,Default,,0,0,0,,ABCD",
+      "Dialogue: 0,0:00:08.00,0:00:20.00,Default,,0,0,0,,XYZ",
+      "Dialogue: 0,0:00:18.00,0:00:25.00,Default,,0,0,0,,12345",
+    ].join("\n");
+
+    const combined = analyzeAssWorkloadAndWindows(ass, 25, 10);
+    expect(combined.workload).toEqual(analyzeAssWorkload(ass, 25));
+    expect(combined.windows).toEqual(analyzeAssWorkloadWindows(ass, 25, 10));
+  });
+
   it("识别短时高峰，并正确计算末尾不足一个完整窗口的负载", () => {
     const ass = [
       "[Events]",

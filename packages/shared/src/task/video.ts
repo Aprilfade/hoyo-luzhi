@@ -32,7 +32,7 @@ import { taskQueue, FFmpegTask, AbstractTask } from "./task.js";
 import { ParallelFFmpegTask } from "./parallelTask.js";
 import {
   analyzeAssWorkload,
-  analyzeAssWorkloadWindows,
+  analyzeAssWorkloadAndWindows,
   parseKeyframeTimes,
   planParallelSegments,
   planParallelSegmentsByWorkload,
@@ -1010,7 +1010,11 @@ async function prepareParallelBurn(
   } catch {
     return null;
   }
-  const workload = analyzeAssWorkload(assContent, duration);
+  const workloadAnalysis =
+    options.parallelBurnStrategy === "workload"
+      ? analyzeAssWorkloadAndWindows(assContent, duration)
+      : undefined;
+  const workload = workloadAnalysis?.workload ?? analyzeAssWorkload(assContent, duration);
   const heavy = workload.avgActive >= 60 || workload.charSecPerSec >= 500;
   // 轻量弹幕仍主要受 NVENC 本身限制，拆进程只会增加启动和拼接成本，保持原路径。
   if (!heavy && workload.avgActive < 14 && workload.charSecPerSec < 150) {
@@ -1063,7 +1067,7 @@ async function prepareParallelBurn(
     options.parallelBurnStrategy === "workload"
       ? planParallelSegmentsByWorkload(
           planOptions,
-          analyzeAssWorkloadWindows(assContent, duration).map((window) => ({
+          (workloadAnalysis?.windows ?? []).map((window) => ({
             ...window,
             start: window.start + startTime,
             end: window.end + startTime,
