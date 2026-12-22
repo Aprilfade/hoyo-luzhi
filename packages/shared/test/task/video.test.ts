@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
+import { buildConcatFileList } from "../../src/task/video.js";
 import {
-  buildConcatFileList,
   matchDanmaTimestamp,
   matchRoomId,
   matchTitle,
   matchUser,
-} from "../../src/task/video.js";
+} from "../../src/task/videoMetadata.js";
 
 describe("buildConcatFileList", () => {
   it("转义目录名和文件名中的所有单引号，保留 Windows 路径分隔符", () => {
