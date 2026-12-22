@@ -479,13 +479,16 @@ const importUserscriptChapters = async () => {
     return;
   }
 
-  const project = files.value;
+  const sourceVideoPath = files.value.originVideoPath;
+  const sourcePlayerKey = playerKey.value;
+  const isSourceVideoCurrent = () =>
+    files.value.originVideoPath === sourceVideoPath && playerKey.value === sourcePlayerKey;
   const selectedFiles = await showFileDialog({ extensions: ["json"] });
-  if (!selectedFiles?.length) return;
+  if (!selectedFiles?.length || !isSourceVideoCurrent()) return;
 
   try {
     const content = await commonApi.readJsonFile(selectedFiles[0]);
-    if (files.value !== project) return;
+    if (!isSourceVideoCurrent()) return;
 
     const imported = parseBilibiliUserscriptChapters(content, videoDuration.value);
     const filtered = excludeExistingBilibiliChapters(imported.chapters, segmentStore.rawCuts);
@@ -504,7 +507,7 @@ const importUserscriptChapters = async () => {
     const [confirmed] = await confirm.warning({
       content: `识别到《${imported.title || imported.bvid}》P${imported.pageNo ?? "?"}（BV：${imported.bvid}，CID：${imported.cid}）的 ${imported.chapters.length} 个章节。\n本次将新增 ${filtered.chapters.length} 个章节。${duplicateHint}\n\n请确认当前加载的视频与上述 BV/CID 对应。现有的 ${segmentStore.rawCuts.length} 个片段会保留；本次导入作为一次撤销操作。`,
     });
-    if (!confirmed || files.value !== project) return;
+    if (!confirmed || !isSourceVideoCurrent()) return;
 
     segmentStore.addSegments(filtered.chapters);
     notice.success({
