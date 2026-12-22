@@ -90,6 +90,29 @@ export interface QueryRecentClipsResponse {
   data: RecentRecordClipItem[];
 }
 
+export interface DashboardStatsParams {
+  startTime?: number;
+  endTime?: number;
+}
+
+export interface DashboardStats {
+  recordCount: number;
+  sessionCount: number;
+  totalVideoDuration: number;
+  totalDanmaNum: number;
+  totalInteractNum: number;
+}
+
+export interface DashboardStatsResponse {
+  code: number;
+  data: DashboardStats;
+}
+
+export async function getDashboardStats(params: DashboardStatsParams = {}) {
+  const res = await request.get("/record-history/dashboard-stats", { params });
+  return res.data as DashboardStatsResponse;
+}
+
 export async function getStreamerLeaderboard(params: StreamerLeaderboardParams = {}) {
   const res = await request.get("/record-history/streamer-leaderboard", { params });
   return res.data as StreamerLeaderboardResponse;
@@ -157,8 +180,9 @@ export async function downloadFile(id: number): Promise<string> {
 
 export default {
   queryRecords,
-  queryRecentClips,
+  getDashboardStats,
   getStreamerLeaderboard,
+  queryRecentClips,
   removeRecord,
   downloadFile,
   getFileInfo,
