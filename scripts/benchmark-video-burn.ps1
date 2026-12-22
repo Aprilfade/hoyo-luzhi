@@ -120,6 +120,16 @@ try {
         $gpuInfo = (& $nvidiaSmi.Source --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,power.draw,power.limit,power.default_limit,power.max_limit,clocks.gr,temperature.gpu --format=csv,noheader 2>$null) -join "; "
       }
       $env:BILI_E2E_GPU_INFO = $gpuInfo
+      $systemInfo = [ordered]@{
+        computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue |
+          Select-Object Manufacturer, Model
+        bios = Get-CimInstance -ClassName Win32_BIOS -ErrorAction SilentlyContinue |
+          Select-Object SMBIOSBIOSVersion, ReleaseDate
+        activePowerScheme = (& powercfg.exe /getactivescheme 2>$null | Out-String).Trim()
+        displayAdapters = @(Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue |
+          Select-Object Name, DriverVersion, CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate)
+      }
+      $env:BILI_E2E_SYSTEM_INFO = $systemInfo | ConvertTo-Json -Depth 6 -Compress
       $telemetryPath = Join-Path $ReportDirectory "$caseName-$runMode-$stamp-gpu.csv"
       $telemetryProcess = $null
 
@@ -247,5 +257,6 @@ try {
   Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_GPU_INFO -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_SYSTEM_INFO -ErrorAction SilentlyContinue
   Pop-Location
 }
