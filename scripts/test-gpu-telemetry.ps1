@@ -7,6 +7,25 @@ function Assert-Equal($Actual, $Expected, [string]$Message) {
   }
 }
 
+$phaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{
+  phaseTimingSummary = @{
+    "worker-batch" = @{ medianMs = 1250 }
+    concat = @{ medianMs = 340 }
+  }
+})
+Assert-Equal $phaseSummary.workerBatchMedianMs 1250 "Worker batch phase median extraction"
+Assert-Equal $phaseSummary.concatMedianMs 340 "Concat phase median extraction"
+
+$legacyPhaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{})
+Assert-Equal $legacyPhaseSummary.workerBatchMedianMs $null "Legacy report worker phase remains null"
+Assert-Equal $legacyPhaseSummary.concatMedianMs $null "Legacy report concat phase remains null"
+
+$partialPhaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{
+  phaseTimingSummary = @{ concat = @{ medianMs = 220 } }
+})
+Assert-Equal $partialPhaseSummary.workerBatchMedianMs $null "Missing worker phase remains null"
+Assert-Equal $partialPhaseSummary.concatMedianMs 220 "Available concat phase is retained"
+
 $rows = @(
   [pscustomobject]@{
     timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
@@ -357,6 +376,190 @@ $schemaV6Report = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV6Report 3 @(4)) $true "Schema v6 report accepted"
+function New-SamplePhaseTimings([int]$StartSecond) {
+  $sampleStart = [DateTimeOffset]::Parse("2026-12-23T09:00:00Z").AddSeconds($StartSecond)
+  $workerEnd = $sampleStart.AddMilliseconds(800)
+  $concatStart = $sampleStart.AddMilliseconds(1800)
+  $sampleFinish = $sampleStart.AddSeconds(2)
+  return @(
+    @{ phase = "worker-batch"; startedAtIso = $sampleStart.ToString("o"); finishedAtIso = $workerEnd.ToString("o"); elapsedMs = 800 },
+    @{ phase = "concat"; startedAtIso = $concatStart.ToString("o"); finishedAtIso = $sampleFinish.ToString("o"); elapsedMs = 200 }
+  )
+}
+$phaseTimings = New-SamplePhaseTimings 0
+$schemaV7Samples = @(
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 2) },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 4) }
+)
+$schemaV7Tier = [pscustomobject]@{
+  samples = $schemaV7Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = @{
+    "worker-batch" = @{ sampleCount = 3; medianMs = 800 }
+    concat = @{ sampleCount = 3; medianMs = 200 }
+  }
+}
+$schemaV7Report = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $schemaV7Tier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV7Report 3 @(4)) $true "Schema v7 report with phase timings accepted"
+
+$missingPhaseTier = [pscustomobject]@{
+  samples = @($schemaV7Samples[0], $schemaV7Samples[1], [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @((New-SamplePhaseTimings 4)[0])
+  })
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$missingPhaseReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $missingPhaseTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$missingPhaseRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $missingPhaseReport 3 @(4)) } catch { $missingPhaseRejected = $true }
+Assert-Equal $missingPhaseRejected $true "Schema v7 report missing a phase is rejected"
+$reversedPhaseSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      (New-SamplePhaseTimings 4)[0],
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.500Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 200 }
+    )
+  }
+)
+$reversedPhaseTier = [pscustomobject]@{
+  samples = $reversedPhaseSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$reversedPhaseReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $reversedPhaseTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$reversedPhaseRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $reversedPhaseReport 3 @(4)) } catch { $reversedPhaseRejected = $true }
+Assert-Equal $reversedPhaseRejected $true "Schema v7 report with reversed phase timestamps is rejected"
+$outOfWindowSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T08:59:59Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 800 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.500Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 200 }
+    )
+  }
+)
+$outOfWindowTier = [pscustomobject]@{
+  samples = $outOfWindowSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$outOfWindowReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $outOfWindowTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$outOfWindowRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $outOfWindowReport 3 @(4)) } catch { $outOfWindowRejected = $true }
+Assert-Equal $outOfWindowRejected $true "Schema v7 report with phase outside sample window is rejected"
+$inconsistentSummaryTier = [pscustomobject]@{
+  samples = $schemaV7Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = @{
+    "worker-batch" = @{ sampleCount = 3; medianMs = 999 }
+    concat = @{ sampleCount = 3; medianMs = 200 }
+  }
+}
+$inconsistentSummaryReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $inconsistentSummaryTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$inconsistentSummaryRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $inconsistentSummaryReport 3 @(4)) } catch { $inconsistentSummaryRejected = $true }
+Assert-Equal $inconsistentSummaryRejected $true "Schema v7 report with a phase summary inconsistent with samples is rejected"
+$durationMismatchSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:04.800Z"; elapsedMs = 790 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.800Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 200 }
+    )
+  }
+)
+$durationMismatchTier = [pscustomobject]@{
+  samples = $durationMismatchSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$durationMismatchReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $durationMismatchTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$durationMismatchRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $durationMismatchReport 3 @(4)) } catch { $durationMismatchRejected = $true }
+Assert-Equal $durationMismatchRejected $true "Schema v7 report with elapsedMs inconsistent with timestamps is rejected"
+
+
+$overlappingPhaseSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 800 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05Z"; finishedAtIso = "2026-12-23T09:00:05.800Z"; elapsedMs = 200 }
+    )
+  }
+)
+$overlappingPhaseTier = [pscustomobject]@{
+  samples = $overlappingPhaseSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$overlappingPhaseReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $overlappingPhaseTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$overlappingPhaseRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $overlappingPhaseReport 3 @(4)) } catch { $overlappingPhaseRejected = $true }
+Assert-Equal $overlappingPhaseRejected $true "Schema v7 report with overlapping phases is rejected"
+
+$reversedSampleTier = [pscustomobject]@{
+  samples = @(
+    $schemaV7Samples[0],
+    $schemaV7Samples[1],
+    [pscustomobject]@{
+      startedAtIso = "2026-12-23T09:00:06Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+      phaseTimings = $phaseTimings
+    }
+  )
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$reversedSampleReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $reversedSampleTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$reversedSampleRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $reversedSampleReport 3 @(4)) } catch { $reversedSampleRejected = $true }
+Assert-Equal $reversedSampleRejected $true "Schema v7 report with reversed sample timestamps is rejected"
+
+
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
 $missingSsimReport = [pscustomobject]@{

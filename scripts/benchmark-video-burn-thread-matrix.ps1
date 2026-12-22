@@ -30,6 +30,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $benchmarkScript = Join-Path $PSScriptRoot "benchmark-video-burn.ps1"
 
@@ -154,6 +155,10 @@ foreach ($segmentSeconds in $segmentValues) {
           $telemetryReliability = $telemetry.reliabilityStatus
           $telemetryAcceptedRuns = $telemetry.telemetryAcceptedRunCount
         }
+        # Keep older schema reports readable without inventing phase measurements.
+        $phaseSummary = Get-BenchmarkPhaseTimingSummary $worker.Value
+        $workerBatchMedianMs = $phaseSummary.workerBatchMedianMs
+        $concatMedianMs = $phaseSummary.concatMedianMs
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
           parallelWorkerThreads = $parallelWorkerThreads
@@ -165,6 +170,8 @@ foreach ($segmentSeconds in $segmentValues) {
           actualWorkerCount = $actualWorkerCount
           measuredRuns = $samples.Count
           medianMs = $worker.Value.medianMs
+          workerBatchMedianMs = $workerBatchMedianMs
+          concatMedianMs = $concatMedianMs
           speedupVsSerial = $worker.Value.speedupVsSerial
           ssimAll = $worker.Value.qualityComparison.ssimAll
           telemetryReliability = $telemetryReliability
@@ -192,4 +199,4 @@ Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
   Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, speedupVsSerial, telemetryReliability -AutoSize
+  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, speedupVsSerial, telemetryReliability -AutoSize

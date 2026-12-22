@@ -529,6 +529,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         await promiseTask(task);
         const workerTimings =
           task instanceof ParallelFFmpegTask ? task.getWorkerTimings() : [];
+        const phaseTimings =
+          task instanceof ParallelFFmpegTask ? task.getPhaseTimings() : [];
+        if (isParallel) {
+          expect(phaseTimings.map((phase) => phase.phase)).toEqual(["worker-batch", "concat"]);
+          for (const phase of phaseTimings) {
+            expect(phase.elapsedMs).toBeGreaterThan(0);
+            expect(Date.parse(phase.finishedAtIso)).toBeGreaterThanOrEqual(Date.parse(phase.startedAtIso));
+          }
+        }
         if (isParallel) {
           expect(workerTimings).toHaveLength(actualWorkerCount ?? 0);
         } else {
@@ -603,6 +612,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
           workerTimings,
+          phaseTimings,
           workerWorkloadEstimates,
           workerTimingSummary,
           iteration,
@@ -714,6 +724,27 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             meanMs > 0 ? (standardDeviationMs / meanMs) * 100 : null,
         };
       };
+      const summarizeParallelPhases = (samples: Array<Awaited<ReturnType<typeof execute>>>) => {
+        const phases = ["worker-batch", "concat"] as const;
+        return Object.fromEntries(
+          phases.map((phaseName) => {
+            const durations = samples.flatMap((sample) =>
+              sample.phaseTimings
+                .filter((phase) => phase.phase === phaseName)
+                .map((phase) => phase.elapsedMs),
+            );
+            return [
+              phaseName,
+              durations.length > 0
+                ? {
+                    ...summarizeTiming(durations),
+                    medianMs: median(durations),
+                  }
+                : null,
+            ];
+          }),
+        );
+      };
       const videoOnlyMedianMs = median(videoOnly.map((item) => item.elapsedMs));
       const serialMedianMs = median(serial.map((item) => item.elapsedMs));
       const workloadBalancedResults = Object.fromEntries(
@@ -734,6 +765,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               samples,
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
+              phaseTimingSummary: summarizeParallelPhases(samples),
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
@@ -763,6 +795,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               samples,
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
+              phaseTimingSummary: summarizeParallelPhases(samples),
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
@@ -775,7 +808,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 6,
+        schemaVersion: 7,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {

@@ -1,11 +1,26 @@
+function Get-BenchmarkPhaseTimingSummary($Tier) {
+  $workerBatchMedianMs = $null
+  $concatMedianMs = $null
+  if ($null -ne $Tier -and $null -ne $Tier.phaseTimingSummary) {
+    $workerBatch = $Tier.phaseTimingSummary.'worker-batch'
+    $concat = $Tier.phaseTimingSummary.concat
+    if ($null -ne $workerBatch) { $workerBatchMedianMs = $workerBatch.medianMs }
+    if ($null -ne $concat) { $concatMedianMs = $concat.medianMs }
+  }
+  return [pscustomobject]@{
+    workerBatchMedianMs = $workerBatchMedianMs
+    concatMedianMs = $concatMedianMs
+  }
+}
+
 function Assert-BenchmarkReportCompleteness(
   $Report,
   [int]$ExpectedRunCount = 3,
   [int[]]$ExpectedWorkerLimits = @(2, 4, 6, 8, 10)
 ) {
-  # Schema v5/v6 add diagnostics while retaining the v4 report fields used here.
-  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 6) {
-    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 6."
+  # Schema v5-v7 add diagnostics while retaining the v4 report fields used here.
+  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 7) {
+    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 7."
   }
   if ($ExpectedRunCount -le 0 -or $ExpectedWorkerLimits.Count -eq 0) {
     throw "Expected run count and worker limits must be non-empty positive values."
@@ -39,6 +54,69 @@ function Assert-BenchmarkReportCompleteness(
             [int]$sample.actualWorkerCount -lt 1 -or
             [int]$sample.actualWorkerCount -gt $workerLimit) {
           throw "Benchmark report $groupName/$($tier.Name) contains an invalid actual worker count."
+        }
+      }
+      if ([int]$Report.schemaVersion -ge 7) {
+        foreach ($sample in $samples) {
+          try {
+            $sampleStart = [DateTimeOffset]::Parse([string]$sample.startedAtIso)
+            $sampleFinish = [DateTimeOffset]::Parse([string]$sample.finishedAtIso)
+          } catch {
+            throw "Benchmark report $groupName/$($tier.Name) contains an unparseable sample timestamp."
+          }
+          if ($sampleFinish -lt $sampleStart) {
+            throw "Benchmark report $groupName/$($tier.Name) contains a sample that finishes before it starts."
+          }
+          $phaseNames = @($sample.phaseTimings | ForEach-Object { $_.phase } | Sort-Object)
+          if (($phaseNames -join ",") -ne "concat,worker-batch") {
+            throw "Benchmark report $groupName/$($tier.Name) contains missing or duplicate phase timings."
+          }
+          $phaseWindows = @{}
+          foreach ($phase in $sample.phaseTimings) {
+            if ($null -eq $phase.elapsedMs -or [double]$phase.elapsedMs -le 0 -or
+                [string]::IsNullOrWhiteSpace([string]$phase.startedAtIso) -or
+                [string]::IsNullOrWhiteSpace([string]$phase.finishedAtIso)) {
+              throw "Benchmark report $groupName/$($tier.Name) contains an invalid phase timing."
+            }
+            try {
+              $phaseStart = [DateTimeOffset]::Parse([string]$phase.startedAtIso)
+              $phaseFinish = [DateTimeOffset]::Parse([string]$phase.finishedAtIso)
+            } catch {
+              throw "Benchmark report $groupName/$($tier.Name) contains an unparseable phase timestamp."
+            }
+            if ($phaseFinish -lt $phaseStart) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a phase that finishes before it starts."
+            }
+            $timestampElapsedMs = ($phaseFinish - $phaseStart).TotalMilliseconds
+            if ([math]::Abs($timestampElapsedMs - [double]$phase.elapsedMs) -gt 5) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a phase duration inconsistent with its timestamps."
+            }
+            if ($phaseStart -lt $sampleStart -or $phaseFinish -gt $sampleFinish) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a phase outside its sample timing window."
+            }
+            $phaseWindows[[string]$phase.phase] = @{ start = $phaseStart; finish = $phaseFinish }
+          }
+          if ($phaseWindows["concat"].start -lt $phaseWindows["worker-batch"].finish) {
+            throw "Benchmark report $groupName/$($tier.Name) contains overlapping or out-of-order worker-batch and concat phases."
+          }
+        }
+        foreach ($phaseName in @("worker-batch", "concat")) {
+          $phaseSummary = $tier.Value.phaseTimingSummary.$phaseName
+          if ($null -eq $phaseSummary -or $null -eq $phaseSummary.medianMs -or [double]$phaseSummary.medianMs -le 0) {
+            throw "Benchmark report $groupName/$($tier.Name) is missing a valid $phaseName phase summary."
+          }
+          $phaseDurations = @($samples | ForEach-Object {
+            $matchingPhase = @($_.phaseTimings | Where-Object { $_.phase -eq $phaseName })
+            if ($matchingPhase.Count -eq 1) { [double]$matchingPhase[0].elapsedMs }
+          } | Where-Object { $null -ne $_ } | Sort-Object)
+          if ($phaseDurations.Count -ne $samples.Count) {
+            throw "Benchmark report $groupName/$($tier.Name) has an incomplete $phaseName phase duration set."
+          }
+          $expectedMedian = [double]$phaseDurations[[int][math]::Floor($phaseDurations.Count / 2)]
+          if ($null -eq $phaseSummary.sampleCount -or [int]$phaseSummary.sampleCount -ne $samples.Count -or
+              [math]::Abs([double]$phaseSummary.medianMs - $expectedMedian) -gt 0.001) {
+            throw "Benchmark report $groupName/$($tier.Name) has a $phaseName summary inconsistent with its samples."
+          }
         }
       }
       $ssim = $tier.Value.qualityComparison.ssimAll
