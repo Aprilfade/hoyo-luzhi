@@ -99,7 +99,7 @@ export default class WebhookHistoryModel extends BaseModel<WebhookHistoryRecord>
     `).run(status, errorMessage, Date.now(), eventId).changes;
   }
 
-  paginate(query: WebhookHistoryQuery) {
+  queryPage(query: WebhookHistoryQuery) {
     const conditions: string[] = [];
     const params: Array<string | number> = [];
     if (query.status) {
