@@ -366,3 +366,28 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 - 矩阵脚本和底层脚本均通过 Windows PowerShell 5.1 语法解析后，才能视为 CI 验收通过。
 - 这只是让真实机器实验可重复、易比较的工具，不会改变生产线程策略，也不会自动推荐某个配置。云端 CI 没有目标 GPU，不能替代 RTX 4060 实测。
 - 注意：当前并行压制路径会将每个 Worker 的线程数限制为 `max(1, min(2, floor(requestedEncoderThreads / actualWorkerCount)))`。请求线程数 2/4/6/8 并不等于每个 Worker 使用 2/4/6/8 线程；矩阵用于观察请求配置对串行基线及并行 Worker 实际线程分配的影响，不能把请求值直接解释为 Worker 实际线程数。
+
+
+### 分段时长 × 编码线程二维矩阵
+
+在线程矩阵基础上，运行器增加 `-MinSegmentMatrix`，可在同一轮中交叉测试分段最小时长与请求编码线程数。默认值仍兼容旧调用：未提供矩阵时，只测试 `-MinSegmentSeconds` 指定的单个分段时长。
+
+推荐首轮组合（共 16 个配置；每个配置都运行底层完整预热和三次正式测量）：
+
+```powershell
+.\\scripts\\benchmark-video-burn-thread-matrix.ps1 `
+  -FixtureRoot ..\\biliLive-test-fixtures `
+  -FfmpegPath .\\resources\\ffmpeg.exe `
+  -FfprobePath .\\resources\\ffprobe.exe `
+  -Case dense `
+  -WorkerCounts "2,4,6,8,10" `
+  -MinSegmentMatrix "3,6,10,15" `
+  -EncoderThreadMatrix "2,4,6,8"
+```
+
+- 分段时长矩阵允许 1–60 秒；编码线程矩阵允许 1–16；拒绝非法值和重复值。
+- 每个组合写入独立的 `segments-Ns/threads-N` 目录；每次完整矩阵另有唯一 run 目录。
+- 汇总文件为 `segment-thread-matrix-summary.csv/json`，同时记录分段时长、请求线程数、估算的并行 Worker 实际线程数、Worker 上限、耗时、加速比、SSIM 和遥测可靠性。
+- 这是实验工具，不会改变生产默认参数。完整矩阵耗时较长；先用 dense、without-hot 完成首轮，不建议同时开启 hot-progress。
+- 请求线程数不等于每个 Worker 的实际线程数；必须结合报告中的实际 Worker 数和当前线程分配规则解释结果。
+- 云端 CI 只验证 PowerShell 语法及项目测试，不具备目标 RTX 4060 Laptop GPU；性能结论必须来自本机真实报告。
