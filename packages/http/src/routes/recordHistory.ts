@@ -37,6 +37,9 @@ const resolveVideoFileExt = (videoFile: string) => {
 router.get("/dashboard-stats", async (ctx) => {
   const parseTimestamp = (value: unknown, field: string): number | undefined => {
     if (value === undefined || value === null || value === "") return undefined;
+    if (typeof value !== "string" || !/^\\d+$/.test(value)) {
+      throw new Error(`${field} 必须是非负整数时间戳`);
+    }
     const parsed = Number(value);
     if (!Number.isSafeInteger(parsed) || parsed < 0) {
       throw new Error(`${field} 必须是非负安全整数时间戳`);
