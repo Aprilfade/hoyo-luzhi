@@ -125,6 +125,17 @@ describe("LLC project payload validation", () => {
     ]);
   });
 
+  it("preserves segment tags and nested tag metadata through LLC validation", () => {
+    const tags = ["highlight", "chapter", { source: "userscript", confidence: 1 }];
+    const validated = validateProjectData({
+      version: 1,
+      cutSegments: [{ start: 12, end: 34, name: "tagged chapter", tags }],
+      subtitles: [],
+    });
+
+    expect(validated.cutSegments[0].tags).toEqual(tags);
+  });
+
   it("accepts an empty project payload without stale subtitle links", () => {
     expect(validateProjectData({ version: 1, cutSegments: [], subtitles: [] })).toEqual({
       cutSegments: [],
