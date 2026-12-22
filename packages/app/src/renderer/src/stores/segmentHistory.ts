@@ -21,18 +21,18 @@ export function useHistoryStore<T>({ limit }: { limit: number }) {
     state.value = cloneDeep(newState);
   };
 
-  const undo = () => {
-    if (current > 0) {
-      current--;
-      state.value = cloneDeep(history[current]);
-    }
+  const undo = (): boolean => {
+    if (current <= 0) return false;
+    current--;
+    state.value = cloneDeep(history[current]);
+    return true;
   };
 
-  const redo = () => {
-    if (current < history.length - 1) {
-      current++;
-      state.value = cloneDeep(history[current]);
-    }
+  const redo = (): boolean => {
+    if (current >= history.length - 1) return false;
+    current++;
+    state.value = cloneDeep(history[current]);
+    return true;
   };
 
   const clear = () => {
