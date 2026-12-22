@@ -533,6 +533,27 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         } else {
           expect(workerTimings).toHaveLength(0);
         }
+        const workerElapsed = workerTimings.map((worker) => worker.elapsedMs);
+        const workerElapsedMeanMs =
+          workerElapsed.length > 0
+            ? workerElapsed.reduce((sum, value) => sum + value, 0) / workerElapsed.length
+            : null;
+        const workerTimingSummary =
+          workerElapsed.length > 0
+            ? {
+                minElapsedMs: Math.min(...workerElapsed),
+                maxElapsedMs: Math.max(...workerElapsed),
+                elapsedRangeMs: Math.max(...workerElapsed) - Math.min(...workerElapsed),
+                meanElapsedMs: workerElapsedMeanMs,
+                maxToMeanRatio:
+                  workerElapsedMeanMs && workerElapsedMeanMs > 0
+                    ? Math.max(...workerElapsed) / workerElapsedMeanMs
+                    : null,
+                startSkewMs:
+                  Math.max(...workerTimings.map((worker) => Date.parse(worker.startedAtIso))) -
+                  Math.min(...workerTimings.map((worker) => Date.parse(worker.startedAtIso))),
+              }
+            : null;
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
         // Wall-clock adjustments must not skew benchmark duration measurements.
@@ -546,6 +567,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
           workerTimings,
+          workerTimingSummary,
           iteration,
           startedAtIso,
           finishedAtIso,
