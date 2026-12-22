@@ -70,6 +70,84 @@ $ReportDirectory = (Resolve-Path $ReportDirectory).Path
 $cases = if ($Case -eq "both") { @("normal", "dense") } else { @($Case) }
 $runModes = if ($IncludeHotProgress) { @("without-hot", "with-hot") } else { @("without-hot") }
 
+function ConvertTo-GpuNumber([string]$Value) {
+  if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+  $parsed = 0.0
+  if ([double]::TryParse($Value.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)) {
+    return $parsed
+  }
+  return $null
+}
+
+function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso = "", [string]$FinishedAtIso = "") {
+  $windowStart = $null
+  $windowEnd = $null
+  if ($StartedAtIso -and $FinishedAtIso) {
+    try {
+      $windowStart = [DateTimeOffset]::Parse($StartedAtIso).UtcDateTime
+      $windowEnd = [DateTimeOffset]::Parse($FinishedAtIso).UtcDateTime
+    } catch {
+      return [ordered]@{
+        status = "invalid-window"; sampleCount = 0; invalidTimestampCount = 0
+        startedAtIso = $StartedAtIso; finishedAtIso = $FinishedAtIso
+        samplesCsv = $CsvName
+      }
+    }
+  }
+
+  $selected = @($Rows | Where-Object {
+    $null -ne $_.timestampUtc -and
+    ($null -eq $windowStart -or $_.timestampUtc -ge $windowStart) -and
+    ($null -eq $windowEnd -or $_.timestampUtc -le $windowEnd)
+  })
+  $summary = [ordered]@{
+    status = if ($selected.Count -gt 0) { "available" } else { "no-samples" }
+    sampleCount = $selected.Count
+    invalidTimestampCount = 0
+    startedAtIso = if ($StartedAtIso) { $StartedAtIso } else { $null }
+    finishedAtIso = if ($FinishedAtIso) { $FinishedAtIso } else { $null }
+    maxGpuUtilizationPercent = $null
+    averageGpuUtilizationPercent = $null
+    maxPowerDrawW = $null
+    averagePowerDrawW = $null
+    maxVramUsedMiB = $null
+    averageVramUsedMiB = $null
+    maxGraphicsClockMHz = $null
+    averageGraphicsClockMHz = $null
+    maxMemoryClockMHz = $null
+    averageMemoryClockMHz = $null
+    maxTemperatureC = $null
+    averageTemperatureC = $null
+    samplesCsv = $CsvName
+  }
+  if ($selected.Count -eq 0) { return $summary }
+
+  $metrics = @(
+    @{ field = "gpuUtilizationPercent"; max = "maxGpuUtilizationPercent"; avg = "averageGpuUtilizationPercent" },
+    @{ field = "powerDrawW"; max = "maxPowerDrawW"; avg = "averagePowerDrawW" },
+    @{ field = "memoryUsedMiB"; max = "maxVramUsedMiB"; avg = "averageVramUsedMiB" },
+    @{ field = "graphicsClockMHz"; max = "maxGraphicsClockMHz"; avg = "averageGraphicsClockMHz" },
+    @{ field = "memoryClockMHz"; max = "maxMemoryClockMHz"; avg = "averageMemoryClockMHz" },
+    @{ field = "temperatureC"; max = "maxTemperatureC"; avg = "averageTemperatureC" }
+  )
+  foreach ($metric in $metrics) {
+    $values = @($selected | ForEach-Object { $_.metrics[$metric.field] } | Where-Object { $null -ne $_ })
+    if ($values.Count -gt 0) {
+      $summary[$metric.max] = ($values | Measure-Object -Maximum).Maximum
+      $summary[$metric.avg] = [math]::Round(($values | Measure-Object -Average).Average, 2)
+    }
+  }
+  return $summary
+}
+
+function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName) {
+  foreach ($item in $Items) {
+    $summary = Get-GpuTelemetrySummary $Rows $CsvName $item.startedAtIso $item.finishedAtIso
+    $item | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $summary -Force
+  }
+}
+
+
 Push-Location (Join-Path $repoRoot "packages/shared")
 try {
   foreach ($caseName in $cases) {
@@ -166,56 +244,51 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      $gpuRows = @()
+      $invalidTimestampCount = 0
       if (Test-Path -LiteralPath $telemetryPath -PathType Leaf) {
-        $samples = @(Import-Csv -LiteralPath $telemetryPath -Header @(
+        $rawRows = @(Import-Csv -LiteralPath $telemetryPath -Header @(
           "timestamp", "powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB",
           "graphicsClockMHz", "memoryClockMHz", "temperatureC"
-        ) | ForEach-Object {
+        ))
+        foreach ($row in $rawRows) {
+          $timestampUtc = $null
+          $parsedTimestamp = [DateTimeOffset]::MinValue
+          if ([DateTimeOffset]::TryParse(
+            $row.timestamp.Trim(),
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AssumeLocal,
+            [ref]$parsedTimestamp
+          )) {
+            $timestampUtc = $parsedTimestamp.UtcDateTime
+          } else {
+            $invalidTimestampCount++
+          }
+          $metrics = [ordered]@{}
           foreach ($field in @("powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB", "graphicsClockMHz", "memoryClockMHz", "temperatureC")) {
-            if ($null -ne $_.$field) { $_.$field = $_.$field.Trim() }
+            $metrics[$field] = ConvertTo-GpuNumber $row.$field
           }
-          $_
-        } | Where-Object { $_.gpuUtilizationPercent -match "^\d+(\.\d+)?$" })
-        if ($samples.Count -gt 0) {
-          $gpuUtil = @($samples | ForEach-Object { [double]$_.gpuUtilizationPercent })
-          $power = @($samples | Where-Object { $_.powerDrawW -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.powerDrawW })
-          $vram = @($samples | Where-Object { $_.memoryUsedMiB -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.memoryUsedMiB })
-          $clocks = @($samples | Where-Object { $_.graphicsClockMHz -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.graphicsClockMHz })
-          $temps = @($samples | Where-Object { $_.temperatureC -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.temperatureC })
-          $maxPowerDraw = $null
-          $averagePowerDraw = $null
-          $maxVramUsed = $null
-          $maxGraphicsClock = $null
-          $maxTemperature = $null
-          if ($power.Count) {
-            $maxPowerDraw = ($power | Measure-Object -Maximum).Maximum
-            $averagePowerDraw = [math]::Round(($power | Measure-Object -Average).Average, 2)
-          }
-          if ($vram.Count) { $maxVramUsed = ($vram | Measure-Object -Maximum).Maximum }
-          if ($clocks.Count) { $maxGraphicsClock = ($clocks | Measure-Object -Maximum).Maximum }
-          if ($temps.Count) { $maxTemperature = ($temps | Measure-Object -Maximum).Maximum }
-          $telemetrySummary = [ordered]@{
-            sampleCount = $samples.Count
-            maxGpuUtilizationPercent = ($gpuUtil | Measure-Object -Maximum).Maximum
-            averageGpuUtilizationPercent = [math]::Round(($gpuUtil | Measure-Object -Average).Average, 2)
-            maxPowerDrawW = $maxPowerDraw
-            averagePowerDrawW = $averagePowerDraw
-            maxVramUsedMiB = $maxVramUsed
-            maxGraphicsClockMHz = $maxGraphicsClock
-            maxTemperatureC = $maxTemperature
-            samplesCsv = [System.IO.Path]::GetFileName($telemetryPath)
-          }
-          $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $telemetrySummary -Force
-          $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
-          Write-Host ("GPU telemetry: max {0}% utilization, {1:N0} MiB VRAM, {2:N1} W, {3:N0}°C" -f
-            $telemetrySummary.maxGpuUtilizationPercent,
-            $telemetrySummary.maxVramUsedMiB,
-            $telemetrySummary.maxPowerDrawW,
-            $telemetrySummary.maxTemperatureC)
-        } else {
-          Write-Warning "nvidia-smi telemetry file had no parseable samples: $telemetryPath"
+          $gpuRows += [pscustomobject]@{ timestampUtc = $timestampUtc; metrics = $metrics }
         }
       }
+
+      # Keep the environment-wide rollup, but also attach telemetry to each timed encode.
+      $environmentTelemetry = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+      $environmentTelemetry.invalidTimestampCount = $invalidTimestampCount
+      $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $environmentTelemetry -Force
+
+      Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+      Add-GpuTelemetryToSamples @($result.serial) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+      foreach ($groupName in @("parallel", "workloadBalanced")) {
+        $group = $result.$groupName
+        if ($null -eq $group) { continue }
+        foreach ($workerGroup in $group.PSObject.Properties) {
+          Add-GpuTelemetryToSamples @($workerGroup.Value.samples) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+        }
+      }
+
+      $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
+      Write-Host ("GPU telemetry: {0} timestamped samples; {1} invalid timestamps" -f $gpuRows.Count, $invalidTimestampCount)
       Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
       Write-Host ("Serial ASS median: {0:N0} ms" -f $result.serialMedianMs)
       Write-Host ("Estimated ASS overhead: {0:N0} ms ({1:N1}%)" -f
