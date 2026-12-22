@@ -9,6 +9,11 @@ DanmakuFactory adapter:
 - timestamp filtering and offset shifting for regular danmaku and other event types;
 - a JSON stdin/stdout executable contract.
 
+The TypeScript package tests and Rust integration tests consume the same
+fixture file at `packages/shared/test/fixtures/danmu-engine-parity.json`. This
+keeps the expected outputs shared instead of maintaining two independent sets
+of examples.
+
 ## Build and test
 
 From the repository root:
