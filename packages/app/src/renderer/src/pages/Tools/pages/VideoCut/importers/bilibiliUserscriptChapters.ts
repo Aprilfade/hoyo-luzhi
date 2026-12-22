@@ -48,8 +48,20 @@ export function parseBilibiliUserscriptChapters(
 
   const bvid = typeof value.bvid === "string" ? value.bvid.trim() : "";
   const cid = finiteNumber(value.cid);
-  if (!/^BV[0-9A-Za-z]{10}$/.test(bvid) || cid === null || cid <= 0) {
+  if (
+    !/^BV[0-9A-Za-z]{10}$/.test(bvid) ||
+    cid === null ||
+    !Number.isSafeInteger(cid) ||
+    cid <= 0
+  ) {
     throw new Error("章节文件缺少有效的 BV 号或 CID");
+  }
+
+  const pageNo = value.page_no === undefined || value.page_no === null
+    ? null
+    : finiteNumber(value.page_no);
+  if (pageNo !== null && (!Number.isSafeInteger(pageNo) || pageNo <= 0)) {
+    throw new Error("章节文件的分 P 编号无效");
   }
 
   if (value.chapters.length === 0) {
@@ -91,7 +103,7 @@ export function parseBilibiliUserscriptChapters(
     bvid,
     cid,
     title: typeof value.title === "string" ? value.title.trim() : "",
-    pageNo: finiteNumber(value.page_no),
+    pageNo,
     chapters,
   };
 }
