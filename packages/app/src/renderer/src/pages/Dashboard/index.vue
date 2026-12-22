@@ -3,7 +3,7 @@
     <!-- 页面标题 -->
     <div class="page-header">
       <h1 class="page-title">数据看板</h1>
-      <n-button type="primary" @click="getTime" secondary>
+      <n-button type="primary" @click="refreshDashboard" secondary>
         <template #icon>
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -202,6 +202,72 @@
       </n-card>
     </div>
 
+    <n-card class="streamer-management-card" :bordered="false">
+      <template #header>
+        <div class="streamer-section-heading">
+          <div>
+            <h2>主播管理</h2>
+            <span class="streamer-section-caption">
+              {{ dashboardStreamers.length }} / {{ streamerTotal }} 位主播
+            </span>
+          </div>
+          <div class="streamer-section-actions">
+            <n-input
+              v-model:value="streamerSearch"
+              clearable
+              size="small"
+              placeholder="搜索主播名、备注或房间号"
+              class="streamer-search"
+            />
+            <n-button size="small" secondary @click="getDashboardStreamers">刷新主播</n-button>
+            <n-button size="small" type="primary" @click="navigateToRecorder">管理全部</n-button>
+          </div>
+        </div>
+      </template>
+
+      <div v-if="streamerLoading" class="streamer-loading">正在加载主播列表…</div>
+      <n-alert v-else-if="streamerLoadError" type="warning" :show-icon="true">
+        {{ streamerLoadError }}
+      </n-alert>
+      <n-empty
+        v-else-if="filteredDashboardStreamers.length === 0"
+        description="没有找到匹配的主播"
+        class="streamer-empty"
+      />
+      <div v-else class="streamer-grid">
+        <button
+          v-for="item in filteredDashboardStreamers"
+          :key="item.id"
+          type="button"
+          class="streamer-card"
+          @click="viewDashboardStreamer(item)"
+        >
+          <n-avatar
+            round
+            :size="48"
+            :src="item.avatar"
+            :fallback-src="undefined"
+          >
+            {{ item.owner.slice(0, 1) || "主" }}
+          </n-avatar>
+          <div class="streamer-card-main">
+            <div class="streamer-card-title">
+              <strong>{{ item.owner }}</strong>
+              <n-tag v-if="item.recording" type="success" size="small" round>正在录制</n-tag>
+              <n-tag v-else type="default" size="small" round>空闲</n-tag>
+            </div>
+            <span class="streamer-card-meta">
+              {{ item.remarks || item.channelId }} · {{ item.providerId }}
+            </span>
+          </div>
+          <span class="streamer-card-arrow">查看详情 ›</span>
+        </button>
+      </div>
+      <div v-if="streamerTotal > dashboardStreamers.length" class="streamer-list-note">
+        当前展示前 {{ dashboardStreamers.length }} 位；共有 {{ streamerTotal }} 位主播。
+      </div>
+    </n-card>
+
     <!-- 操作按钮区域 -->
     <n-card title="快捷操作" class="action-card">
       <div class="action-buttons">
@@ -308,7 +374,7 @@
 </template>
 
 <script setup lang="ts">
-import { commonApi } from "@renderer/apis";
+import { commonApi, recoderApi } from "@renderer/apis";
 import { useConfirm } from "@renderer/hooks";
 import { useRouter } from "vue-router";
 import { useQueueStore } from "@renderer/stores";
@@ -318,6 +384,94 @@ defineOptions({
 });
 
 const router = useRouter();
+
+type DashboardStreamer = {
+  id: string;
+  channelId: string;
+  remarks?: string;
+  providerId: string;
+  owner: string;
+  avatar?: string;
+  recording: boolean;
+};
+
+const dashboardStreamers = ref<DashboardStreamer[]>([]);
+const streamerTotal = ref(0);
+const streamerLoading = ref(false);
+const streamerLoadError = ref("");
+const streamerSearch = ref("");
+let streamerRequestId = 0;
+
+const filteredDashboardStreamers = computed(() => {
+  const keyword = streamerSearch.value.trim().toLocaleLowerCase();
+  if (!keyword) return dashboardStreamers.value;
+
+  return dashboardStreamers.value.filter((item) =>
+    [item.owner, item.remarks, item.channelId, item.providerId]
+      .filter(Boolean)
+      .some((value) => value!.toLocaleLowerCase().includes(keyword)),
+  );
+});
+
+const getDashboardStreamers = async () => {
+  const requestId = ++streamerRequestId;
+  streamerLoading.value = true;
+  streamerLoadError.value = "";
+
+  try {
+    const result = await recoderApi.infoList({
+      page: 1,
+      pageSize: 100,
+      sortField: "state",
+      sortDirection: "desc",
+    });
+    if (requestId !== streamerRequestId) return;
+
+    const liveInfos =
+      result.data.length > 0
+        ? await recoderApi.getLiveInfo(
+            result.data.map((item) => item.id),
+            false,
+          )
+        : [];
+    if (requestId !== streamerRequestId) return;
+
+    const liveInfoByChannel = new Map(liveInfos.map((item) => [item.channelId, item]));
+    dashboardStreamers.value = result.data.map((item) => {
+      const liveInfo = item.liveInfo || liveInfoByChannel.get(item.channelId);
+      return {
+        id: item.id,
+        channelId: item.channelId,
+        remarks: item.remarks,
+        providerId: item.providerId,
+        owner: liveInfo?.owner || item.remarks || item.channelId,
+        avatar: liveInfo?.avatar || item.extra?.avatar,
+        recording: Boolean(item.recordHandle),
+      };
+    });
+    streamerTotal.value = result.pagination.total;
+  } catch (error) {
+    console.error("获取主播列表失败:", error);
+    if (requestId === streamerRequestId) {
+      streamerLoadError.value = "主播列表加载失败，请重试或前往直播录制页面查看。";
+    }
+  } finally {
+    if (requestId === streamerRequestId) {
+      streamerLoading.value = false;
+    }
+  }
+};
+
+const viewDashboardStreamer = (item: DashboardStreamer) => {
+  router.push({
+    path: "/streamerDetail",
+    query: {
+      recorderId: item.id,
+      name: item.owner,
+    },
+  });
+};
+
 const quenuStore = useQueueStore();
 const runningTaskNum = computed(() => quenuStore.runningTaskNum);
 const statistics = ref<{
@@ -349,6 +503,11 @@ const getTime = async () => {
     console.error("获取磁盘空间失败:", error);
     diskSpace.value = null;
   }
+};
+
+const refreshDashboard = () => {
+  getTime();
+  getDashboardStreamers();
 };
 
 const now = ref(Date.now());
@@ -663,4 +822,126 @@ const navigateToQueue = () => {
     font-size: 18px;
   }
 }
+.streamer-management-card {
+  margin-bottom: 24px;
+}
+
+.streamer-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+
+  h2 {
+    margin: 0;
+    color: var(--text-primary);
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+
+.streamer-section-caption,
+.streamer-card-meta,
+.streamer-list-note {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.streamer-section-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.streamer-search {
+  width: 240px;
+}
+
+.streamer-loading,
+.streamer-empty {
+  padding: 28px 0;
+}
+
+.streamer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 10px;
+}
+
+.streamer-card {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--card-color);
+  color: var(--text-primary);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.18s ease, background 0.18s ease;
+
+  &:hover {
+    border-color: var(--primary-color);
+    background: var(--hover-color);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 2px;
+  }
+}
+
+.streamer-card-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.streamer-card-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+
+  strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.streamer-card-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.streamer-card-arrow {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.streamer-list-note {
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .streamer-section-heading,
+  .streamer-section-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .streamer-search {
+    width: 100%;
+  }
+}
+
 </style>
