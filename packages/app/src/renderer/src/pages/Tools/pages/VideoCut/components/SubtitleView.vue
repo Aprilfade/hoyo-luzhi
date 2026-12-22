@@ -137,7 +137,7 @@ watch(
 // 当字幕 store 变化时同步（例如外部合并操作），用 flag 防止 flushToStore 触发自身回调
 let isFlushing = false;
 watch(
-  () => subtitleStore.items.map((i) => i.id + i.content).join("|"),
+  () => subtitleStore.items.map((i) => `${i.id}:${i.sourceId ?? "__global__"}:${i.content}`).join("|"),
   () => {
     if (isFlushing) return;
     if (selectedSegmentId.value) {
