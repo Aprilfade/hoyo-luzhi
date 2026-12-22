@@ -173,9 +173,15 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                     if LEGACY_MARKERS.iter().any(|marker| value.contains(marker))
                         || !text_content.is_empty()
                     {
-                        let remaining = 16 * 1024usize.saturating_sub(text_content.len());
+                        let remaining = (16 * 1024usize).saturating_sub(text_content.len());
                         if remaining > 0 {
-                            text_content.push_str(&value[..value.len().min(remaining)]);
+                            let end = value
+                                .char_indices()
+                                .map(|(index, character)| index + character.len_utf8())
+                                .take_while(|end| *end <= remaining)
+                                .last()
+                                .unwrap_or(0);
+                            text_content.push_str(&value[..end]);
                             text_content.push('\n');
                         }
                     }
