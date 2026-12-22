@@ -290,7 +290,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
   -Case dense
 ```
 
-- 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10（10 为规划器饱和探针，不代表会启动 10 个 Worker）。
+- 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10（10 为规划器饱和探针，不代表会启动 10 个 Worker）。 CUDA 解码对照默认使用 8 Worker；若自定义 `-WorkerCounts` 不包含 8，需同时设置 `-CudaDecodeWorkerLimit` 为所选矩阵中的一个值（例如 `-WorkerCounts "2,4,6" -CudaDecodeWorkerLimit 6`），脚本会在启动 GPU 测试前验证该约束。
 - 可通过 `-EncoderThreadBudget 1|2|4|6` 调整并行压制的总线程预算（默认 6），不是每个 Worker 独立线程数。当前实现按 `max(1, min(2, floor(budget / actualWorkerCount) || 1))` 分配每个 Worker 的 `-threads`；报告新增 `effectiveThreadsPerWorker`，便于确认某组测试是否真的改变了线程数。对于 4 路及以上 Worker，预算 1/2/4/6 目前都会落到每 Worker 1 线程，因此线程预算对照应重点看 2 路组；不要把预算值误读成每进程线程数。 串行样本的该字段为 `null`，并行样本按实际规划 Worker 数计算，而不是按配置上限推算。
 - `-Case normal` 跑 4 分钟普通负载；`-Case both` 跑两种负载。
 - 增加 `-IncludeHotProgress` 会为每种负载额外跑高能进度条对照，耗时会明显增加。
