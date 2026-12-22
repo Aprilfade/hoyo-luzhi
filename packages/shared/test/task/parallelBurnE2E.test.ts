@@ -533,6 +533,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         } else {
           expect(workerTimings).toHaveLength(0);
         }
+        if (isParallel) {
+          expect(new Set(workerTimings.map((worker) => worker.workerIndex)).size).toBe(workerTimings.length);
+          for (const worker of workerTimings) {
+            expect(worker.sourceStartSeconds).toBeGreaterThanOrEqual(0);
+            expect(worker.sourceDurationSeconds).toBeGreaterThan(0);
+            expect(worker.elapsedMs).toBeGreaterThan(0);
+            expect(Date.parse(worker.finishedAtIso)).toBeGreaterThanOrEqual(Date.parse(worker.startedAtIso));
+          }
+        }
         const workerElapsed = workerTimings.map((worker) => worker.elapsedMs);
         const workerElapsedMeanMs =
           workerElapsed.length > 0
@@ -554,6 +563,12 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
                   Math.min(...workerTimings.map((worker) => Date.parse(worker.startedAtIso))),
               }
             : null;
+        if (workerTimingSummary) {
+          expect(workerTimingSummary.maxElapsedMs).toBeGreaterThanOrEqual(workerTimingSummary.minElapsedMs);
+          expect(workerTimingSummary.elapsedRangeMs).toBeGreaterThanOrEqual(0);
+          expect(workerTimingSummary.maxToMeanRatio).toBeGreaterThanOrEqual(1);
+          expect(workerTimingSummary.startSkewMs).toBeGreaterThanOrEqual(0);
+        }
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
         // Wall-clock adjustments must not skew benchmark duration measurements.
