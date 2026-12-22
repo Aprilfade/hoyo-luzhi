@@ -34,7 +34,7 @@ ffmpeg支持8.0
 
 1. [x] 建立 Rust 弹幕引擎 crate，迁移字体自适应计算与 DanmakuFactory 参数生成，并建立 JSON CLI 契约。
 2. [x] 迁移纯函数 processDanmuOffset：支持普通弹幕与 SC/礼物/舰长事件的时间过滤和偏移，并提供 JSON CLI 操作。
-3. [ ] 扩充 TypeScript / Rust 黄金样本差分测试，覆盖默认配置、历史预设和边界值。
+3. [x] 建立 TypeScript / Rust 共用黄金样本，覆盖字体插值/外推、参数转换、时间偏移和边界值；待 CI 通过后确认。
 4. [ ] 对 XML 弹幕解析、过滤和 ASS 生成进行性能剖析，按实测瓶颈决定迁移顺序。
 5. [ ] 建立 Windows / macOS / Linux sidecar 构建与 Electron 打包流程。
 6. [ ] 增加可回退的 Rust 引擎适配层，先灰度验证，确认兼容后再考虑默认启用。
