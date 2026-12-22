@@ -158,4 +158,7 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - 本轮验证的是 XML 事件对象和所列元数据字段，不包含完整 XML→ASS、DanmakuFactory 执行、Electron Sidecar 生命周期或生产任务管线。
 - 真实 XML 含昵称、UID、房间信息及弹幕正文，必须继续留在私有素材库；公开项目只记录统计和测试结论。
 
+
+比较口径补充：私有素材 runner 使用与应用 `parseXmlObj` 相同的 `fast-xml-parser` 版本和配置，并复刻其事件遍历/分桶方式；它没有 import 完整应用模块执行 `parseXmlFile`，因此不覆盖应用容器、文件读取和 `parseMeta` 的完整运行时集成。元数据比较则按当前 TypeScript 正则 matcher 的规则独立实现。后续需要在应用依赖环境中增加真实入口集成测试。
+
 结论：Rust visitor 已在当前 5 份真实通用录播样本上通过 TypeScript payload parity；这足以进入下一轮边界扩展与转换链验证，但**不构成生产切换批准**。生产默认路径继续保持 TypeScript。
