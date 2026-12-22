@@ -84,3 +84,147 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
     180_000,
   );
 });
+
+const benchmarkEnabled = enabled && process.env.BILI_E2E_BENCHMARK === "1";
+
+describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
+  it(
+    "compares serial burn with multiple adaptive-parallel worker limits",
+    async () => {
+      if (!video || !ass || !output || !ffmpegPath || !ffprobePath) {
+        throw new Error("BILI_E2E benchmark requires video, ASS, output, FFmpeg and FFprobe paths");
+      }
+
+      const configuredWorkerCounts = (process.env.BILI_E2E_WORKER_COUNTS ?? "2,4,6,8,10")
+        .split(",")
+        .map((value) => Number(value.trim()))
+        .filter((value) => Number.isInteger(value) && value >= 2 && value <= 32);
+      const workerCounts = [...new Set(configuredWorkerCounts)].sort((a, b) => a - b);
+      if (workerCounts.length === 0) {
+        throw new Error("BILI_E2E_WORKER_COUNTS must contain worker limits from 2 to 32");
+      }
+
+      const tempRoot = path.join(os.tmpdir(), "bililive-burn-benchmark");
+      await fs.promises.mkdir(tempRoot, { recursive: true });
+      appConfig.init(path.join(tempRoot, "config.json"), {
+        ...APP_DEFAULT_CONFIG,
+        customExecPath: true,
+        ffmpegPath,
+        ffprobePath,
+        task: { ...APP_DEFAULT_CONFIG.task, ffmpegMaxNum: 100 },
+      });
+      vi.spyOn(utils, "getTempPath").mockReturnValue(tempRoot);
+
+      const baseOptions = {
+        encoder: "h264_nvenc" as const,
+        bitrateControl: "VBR" as const,
+        bitrate: 5000,
+        preset: "p1",
+        audioCodec: "copy" as const,
+        encoderThreads: 6,
+      };
+
+      const execute = async (
+        mode: "serial" | "parallel",
+        iteration: number,
+        workerLimit?: number,
+      ) => {
+        const runLabel = mode === "serial" ? "serial" : `parallel-${workerLimit}`;
+        const target = path.join(tempRoot, `${runLabel}-${iteration}.mp4`);
+        const hotInput = hot ? path.join(tempRoot, `hot-${runLabel}-${iteration}.mp4`) : undefined;
+        await fs.promises.rm(target, { force: true });
+        if (hot && hotInput) await fs.promises.copyFile(hot, hotInput);
+        const startedAt = Date.now();
+        const task = await mergeAssMp4(
+          {
+            videoFilePath: video,
+            assFilePath: ass,
+            outputPath: target,
+            hotProgressFilePath: hotInput,
+          },
+          {
+            removeOrigin: false,
+            override: true,
+            autoRun: true,
+            disableParallelBurn: mode === "serial",
+            parallelBurnMaxWorkers: workerLimit,
+          },
+          baseOptions,
+        );
+        if (mode === "parallel") {
+          expect(task).toBeInstanceOf(ParallelFFmpegTask);
+        } else {
+          expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
+        }
+        await promiseTask(task);
+        const elapsedMs = Date.now() - startedAt;
+        const stat = await fs.promises.stat(target);
+        expect(stat.size).toBeGreaterThan(100_000);
+        return { mode, workerLimit: workerLimit ?? null, iteration, elapsedMs, outputBytes: stat.size };
+      };
+
+      // Warm up every path once before measuring to reduce cold-start bias.
+      await execute("serial", 0);
+      for (const workerLimit of workerCounts) {
+        await execute("parallel", 0, workerLimit);
+      }
+
+      const serial = [];
+      const parallelByWorkers: Record<string, Awaited<ReturnType<typeof execute>>[]> = {};
+      for (const workerLimit of workerCounts) parallelByWorkers[String(workerLimit)] = [];
+
+      for (let iteration = 1; iteration <= 3; iteration++) {
+        // Alternate serial-first / parallel-first order to reduce thermal and clock bias.
+        if (iteration % 2 === 1) serial.push(await execute("serial", iteration));
+        for (const workerLimit of workerCounts) {
+          parallelByWorkers[String(workerLimit)].push(
+            await execute("parallel", iteration, workerLimit),
+          );
+        }
+        if (iteration % 2 === 0) serial.push(await execute("serial", iteration));
+      }
+
+      const median = (values: number[]) => {
+        const sorted = [...values].sort((a, b) => a - b);
+        return sorted[Math.floor(sorted.length / 2)];
+      };
+      const serialMedianMs = median(serial.map((item) => item.elapsedMs));
+      const parallelResults = Object.fromEntries(
+        workerCounts.map((workerLimit) => {
+          const samples = parallelByWorkers[String(workerLimit)];
+          const medianMs = median(samples.map((item) => item.elapsedMs));
+          return [
+            String(workerLimit),
+            {
+              samples,
+              medianMs,
+              speedupVsSerial: serialMedianMs / medianMs,
+            },
+          ];
+        }),
+      );
+      const report = {
+        schemaVersion: 2,
+        generatedAt: new Date().toISOString(),
+        videoBytes: (await fs.promises.stat(video)).size,
+        assBytes: (await fs.promises.stat(ass)).size,
+        hotProgress: Boolean(hot),
+        encoder: baseOptions,
+        workerLimits: workerCounts,
+        warmupRunsPerPath: 1,
+        measuredRunsPerPath: 3,
+        serial,
+        serialMedianMs,
+        parallel: parallelResults,
+      };
+      const reportPath = process.env.BILI_E2E_REPORT_PATH;
+      if (reportPath) {
+        await fs.promises.writeFile(reportPath, JSON.stringify(report, null, 2), "utf8");
+      }
+      // eslint-disable-next-line no-console
+      console.log("BILI_BURN_BENCHMARK", JSON.stringify(report));
+      expect(serialMedianMs).toBeGreaterThan(0);
+    },
+    1_800_000,
+  );
+});
