@@ -30,6 +30,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $benchmarkScript = Join-Path $PSScriptRoot "benchmark-video-burn.ps1"
 
@@ -154,14 +155,10 @@ foreach ($segmentSeconds in $segmentValues) {
           $telemetryReliability = $telemetry.reliabilityStatus
           $telemetryAcceptedRuns = $telemetry.telemetryAcceptedRunCount
         }
-        # Schema v7 exposes phase-level medians. Keep nulls for older reports so
-        # the matrix summarizer remains readable during historical report review.
-        $workerBatchMedianMs = $null
-        $concatMedianMs = $null
-        if ($null -ne $worker.Value.phaseTimingSummary) {
-          $workerBatchMedianMs = $worker.Value.phaseTimingSummary.'worker-batch'.medianMs
-          $concatMedianMs = $worker.Value.phaseTimingSummary.concat.medianMs
-        }
+        # Keep older schema reports readable without inventing phase measurements.
+        $phaseSummary = Get-BenchmarkPhaseTimingSummary $worker.Value
+        $workerBatchMedianMs = $phaseSummary.workerBatchMedianMs
+        $concatMedianMs = $phaseSummary.concatMedianMs
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
           parallelWorkerThreads = $parallelWorkerThreads
