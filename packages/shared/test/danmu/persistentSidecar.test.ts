@@ -113,6 +113,7 @@ it("does not restart an in-flight request after manager shutdown begins", async 
   };
   internals.client = fakeClient;
   internals.getClient = () => {
+    if (internals.client) return internals.client;
     clientLookups += 1;
     return fakeClient;
   };
