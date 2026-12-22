@@ -82,3 +82,11 @@ function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName) {
     $item | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $summary -Force
   }
 }
+
+function Get-GpuTelemetryProcessStatus([bool]$Started, [bool]$ExitedUnexpectedly, [int]$ExitCode, [bool]$CsvExists, [int]$ValidSampleCount) {
+  if (-not $Started) { return [ordered]@{ status = 'not-started'; exitCode = $null; validSampleCount = $ValidSampleCount } }
+  if ($ExitedUnexpectedly) { return [ordered]@{ status = 'exited-unexpectedly'; exitCode = $ExitCode; validSampleCount = $ValidSampleCount } }
+  if (-not $CsvExists) { return [ordered]@{ status = 'missing-output'; exitCode = $null; validSampleCount = $ValidSampleCount } }
+  if ($ValidSampleCount -le 0) { return [ordered]@{ status = 'no-valid-samples'; exitCode = $null; validSampleCount = $ValidSampleCount } }
+  return [ordered]@{ status = 'stopped-by-harness'; exitCode = $null; validSampleCount = $ValidSampleCount }
+}
