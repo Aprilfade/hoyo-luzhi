@@ -412,6 +412,40 @@ describe("planParallelSegmentsByWorkload", () => {
     });
   });
 
+  it("minimizes the slowest segment globally instead of committing to greedy quantile cuts", () => {
+    const weights = [1, 10, 20, 20, 5, 0, 1, 20, 5, 1];
+    const options = {
+      duration: 50,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 11 }, (_, index) => index * 5),
+      maxSegments: 4,
+      minSegmentDuration: 5,
+    };
+    const windows = weights.map((weight, index) => ({
+      start: index * 5,
+      end: (index + 1) * 5,
+      workload: { ...ZERO_WORKLOAD, charSecPerSec: weight / 5 },
+    }));
+
+    const balanced = planParallelSegmentsByWorkload(options, windows);
+    expect(balanced).toEqual({
+      starts: [0, 10, 15, 35],
+      ends: [10, 15, 35, 50],
+      durations: [10, 5, 20, 15],
+    });
+
+    const loads = balanced!.starts.map((start, index) => {
+      const end = balanced!.ends[index];
+      return windows
+        .filter((window) => window.start < end && window.end > start)
+        .reduce((sum, window) => {
+          const overlap = Math.max(0, Math.min(end, window.end) - Math.max(start, window.start));
+          return sum + overlap * window.workload.charSecPerSec;
+        }, 0);
+    });
+    expect(Math.max(...loads)).toBeCloseTo(26, 8);
+  });
+
   it("falls back to uniform planning when workload windows overlap", () => {
     const options = {
       duration: 120,
