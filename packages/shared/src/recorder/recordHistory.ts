@@ -157,6 +157,10 @@ export async function removeRecords(channelId: string, providerId: string) {
   return true;
 }
 
+export function getDashboardStats(options?: { startTime?: number; endTime?: number }) {
+  return recordHistoryService.getDashboardStats(options);
+}
+
 export function getRecord(data: { file: string; live_id?: string }) {
   return recordHistoryService.query({ video_file: data.file, live_id: data.live_id });
 }
@@ -230,5 +234,6 @@ export default {
   removeRecord,
   getRecord,
   getRecordById,
+  getDashboardStats,
   getLastRecordTimesByChannels,
 };
