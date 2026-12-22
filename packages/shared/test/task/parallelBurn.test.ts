@@ -347,6 +347,24 @@ describe("planParallelSegmentsByWorkload", () => {
     });
   });
 
+  it("falls back to uniform planning when workload windows overlap", () => {
+    const options = {
+      duration: 120,
+      startTime: 0,
+      keyframeTimes: Array.from({ length: 25 }, (_, index) => index * 5),
+      maxSegments: 3,
+      minSegmentDuration: 10,
+    };
+    const uniform = planParallelSegments(options);
+    const overlappingWindows = [
+      { start: 0, end: 50, workload: { ...ZERO_WORKLOAD, charSecPerSec: 10 } },
+      { start: 40, end: 80, workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 } },
+      { start: 80, end: 120, workload: { ...ZERO_WORKLOAD, charSecPerSec: 1 } },
+    ];
+
+    expect(planParallelSegmentsByWorkload(options, overlappingWindows)).toEqual(uniform);
+  });
+
   it("falls back to uniform planning when workload is empty or zero", () => {
     const options = {
       duration: 120,
