@@ -49,11 +49,16 @@ fn handle_request(
             Ok(true)
         }
         "genDanmuArgs" => {
-            let args = gen_danmu_args(request);
+            let mut config = request.clone();
+            if let Some(object) = config.as_object_mut() {
+                object.remove("operation");
+                object.remove("requestId");
+            }
+            let args = gen_danmu_args(&mut config);
             write_record(writer, &json!({
                 "requestId": id,
                 "type": "result",
-                "result": { "args": args, "effectiveConfig": request }
+                "result": { "args": args, "effectiveConfig": config }
             })).map_err(|error| format!("failed to write response: {error}"))?;
             Ok(false)
         }
