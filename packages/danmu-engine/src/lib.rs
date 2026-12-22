@@ -67,6 +67,70 @@ fn array_join(value: &Value, separator: &str) -> Option<String> {
     }).collect::<Vec<_>>().join(separator))
 }
 
+
+fn parse_float_prefix(input: &str) -> Option<f64> {
+    let trimmed = input.trim_start();
+    let bytes = trimmed.as_bytes();
+    let mut end = 0usize;
+    if bytes.first().is_some_and(|b| *b == b'+' || *b == b'-') { end += 1; }
+    let mut digits = 0usize;
+    while bytes.get(end).is_some_and(u8::is_ascii_digit) { end += 1; digits += 1; }
+    if bytes.get(end) == Some(&b'.') {
+        end += 1;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) { end += 1; digits += 1; }
+    }
+    if digits == 0 { return None; }
+    let exponent_start = end;
+    if bytes.get(end).is_some_and(|b| *b == b'e' || *b == b'E') {
+        end += 1;
+        if bytes.get(end).is_some_and(|b| *b == b'+' || *b == b'-') { end += 1; }
+        let exponent_digits = end;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) { end += 1; }
+        if end == exponent_digits { end = exponent_start; }
+    }
+    trimmed[..end].parse::<f64>().ok()
+}
+
+/// Filter events after the source video duration and shift their timestamps.
+/// Mirrors the existing TypeScript processDanmuOffset helper.
+pub fn process_danmu_offset(
+    items: &[Value],
+    video_duration: f64,
+    start_offset: f64,
+    is_p: bool,
+) -> Result<Vec<Value>, String> {
+    let mut result = Vec::with_capacity(items.len());
+    for item in items {
+        let object = item.as_object().ok_or_else(|| "danmu item must be an object".to_owned())?;
+        let key = if is_p { "@_p" } else { "@_ts" };
+        let raw = object.get(key).and_then(Value::as_str)
+            .ok_or_else(|| format!("danmu item missing string field {key}"))?;
+        let time = if is_p {
+            raw.split(',').next().and_then(parse_float_prefix)
+        } else {
+            parse_float_prefix(raw)
+        };
+        let Some(time) = time.filter(|time| *time <= video_duration) else { continue; };
+
+        let mut updated = object.clone();
+        if is_p {
+            let mut parts: Vec<&str> = raw.split(',').collect();
+            parts[0] = "";
+            let shifted = format!("{:.3}", time + start_offset);
+            let mut value = shifted;
+            for (index, part) in parts.iter().enumerate().skip(1) {
+                value.push(',');
+                value.push_str(part);
+            }
+            updated.insert(key.to_owned(), Value::String(value));
+        } else {
+            updated.insert(key.to_owned(), Value::String(format!("{:.3}", time + start_offset)));
+        }
+        result.push(Value::Object(updated));
+    }
+    Ok(result)
+}
+
 /// Generate the legacy DanmakuFactory CLI arguments from a DanmuConfig JSON
 /// object. Unknown keys and filterFunction remain intentionally ignored.
 pub fn gen_danmu_args(config: &mut Value) -> Vec<String> {
@@ -135,6 +199,58 @@ pub fn gen_danmu_args(config: &mut Value) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn shifts_and_filters_normal_danmaku_without_mutating_input() {
+        let items: Vec<Value> = serde_json::from_str(r#"[
+            {"@_p":"10.5,1,25,16777215,1745081775235,0,123456,123456,0","@_user":"u1"},
+            {"@_p":"35.2,1,25,16777215,0,0,123456,0","@_user":"u2"}
+        ]"#).unwrap();
+        let result = process_danmu_offset(&items, 30.0, 60.0, true).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0]["@_p"], "70.500,1,25,16777215,1745081775235,0,123456,123456,0");
+        assert_eq!(items[0]["@_p"], "10.5,1,25,16777215,1745081775235,0,123456,123456,0");
+    }
+
+    #[test]
+    fn shifts_other_event_types_and_keeps_duration_boundary() {
+        let items: Vec<Value> = serde_json::from_str(r#"[
+            {"@_ts":"5.2","@_user":"u1"},
+            {"@_ts":"20.0","@_user":"u2"},
+            {"@_ts":"20.1","@_user":"u3"}
+        ]"#).unwrap();
+        let result = process_danmu_offset(&items, 20.0, 10.0, false).unwrap();
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0]["@_ts"], "15.200");
+        assert_eq!(result[1]["@_ts"], "30.000");
+    }
+
+    #[test]
+    fn empty_input_returns_empty_output() {
+        assert!(process_danmu_offset(&[], 30.0, 10.0, true).unwrap().is_empty());
+        assert!(process_danmu_offset(&[], 30.0, 10.0, false).unwrap().is_empty());
+    }
+
+    #[test]
+    fn invalid_timestamps_are_dropped_like_parse_float_nan_comparison() {
+        let items: Vec<Value> = serde_json::from_str(r#"[
+            {"@_ts":"not-a-time","@_user":"u1"},
+            {"@_ts":"12.5seconds","@_user":"u2"}
+        ]"#).unwrap();
+        let result = process_danmu_offset(&items, 20.0, 1.0, false).unwrap();
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0]["@_ts"], "13.500");
+    }
+
+    #[test]
+    fn missing_timestamp_field_returns_clear_error() {
+        let items: Vec<Value> = serde_json::from_str(r#"[{"@_user":"u1"}]"#).unwrap();
+        assert_eq!(
+            process_danmu_offset(&items, 20.0, 1.0, false).unwrap_err(),
+            "danmu item missing string field @_ts"
+        );
+    }
 
     #[test]
     fn font_size_matches_typescript_interpolation_and_extrapolation() {
