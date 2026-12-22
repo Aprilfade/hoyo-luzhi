@@ -323,3 +323,15 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 #### GPU 遥测与单次样本时间关联
 
 性能报告 schemaVersion 4 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。 每个 Worker 档位还会汇总至少三次正式样本中遥测覆盖率达标（≥80%）的记录，输出功耗、GPU 利用率、核心/显存频率、温度和显存的均值/峰值统计；Uniform 与 Workload 对照只有在两侧均有三次有效遥测且实际 Worker 数一致时才给出差值。差值按 Workload 减 Uniform 计算，缺失指标保持 null；这些数据描述整个 GPU 任务窗口，不代表单个 Worker 的独立功耗或资源占用。
+
+
+## 分段时长与编码线程实验参数（benchmark-only）
+
+新增手动 E2E 基准覆盖参数，不改变生产默认值：
+
+- `BILI_E2E_MIN_SEGMENT_SECONDS`：规划器最小分段时长，允许 1–60 秒，默认 3 秒；非法值回退到 3 秒。用于评估短分段的 FFmpeg/libass 冷启动成本与长分段负载不均衡之间的折中。
+- `BILI_E2E_ENCODER_THREADS`：基准输入的 encoderThreads，允许 1–16，默认 6。并行路径仍按现有生产规则将每个 worker 的实际线程数限制为最多 2，因此该参数不是“每个 Worker 一定使用 N 线程”；报告会明确记录请求值。
+- 报告新增 `benchmarkTuning`，记录两项实验输入，避免不同参数的报告被误合并比较。
+- 参数仅由手动 E2E 测试传入 `mergeAssMp4` 的 benchmark/testing override；未设置时生产路径仍固定最小分段 3 秒，线程分配规则不变。
+
+建议在同一台 RTX 4060 Laptop、同一电源/显示/FFmpeg/素材条件下，先固定 encoderThreads=6，依次运行 min segment 3/6/10/15 秒；每组保留 1 次预热 + 3 次正式测量。随后选出表现较好的分段时长，再对 encoderThreads=2/4/6/8 做小范围复核。每组都必须检查实际 worker 数、SSIM、帧数/时长、输出体积和遥测可靠性；只有真实 GPU 报告才能形成性能结论。
