@@ -245,6 +245,7 @@ router.post("/mergeVideo", async (ctx) => {
       output?: string;
       saveOriginPath: boolean;
       keepFirstVideoMeta: boolean;
+      reencode?: boolean;
     };
   };
   if (!inputVideos || inputVideos.length < 2) {

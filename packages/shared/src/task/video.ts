@@ -1471,6 +1471,15 @@ async function checkMergeOutput(inputFiles: string[], outputFile: string) {
  * @param inputFiles 输入文件
  * @param options 选项
  */
+/**
+ * 视频合并的输出编码参数。默认保持原有无损流复制行为。
+ * 重新编码使用 CPU H.264/AAC 基线，避免依赖特定 GPU 编码器。
+ */
+export const getVideoMergeEncodingOptions = (reencode = false): string[] =>
+  reencode
+    ? ["-c:v libx264", "-preset medium", "-crf 23", "-pix_fmt yuv420p", "-c:a aac", "-b:a 192k"]
+    : ["-c copy"];
+
 export const mergeVideos = async (
   inputFiles: string[],
   options: VideoMergeOptions = {
@@ -1505,7 +1514,7 @@ export const mergeVideos = async (
   if (options.keepFirstVideoMeta) {
     command.input(inputFiles[0]).outputOptions("-map 0").outputOptions(`-map_metadata 1`);
   }
-  command.outputOptions("-c copy").output(outputFile);
+  command.outputOptions(getVideoMergeEncodingOptions(options.reencode)).output(outputFile);
 
   let duration = 1;
   let videoMetas: Awaited<ReturnType<typeof readVideoMeta>>[] = [];

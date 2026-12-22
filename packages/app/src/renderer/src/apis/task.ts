@@ -103,6 +103,7 @@ const mergeVideos = async (
     output?: string;
     saveOriginPath: boolean;
     keepFirstVideoMeta: boolean;
+    reencode?: boolean;
   },
 ): Promise<string> => {
   const res = await request.post(`/task/mergeVideo`, {

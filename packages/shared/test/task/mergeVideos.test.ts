@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
 import { taskQueue } from "../../src/task/task.js";
-import { mergeVideos, VideoMergeOutputConflictError } from "../../src/task/video.js";
+import {
+  getVideoMergeEncodingOptions,
+  mergeVideos,
+  VideoMergeOutputConflictError,
+} from "../../src/task/video.js";
 import * as utils from "../../src/utils/index.js";
 
 describe("视频合并输出路径", () => {
@@ -75,5 +79,24 @@ describe("视频合并输出路径", () => {
       expect.objectContaining({ output: path.join(dir, "A-合并(1).mp4") }),
       false,
     );
+  });
+});
+
+
+describe("视频合并编码模式", () => {
+  it("默认保持原有流复制模式", () => {
+    expect(getVideoMergeEncodingOptions()).toEqual(["-c copy"]);
+    expect(getVideoMergeEncodingOptions(false)).toEqual(["-c copy"]);
+  });
+
+  it("重新编码模式使用通用 H.264/AAC CPU 编码参数", () => {
+    expect(getVideoMergeEncodingOptions(true)).toEqual([
+      "-c:v libx264",
+      "-preset medium",
+      "-crf 23",
+      "-pix_fmt yuv420p",
+      "-c:a aac",
+      "-b:a 192k",
+    ]);
   });
 });
