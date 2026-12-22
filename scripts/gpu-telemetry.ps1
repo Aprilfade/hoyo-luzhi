@@ -76,10 +76,12 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
   return $summary
 }
 
-function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName) {
+function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName, [int]$IntervalMs = 1000) {
   foreach ($item in $Items) {
     $summary = Get-GpuTelemetrySummary $Rows $CsvName $item.startedAtIso $item.finishedAtIso
     $item | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $summary -Force
+    $coverage = Get-GpuTelemetryCoverage $Rows $item.startedAtIso $item.finishedAtIso $IntervalMs
+    $item | Add-Member -NotePropertyName gpuTelemetryCoverage -NotePropertyValue $coverage -Force
   }
 }
 
