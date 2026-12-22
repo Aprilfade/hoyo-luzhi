@@ -7,6 +7,7 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
   $uniformWorkerCountConsistent = $UniformStats.actualWorkerCount.count -gt 0 -and $UniformStats.actualWorkerCount.min -eq $UniformStats.actualWorkerCount.max
   $workloadWorkerCountConsistent = $WorkloadStats.actualWorkerCount.count -gt 0 -and $WorkloadStats.actualWorkerCount.min -eq $WorkloadStats.actualWorkerCount.max
   $workerCountsMatch = $uniformWorkerCountConsistent -and $workloadWorkerCountConsistent -and $UniformStats.actualWorkerCount.median -eq $WorkloadStats.actualWorkerCount.median
+  $comparisonStatus = if (-not $uniformReliable -or -not $workloadReliable) { "insufficient-telemetry" } elseif (-not $uniformHasEnoughRuns -or -not $workloadHasEnoughRuns) { "insufficient-runs" } elseif (-not $workerCountsMatch) { "worker-count-mismatch" } else { "comparable" }
   $uniformElapsed = $UniformStats.elapsedMs.median
   $workloadElapsed = $WorkloadStats.elapsedMs.median
   $elapsedDelta = $null
@@ -27,8 +28,15 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
   if ($null -ne $UniformStats.gpuPeakVramMiB.median -and $null -ne $WorkloadStats.gpuPeakVramMiB.median) {
     $vramDelta = [math]::Round(($WorkloadStats.gpuPeakVramMiB.median - $UniformStats.gpuPeakVramMiB.median), 3)
   }
+  if ($comparisonStatus -ne "comparable") {
+    $elapsedDelta = $null
+    $elapsedDeltaPercent = $null
+    $powerDelta = $null
+    $temperatureDelta = $null
+    $vramDelta = $null
+  }
   return [ordered]@{
-    status = if (-not $uniformReliable -or -not $workloadReliable) { "insufficient-telemetry" } elseif (-not $uniformHasEnoughRuns -or -not $workloadHasEnoughRuns) { "insufficient-runs" } elseif (-not $workerCountsMatch) { "worker-count-mismatch" } else { "comparable" }
+    status = $comparisonStatus
     minimumRecommendedRunCount = $minimumRecommendedRunCount
     uniformRunCount = $UniformStats.runCount
     workloadRunCount = $WorkloadStats.runCount
