@@ -75,3 +75,51 @@ fn executable_streams_xml_file_and_returns_event_counts() {
         "danmu": 1, "sc": 1, "gift": 1, "guard": 1
     }));
 }
+
+#[test]
+fn executable_streams_xml_events_as_ndjson_and_finishes_with_summary() {
+    let path = std::env::temp_dir().join(format!(
+        "bililive-danmu-ndjson-{}.xml",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        br#"<i><d p="1,1">one</d><sc ts="2">two</sc><gift ts="3"/><guard ts="4"/></i>"#,
+    )
+    .expect("write XML fixture");
+
+    let request = serde_json::json!({
+        "operation": "streamXmlEvents",
+        "inputPath": path,
+        "parseRaw": false
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_danmu-engine"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start danmu-engine");
+
+    child.stdin.as_mut().unwrap()
+        .write_all(request.to_string().as_bytes())
+        .unwrap();
+
+    let output = child.wait_with_output().expect("wait for danmu-engine");
+    let _ = std::fs::remove_file(&path);
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+
+    let lines: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 5);
+    assert_eq!(
+        lines.iter().take(4).map(|line| line["type"].as_str().unwrap()).collect::<Vec<_>>(),
+        vec!["d", "sc", "gift", "guard"]
+    );
+    assert_eq!(lines[0]["item"]["#text"], "one");
+    assert_eq!(lines[4]["type"], "summary");
+    assert_eq!(lines[4]["counts"], serde_json::json!({
+        "danmu": 1, "sc": 1, "gift": 1, "guard": 1
+    }));
+}

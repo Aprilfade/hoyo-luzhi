@@ -1,7 +1,24 @@
 use bililive_danmu_engine::{gen_danmu_args, process_danmu_offset, visit_xml_events};
 use serde_json::{json, Value};
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, BufWriter, Read, Write};
+
+fn open_xml_input(request: &Value) -> File {
+    let input_path = request.get("inputPath").and_then(Value::as_str);
+    match input_path {
+        Some(path) => match File::open(path) {
+            Ok(file) => file,
+            Err(error) => {
+                eprintln!("failed to open XML input: {error}");
+                std::process::exit(2);
+            }
+        },
+        None => {
+            eprintln!("XML streaming operation requires inputPath");
+            std::process::exit(2);
+        }
+    }
+}
 
 fn main() {
     let mut input = String::new();
@@ -22,38 +39,62 @@ fn main() {
     let output = match operation {
         "genDanmuArgs" => {
             let args = gen_danmu_args(&mut request);
-            json!({ "args": args, "effectiveConfig": request })
+            Some(json!({ "args": args, "effectiveConfig": request }))
         }
         "parseXmlStream" => {
-            let input_path = request.get("inputPath").and_then(Value::as_str);
+            let file = open_xml_input(&request);
             let parse_raw = request.get("parseRaw").and_then(Value::as_bool).unwrap_or(false);
-            let file = match input_path {
-                Some(path) => match File::open(path) {
-                    Ok(file) => file,
-                    Err(error) => {
-                        eprintln!("failed to open XML input: {error}");
-                        std::process::exit(2);
-                    }
-                },
-                None => {
-                    eprintln!("parseXmlStream requires inputPath");
-                    std::process::exit(2);
-                }
-            };
             match visit_xml_events(BufReader::new(file), parse_raw, |_, _| Ok(())) {
-                Ok(counts) => json!({
+                Ok(counts) => Some(json!({
                     "counts": {
                         "danmu": counts.danmu,
                         "sc": counts.sc,
                         "gift": counts.gift,
                         "guard": counts.guard
                     }
-                }),
+                })),
                 Err(error) => {
                     eprintln!("{error}");
                     std::process::exit(2);
                 }
             }
+        }
+        "streamXmlEvents" => {
+            let file = open_xml_input(&request);
+            let parse_raw = request.get("parseRaw").and_then(Value::as_bool).unwrap_or(false);
+            let stdout = io::stdout();
+            let mut writer = BufWriter::new(stdout.lock());
+            let counts = match visit_xml_events(BufReader::new(file), parse_raw, |tag, item| {
+                serde_json::to_writer(&mut writer, &json!({ "type": tag, "item": item }))
+                    .map_err(|error| format!("failed to serialize XML event: {error}"))?;
+                writer.write_all(b"\n")
+                    .map_err(|error| format!("failed to write XML event: {error}"))?;
+                Ok(())
+            }) {
+                Ok(counts) => counts,
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(2);
+                }
+            };
+            let summary = json!({
+                "type": "summary",
+                "counts": {
+                    "danmu": counts.danmu,
+                    "sc": counts.sc,
+                    "gift": counts.gift,
+                    "guard": counts.guard
+                }
+            });
+            if let Err(error) = serde_json::to_writer(&mut writer, &summary) {
+                eprintln!("failed to serialize XML stream summary: {error}");
+                std::process::exit(2);
+            }
+            if let Err(error) = writer.write_all(b"\n").and_then(|_| writer.flush()) {
+                eprintln!("failed to finish XML event stream: {error}");
+                std::process::exit(2);
+            }
+            None
         }
         "processDanmuOffset" => {
             let items = request.get("items").and_then(Value::as_array);
@@ -63,7 +104,7 @@ fn main() {
             match (items, duration, offset) {
                 (Some(items), Some(duration), Some(offset)) => {
                     match process_danmu_offset(items, duration, offset, is_p) {
-                        Ok(result) => json!({ "items": result }),
+                        Ok(result) => Some(json!({ "items": result })),
                         Err(error) => {
                             eprintln!("{error}");
                             std::process::exit(2);
@@ -81,5 +122,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    println!("{output}");
+
+    if let Some(output) = output {
+        println!("{output}");
+    }
 }
