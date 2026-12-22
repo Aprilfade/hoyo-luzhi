@@ -15,7 +15,7 @@ import {
 } from "@renderer/apis";
 import { deepRaw } from "@renderer/utils";
 import { useSubtitles, type SubtitleItem } from "./subtitles";
-import { useHistoryStore, reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch } from "./segmentHistory";
+import { useHistoryStore, reconcileNextSegmentIndex, reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch } from "./segmentHistory";
 
 import type { Task } from "@renderer/types";
 
@@ -466,6 +466,7 @@ export const useSegmentStore = defineStore("segment", () => {
     if (!snapshot) return;
     rawCuts.value = snapshot.segments;
     subtitleStore.replaceAll(snapshot.subtitles);
+    index.value = reconcileNextSegmentIndex(index.value, rawCuts.value);
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
@@ -479,6 +480,7 @@ export const useSegmentStore = defineStore("segment", () => {
     if (!snapshot) return;
     rawCuts.value = snapshot.segments;
     subtitleStore.replaceAll(snapshot.subtitles);
+    index.value = reconcileNextSegmentIndex(index.value, rawCuts.value);
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
