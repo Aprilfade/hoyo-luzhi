@@ -1,5 +1,6 @@
 import path, { join, parse } from "node:path";
 import { spawn } from "node:child_process";
+import os from "node:os";
 import { stat } from "node:fs/promises";
 
 import fs from "fs-extra";
@@ -28,6 +29,12 @@ import {
 } from "../utils/index.js";
 import log from "../utils/log.js";
 import { taskQueue, FFmpegTask, AbstractTask } from "./task.js";
+import { ParallelFFmpegTask } from "./parallelTask.js";
+import {
+  analyzeAssWorkload,
+  parseKeyframeTimes,
+  planParallelSegments,
+} from "./parallelBurn.js";
 import { isEmptyDanmu, convertXml2Ass, genHotProgress } from "./danmu.js";
 import { recordHistoryService } from "../db/index.js";
 
@@ -975,6 +982,277 @@ export const genMergeAssMp4Command = async (
   return command;
 };
 
+interface ParallelBurnLaunchPlan {
+  workers: { args: string[]; output: string; start: number; duration: number }[];
+  concatArgs: string[];
+  tempDir: string;
+  ffmpegPath: string;
+  totalDuration: number;
+}
+
+/**
+ * 读取关键帧时间戳。只探测关键帧，不解码视频帧，通常远快于一次压制本身。
+ */
+function probeVideoKeyframes(ffprobePath: string, input: string): Promise<number[]> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let settled = false;
+    const finish = (result: number[]) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(
+        ffprobePath,
+        [
+          "-v",
+          "error",
+          "-select_streams",
+          "v:0",
+          "-skip_frame",
+          "nokey",
+          "-show_entries",
+          "frame=best_effort_timestamp_time",
+          "-of",
+          "csv=p=0",
+          input,
+        ],
+        { windowsHide: true },
+      );
+    } catch {
+      resolve([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // ignore
+      }
+      finish([]);
+    }, 20_000);
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.resume();
+    child.on("error", () => finish([]));
+    child.on("close", (code) => {
+      finish(code === 0 ? parseKeyframeTimes(stdout) : []);
+    });
+  });
+}
+
+/**
+ * 判断当前压制任务是否适合走自适应并行路径，并生成每个分片与最终拼接的 ffmpeg 命令。
+ *
+ * 只接管默认的“弹幕 ASS 压制”形态（可有高能进度条），因为这里能确定时间线可以按关键帧无损对齐。
+ * 其余自定义滤镜、时间戳、缩放、外部字幕、裁剪等形态继续使用原来的单进程路径，保证行为不变。
+ */
+async function prepareParallelBurn(
+  files: {
+    videoFilePath: string;
+    assFilePath: string | undefined;
+    outputPath: string;
+    hotProgressFilePath: string | undefined;
+    subtitlePath?: string;
+  },
+  options: { limitTime?: [] | [string, string] },
+  ffmpegOptions: FfmpegOptions,
+): Promise<ParallelBurnLaunchPlan | null> {
+  const assFile = files.assFilePath;
+  if (!assFile || !assFile.toLowerCase().endsWith(".ass")) return null;
+  if (files.subtitlePath) return null;
+  if (ffmpegOptions.vf || ffmpegOptions.pkOptimize || ffmpegOptions.addTimestamp) return null;
+  if (ffmpegOptions.fps || ffmpegOptions.resetResolution) return null;
+  if (ffmpegOptions.ss || ffmpegOptions.to) return null;
+  if (ffmpegOptions.extraOptions && ffmpegOptions.extraOptions.trim()) return null;
+  if (
+    ffmpegOptions.audioCodec !== undefined &&
+    ffmpegOptions.audioCodec !== null &&
+    ffmpegOptions.audioCodec !== "copy"
+  ) {
+    return null;
+  }
+  if (ffmpegOptions.encoder === "copy") return null;
+  if (options.limitTime && options.limitTime.length > 0) return null;
+
+  const videoAbs = path.resolve(files.videoFilePath);
+  const assAbs = path.resolve(assFile);
+  const hotAbs = files.hotProgressFilePath ? path.resolve(files.hotProgressFilePath) : undefined;
+  const existence = {
+    video: await fs.pathExists(videoAbs),
+    ass: await fs.pathExists(assAbs),
+    hot: hotAbs ? await fs.pathExists(hotAbs) : undefined,
+  };
+  if (!existence.video || !existence.ass) return null;
+  if (hotAbs && !existence.hot) return null;
+
+  let videoMeta: Awaited<ReturnType<typeof readVideoMeta>>;
+  try {
+    videoMeta = await readVideoMeta(videoAbs);
+  } catch (error) {
+    log.debug("prepareParallelBurn readVideoMeta failed", error);
+    return null;
+  }
+  const duration = Number(videoMeta.format?.duration);
+  if (!Number.isFinite(duration) || duration < 20) return null;
+  const videoStream = videoMeta.streams.find((stream) => stream.codec_type === "video");
+  if (!videoStream) return null;
+  const audioStream = videoMeta.streams.find((stream) => stream.codec_type === "audio");
+  const startTime = Number(videoStream.start_time ?? 0) || 0;
+  const audioStart = Number(audioStream?.start_time ?? 0) || 0;
+
+  const { ffmpegPath, ffprobePath } = getBinPath();
+  let keyframeTimes = await probeVideoKeyframes(ffprobePath, videoAbs);
+  if (keyframeTimes.length < 2) {
+    log.debug("prepareParallelBurn skip: not enough keyframes", keyframeTimes.length);
+    return null;
+  }
+
+  let assContent: string;
+  try {
+    assContent = await fs.readFile(assAbs, "utf8");
+  } catch {
+    return null;
+  }
+  const workload = analyzeAssWorkload(assContent, duration);
+  const heavy = workload.avgActive >= 60 || workload.charSecPerSec >= 500;
+  // 轻量弹幕仍主要受 NVENC 本身限制，拆进程只会增加启动和拼接成本，保持原路径。
+  if (!heavy && workload.avgActive < 14 && workload.charSecPerSec < 150) {
+    log.debug("prepareParallelBurn skip: light workload", workload);
+    return null;
+  }
+
+  const cpuCount =
+    typeof os.availableParallelism === "function" ? os.availableParallelism() : os.cpus().length;
+  if (cpuCount < 4) return null;
+
+  let hardware: ReturnType<typeof getHardwareAcceleration>;
+  try {
+    hardware = getHardwareAcceleration(ffmpegOptions.encoder);
+  } catch {
+    return null;
+  }
+  let maxSegments = heavy
+    ? Math.min(10, Math.max(2, Math.floor(cpuCount * 0.75)))
+    : Math.min(
+        8,
+        Math.max(2, Math.floor(cpuCount * 0.5)),
+        Math.max(2, Math.floor(duration / 6)),
+      );
+  if (hardware !== "nvenc") {
+    maxSegments = Math.min(maxSegments, Math.max(2, Math.min(8, cpuCount - 1)));
+  }
+  const plan = planParallelSegments({
+    duration,
+    startTime,
+    keyframeTimes,
+    maxSegments,
+    minSegmentDuration: 3,
+  });
+  log.debug("prepareParallelBurn plan", {
+    startTime,
+    duration,
+    keyframes: keyframeTimes.length,
+    workload,
+    heavy,
+    maxSegments,
+    segments: plan?.starts.length ?? 0,
+  });
+  if (!plan || plan.starts.length < 2) return null;
+
+  const workerCount = plan.starts.length;
+  const configuredThreads =
+    ffmpegOptions.encoderThreads && ffmpegOptions.encoderThreads > 0
+      ? ffmpegOptions.encoderThreads
+      : 4;
+  const workerThreads = Math.max(
+    1,
+    Math.min(2, Math.floor(configuredThreads / workerCount) || 1),
+  );
+  // genFfmpegParams 返回的是 fluent-ffmpeg 的 outputOptions 片段（如 "-preset p1"），
+  // spawn 的参数数组需要把每个开关拆成独立 token。
+  const encoderParams = genFfmpegParams({
+    ...ffmpegOptions,
+    audioCodec: null,
+    ss: undefined,
+    to: undefined,
+    extraOptions: "",
+  }).flatMap((param) => param.trim().split(/\s+/));
+  const tempDir = path.resolve(join(getTempPath(), `parallel-${uuid()}`));
+  const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}`;
+  const workers: ParallelBurnLaunchPlan["workers"] = [];
+
+  for (let i = 0; i < workerCount; i++) {
+    const start = plan.starts[i];
+    const end = plan.ends[i];
+    const segmentDuration = plan.durations[i];
+    const isLast = i === workerCount - 1;
+    const args: string[] = [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-nostats",
+      "-progress",
+      "pipe:1",
+      "-y",
+      "-copyts",
+      "-start_at_zero",
+    ];
+    if (start > 0.0005) args.push("-ss", start.toFixed(3));
+    if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+    args.push("-i", videoAbs);
+    if (hotAbs) args.push("-i", hotAbs);
+
+    let graph: string;
+    if (hotAbs) {
+      const trimEnd = isLast ? duration + 1 : end;
+      graph = `${subtitleInput}[sub];[1:v]trim=end=${trimEnd.toFixed(3)},colorkey=black:0.1:0.1[hp];[sub][hp]overlay=W-w-0:H-h-0[v]`;
+    } else {
+      graph = `${subtitleInput}[v]`;
+    }
+    args.push("-filter_complex", graph, "-map", "[v]", "-an");
+    args.push(...encoderParams, "-threads", String(workerThreads));
+    const workerOutput = join(tempDir, `${i}.mp4`);
+    args.push(workerOutput);
+    workers.push({
+      args,
+      output: workerOutput,
+      start,
+      duration: segmentDuration,
+    });
+  }
+
+  const outputAbs = path.resolve(files.outputPath);
+  const hasAudio = Boolean(audioStream);
+  const audioDelay = hasAudio ? Math.max(0, startTime - audioStart) : 0;
+  const concatArgs: string[] = [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-nostats",
+    "-y",
+  ];
+  if (audioDelay > 0.0005) concatArgs.push("-itsoffset", audioDelay.toFixed(3));
+  concatArgs.push("-f", "concat", "-safe", "0", "-i", "concat-list.txt");
+  if (hasAudio) concatArgs.push("-i", videoAbs);
+  concatArgs.push("-map", "0:v:0");
+  if (hasAudio) concatArgs.push("-map", "1:a?");
+  concatArgs.push("-c", "copy", outputAbs);
+
+  return {
+    workers,
+    concatArgs,
+    tempDir,
+    ffmpegPath,
+    totalDuration: duration,
+  };
+}
+
 /**
  * 弹幕压制
  * @param {object} files 文件相关
@@ -1038,6 +1316,76 @@ export const mergeAssMp4 = async (
 
   const assFile = files.assFilePath;
   const startTimestamp = options.startTimestamp || 0;
+  const taskCallbacks = {
+    onProgress(progress) {
+      if (ffmpegOptions.ss) {
+        // 单独计算进度条，根据timemark
+        const currentTime = timemarkToSeconds(progress.timemark);
+        const duration = ffmpegOptions.to
+          ? Number(ffmpegOptions.to) - Number(ffmpegOptions.ss)
+          : 0;
+        return { ...progress, percentage: Math.round((currentTime / duration) * 100) };
+      }
+      return progress;
+    },
+    onEnd: async () => {
+      // XML 转换出的 ASS 仅供本次压制使用，清理时不受移除源文件开关影响。
+      if (files.sourceXmlPath && assFile) {
+        await deleteFile(assFile);
+      }
+      if (options.removeOrigin) {
+        await trashItem(videoInput);
+        const sourceDanmu = files.sourceXmlPath ?? assFile;
+        if (sourceDanmu) {
+          await trashItem(sourceDanmu);
+        }
+      }
+      if (files.hotProgressFilePath) {
+        log.info("mergrAssMp4, remove hot progress origin file", assFile);
+        await fs.unlink(files.hotProgressFilePath);
+      }
+      if (files.subtitlePath && options.removeSubtitle) {
+        log.info("mergrAssMp4, remove subtitle origin file", files.subtitlePath);
+        await fs.unlink(files.subtitlePath);
+      }
+    },
+    onError: async () => {
+      if (files.hotProgressFilePath) {
+        log.info("mergrAssMp4, remove hot progress origin file", assFile);
+        await fs.unlink(files.hotProgressFilePath);
+      }
+    },
+  };
+
+  // 高密度 / 长视频：按关键帧切段并行渲染，最后无损拼接并复用原始音轨。
+  let parallelPlan: ParallelBurnLaunchPlan | null = null;
+  try {
+    parallelPlan = await prepareParallelBurn(files, options, ffmpegOptions);
+  } catch (error) {
+    log.warn("prepareParallelBurn failed, fallback to single ffmpeg task", error);
+  }
+  if (parallelPlan) {
+    log.info(
+      `mergeAssMp4 use parallel burn: ${parallelPlan.workers.length} workers, ${parallelPlan.totalDuration.toFixed(1)}s`,
+    );
+    const task = new ParallelFFmpegTask(
+      {
+        output,
+        name: `压制任务:${parse(output).name}`,
+        limitTime: options.limitTime,
+        ffmpegPath: parallelPlan.ffmpegPath,
+        totalDuration: parallelPlan.totalDuration,
+        workers: parallelPlan.workers,
+        tempDir: parallelPlan.tempDir,
+        concatArgs: parallelPlan.concatArgs,
+      },
+      taskCallbacks,
+    );
+    log.debug("mergeAssMp4 start parallel task", task.taskId);
+    taskQueue.addTask(task, options.autoRun ?? false);
+    return task;
+  }
+
   log.debug("genMergeAssMp4Command start", startTimestamp);
   const command = await genMergeAssMp4Command(files, ffmpegOptions, {
     startTimestamp: startTimestamp,
@@ -1053,46 +1401,7 @@ export const mergeAssMp4 = async (
       name: `压制任务:${parse(output).name}`,
       limitTime: options.limitTime,
     },
-    {
-      onProgress(progress) {
-        if (ffmpegOptions.ss) {
-          // 单独计算进度条，根据timemark
-          const currentTime = timemarkToSeconds(progress.timemark);
-          const duration = ffmpegOptions.to
-            ? Number(ffmpegOptions.to) - Number(ffmpegOptions.ss)
-            : 0;
-          return { ...progress, percentage: Math.round((currentTime / duration) * 100) };
-        }
-        return progress;
-      },
-      onEnd: async () => {
-        // XML 转换出的 ASS 仅供本次压制使用，清理时不受移除源文件开关影响。
-        if (files.sourceXmlPath && assFile) {
-          await deleteFile(assFile);
-        }
-        if (options.removeOrigin) {
-          await trashItem(videoInput);
-          const sourceDanmu = files.sourceXmlPath ?? assFile;
-          if (sourceDanmu) {
-            await trashItem(sourceDanmu);
-          }
-        }
-        if (files.hotProgressFilePath) {
-          log.info("mergrAssMp4, remove hot progress origin file", assFile);
-          await fs.unlink(files.hotProgressFilePath);
-        }
-        if (files.subtitlePath && options.removeSubtitle) {
-          log.info("mergrAssMp4, remove subtitle origin file", files.subtitlePath);
-          await fs.unlink(files.subtitlePath);
-        }
-      },
-      onError: async () => {
-        if (files.hotProgressFilePath) {
-          log.info("mergrAssMp4, remove hot progress origin file", assFile);
-          await fs.unlink(files.hotProgressFilePath);
-        }
-      },
-    },
+    taskCallbacks,
   );
   log.debug("mergeAssMp4 start task", task.taskId);
   taskQueue.addTask(task, options.autoRun ?? false);

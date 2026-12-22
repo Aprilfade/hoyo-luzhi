@@ -1,0 +1,100 @@
+# 弹幕压制并行化 — 当前进度（2026-12-22 快照）
+
+本文件是给云端开发者的交接说明，记录已经完成的代码、验证结果、实测数据和**尚未完成的部分**。  
+当前仓库基于上游 `renmu123/biliLive-tools` 的 `master` 快照 `6ad6f6c`，许可证保持 `GPL-3.0-only`。
+
+## 1. 目标与结论
+
+目标：提升“把弹幕（+高能进度条）压制进视频”的速度。
+
+当前结论（如实记录，暂不宣称达到 5x）：
+
+- 在**轻量/稀疏弹幕**下，耗时主要受 NVENC 编码本身限制，现有单进程路径已接近硬件上限；并行无收益，代码会继续走原路径。
+- 在**高密度弹幕**下，libass 单线程渲染是主瓶颈；新增的自适应分片并行实现把一条长任务拆成多个独立的 FFmpeg 进程并行渲染，再无损拼接并复用原始音轨。
+- 实测 30s、`h264_nvenc -preset p1 -b:v 5000k` + 高能进度条：
+  - 密集弹幕（60 条 / 30s，平均 20 个并发）端到端约 **1.33x**（3.25s → 2.44s）；
+  - 极密弹幕（720 条 / 30s，平均 240 个并发）端到端约 **3.59x**（30.57s → 8.51s，10 路）。
+- 30s 短片会摊入较多进程启动、关键帧拼接和 VBR 重置成本；更长的密集录播理论上收益更高，但还需要在云端 GPU 机器上补测并给出统计区间。
+- 瓶颈拆分和与 5x 的差距见第 4、5 节。
+
+## 2. 已完成的代码
+
+| 文件 | 作用 |
+| --- | --- |
+| `packages/shared/src/task/parallelBurn.ts` | 纯函数：ASS 弹幕负载统计、ffprobe 关键帧解析、按关键帧规划并行分片（21 个单测） |
+| `packages/shared/src/task/parallelTask.ts` | `ParallelFFmpegTask`：管理多个 FFmpeg worker、聚合进度、暂停/恢复/取消、失败时终止兄弟进程并清理临时目录、最终拼接与合入原始音轨（5 个单测） |
+| `packages/shared/src/task/video.ts` | 在 `mergeAssMp4` 中自动判断是否启用并行；不满足条件时保持原 `FFmpegTask` 路径不变 |
+| `packages/shared/test/task/parallelBurn.test.ts` | 负载统计/关键帧/分片规划单测（21 个） |
+| `packages/shared/test/task/parallelTask.test.ts` | 并行任务生命周期单测（5 个） |
+| `packages/shared/test/fixtures/fake-ffmpeg.mjs` | 上述任务测试用的轻量假 FFmpeg |
+| `packages/shared/test/task/parallelBurnE2E.test.ts` | 手动启用的真实 FFmpeg 端到端测试（默认跳过，CI 不依赖 GPU） |
+
+### 2.1 并行路径的准入条件（不满足则自动回退原路径）
+
+- 默认弹幕压制形态：ASS 已就绪（XML 先经现有 DanmuConverter 转 ASS），无外部字幕、无自定义 `vf`、无 `addTimestamp`、无 `fps`/分辨率缩放、无 `pkOptimize`、无 `ss`/`to`、无 `limitTime`、无 `extraOptions`；
+- `audioCodec` 为空或 `copy`；编码器不是 `copy`；
+- 视频真实存在且时长 ≥ 20s，首关键帧与视频流起点偏差 ≤ 0.25s，至少能切出 2 段且每段 ≥ 3s；
+- 弹幕负载达到阈值：`avgActive >= 14` 或 `charSecPerSec >= 150`；极密定义为 `avgActive >= 60` 或 `charSecPerSec >= 500`；
+- 极密时最多 10 路（本机 16 逻辑核、NVENC 10 会话实测可用）；普通密集最多 8 路；CPU 编码器上限更低；
+- 每个 worker 重新读取原视频/高能进度条并按源时间线渲染；不修改原视频/原 ASS。
+
+### 2.2 正确性关键点
+
+- worker 用 `-copyts -start_at_zero -ss 关键帧 [-t 段时长]`，让 `subtitles` / `overlay` 看到**全局时间线**，无需为每段改写 ASS，滚动弹幕 `\move` 不会在切点跳变。
+- 高能进度条输入在 worker 内用 `trim=end=段尾` 截断，避免低帧率进度条帧在 `overlay` 结束后多输出尾部帧、污染片段时长。
+- worker 只编码视频（`-an`）；所有 worker 完成后用 concat demuxer **无损拼接**视频，再从原始视频一次性复制音轨。
+- 合入音轨时用原始流时间差 `videoStart - audioStart` 作为 `-itsoffset`，保留原视频/原音频的相对偏移（测试片原偏移 0.115s，输出 0.114s；原单进程输出 0.100s）；只复制一次音轨，避免逐段复制 AAC 带来的帧重复/漂移。
+- 失败/取消时先终止所有兄弟 worker 再清理临时目录；进度按各段 `-progress` 的 `out_time_us` 聚合，任务结束置 100%。
+
+## 3. 验证记录
+
+已执行的验证（本地 Windows、直播录制同时运行，负载有波动）：
+
+- 共享包全量 Vitest：`46 passed | 2 skipped` 文件，`633 passed | 6 skipped` 用例（E2E 默认跳过；测试在最终一次 fail-fast 清理微调前全量通过，之后针对性跑了 `parallelBurn`、`parallelTask`、`burn`）。
+- `parallelBurn`：21/21；`parallelTask`：5/5（包含一个分片失败时终止仍在 hang 的兄弟进程并清理）；`burn`：13/13。
+- `pnpm --filter @biliLive-tools/shared run typecheck`：退出码 0。
+- 真实 E2E（`mergeAssMp4` → `ParallelFFmpegTask`）：
+  - dense 真实视频片段 30s：5 路，任务墙钟 2.44s（其中 worker 2.17s、拼接合入 0.27s），输出 30.65s 容器、视频 904 帧、AAC 1413 帧（1.93MB 音频同源）；输出视频 5.55 Mbps（单进程基线 4.92 Mbps，短视频 +12% 体积）。
+  - extreme 合成 ASS 30s：10 路，任务墙钟 8.51s（worker 8.17s、拼接合入 0.33s），视频 904 帧；单进程基线 30.57s。
+  - 两者均成功结束、无残留 worker/临时目录；已抽帧检查弹幕位置/高能进度条，并确认音轨帧数/时长与基线一致。
+
+> 未完成：云端的重复测量（≥3 轮中位数）、长视频（≥5 分钟）基准、Windows 外的 ffmpeg 版本验证、应用 UI/Electron 构建验证。
+
+## 4. 实测数据与环境
+
+- 机器：AMD Ryzen 7 8845H（8 核 16 线程），RTX 4060 Laptop 8GB，32GB 内存，Windows；录制/直播软件同时运行，CPU 有背景负载。
+- FFmpeg：应用内置 `ffmpeg 7.1.1`（`h264_nvenc` 可用；本机 `D:\ffmpeg\ffmpeg.exe` 9.1 反而因 NVIDIA 驱动 API 版本不匹配无法开 NVENC）。
+- 编码参数：`h264_nvenc -b:v 5000k -preset p1 -c:a copy -threads 6`（当前用户“录播专用”配置的等价参数）。
+
+| 场景 | 单进程基线 | 并行路径 | 约加速比 | 备注 |
+| --- | ---: | ---: | ---: | --- |
+| 稀疏真实片段（60s，平均 5.8 并发，首段 60s 内 25 条有效弹幕） | 3.02s | 未启用（保持单进程） | 1.0x | 主要受 NVENC 限制；纯编码 60s 下限约 2.1s |
+| 密集真实片段（30s，60 条，平均 20 并发，峰值 31） | 3.25s | 2.44s（5 路） | 1.33x | 输出体积 19.3MB → 21.7MB（短片段关键帧/VBR 重置开销） |
+| 极密合成片段（30s，720 条，平均 240 并发，峰值 372） | 30.57s | 8.51s（10 路） | 3.59x | 加速随并发/时长增长；30s 仍含较多冷启动与拼接开销 |
+
+补充：作为参考，同一稀疏素材把编码器换成仓库默认 `libx264 -preset fast -crf 23` 时单进程需要 30.5s；当前用户的 NVENC 配置本身已有约 10x 优势（这是配置差异，不是本次代码改动带来的）。
+
+## 5. 差距与下一步建议
+
+为什么 30s 极端片段还不到 5x：
+
+1. 每路 worker 都要重新初始化 libass、字体/字形缓存并加载码流，3s 片段的固定成本占比高；
+2. 硬件编码器是共享资源，10 路并发 NVENC 会话的吞吐/启动调度不是线性叠加；本机还有直播软件占用 GPU；
+3. 分段强制关键帧 + 短片段 VBR 重置会增加输出体积，长时间录播可摊薄；
+4. 轻量/稀疏弹幕受硬件编码上限约束，**同一 H.264/NVENC 质量配置下不可能靠多进程获得 5x**；要提升只能改编码策略（例如默认 CPU 预设自动切硬件编码）或改变输出质量，这属于产品决策，没有偷偷做。
+
+建议下一轮（云端）：
+
+1. 用 5–10 分钟高密度真实素材测 3 轮中位数 + CPU/GPU/内存，确认长视频是否达到 5x 及体积开销；
+2. 调 worker 数（6/8/10）、段长（6–20s）、`encoderThreads`；对比 `overlay` 高能进度条改为 ASS 矢量块的收益；
+3. 将 `parallelBurn` 的阈值/并发做成设置项，并在 Electron UI 中明确显示“并行 N 路”；默认保持当前自动策略；
+4. 若接受把 CPU 预设自动升级为 NVENC/AMF/QSV，需单独立项并做画质/码率对比（目前未改默认编码器）；
+5. 调查 30s FLV 末尾 1 帧差异（源 905 帧，并行输出 904 帧；普通录制/长视频需复核）；
+6. 在无 GPU 的 GitHub 托管 runner 上只跑单测/类型检查/构建；真实 NVENC 压测需要 GPU 云主机或接入带 GPU 的自托管 runner。
+
+## 6. 如何继续（云端）
+
+- 先读 `CLOUD_DEV.md`，在 GitHub 上连接 ChatGPT / Codex 或打开 Codespaces。
+- 运行普通测试：`pnpm exec vitest run --root packages/shared`（无需 GPU；E2E 自动跳过）。
+- 手动 E2E：见 `packages/shared/test/task/parallelBurnE2E.test.ts` 顶部环境变量说明；需要 Windows/NVIDIA 或带 NVENC 的 FFmpeg 环境。
+- 本地（Windows）的 `D:\biliLive-toools\benchmark\` 是尚未完成 README/基线收尾的实验基准套件，**未纳入本仓库**；云端不要因为它阻塞。

@@ -1,0 +1,380 @@
+/**
+ * 弹幕压制并行化的纯函数规划工具。
+ *
+ * 本模块不依赖运行时状态或第三方库，只负责三件事：
+ * 1. 估算 ASS 弹幕的渲染负载（活跃并发事件数、字符密度）；
+ * 2. 解析 ffprobe 输出的关键帧时间戳；
+ * 3. 根据关键帧时间把视频时间线切成尽量均匀的并行渲染分段。
+ *
+ * 分段约定：
+ * - 每段从关键帧开始（`starts[i]` 为关键帧时间），相邻段首尾相接；
+ * - 最后一段延伸到 `duration`（`ends[last] === duration`）；
+ * - 段数为 min(maxSegments, 可用关键帧数 - 1)，且至少为 2，否则返回 null；
+ * - 首关键帧必须落在 `startTime` 前后 0.25s 的容差内，否则返回 null；
+ * - 每段时长都必须不小于 `minSegmentDuration`，否则减少段数重试，减到 1 段仍不满足则返回 null。
+ */
+
+/** 首关键帧与 `startTime` 允许的最大偏差（秒） */
+const KEYFRAME_TOLERANCE = 0.25;
+/** 默认最小分段时长（秒） */
+const DEFAULT_MIN_SEGMENT_DURATION = 3;
+/** 浮点比较容差 */
+const EPSILON = 1e-6;
+
+/** ASS 弹幕负载统计 */
+export interface AssWorkload {
+  /** 与统计时间窗有正长度交集的有效 Dialogue 事件数 */
+  eventCount: number;
+  /** 时间窗内平均同时活跃的事件数（Σ事件时长 / 时间窗长度） */
+  avgActive: number;
+  /** 时间窗内同时活跃事件数的峰值 */
+  maxActive: number;
+  /** 时间窗内平均同时显示在屏幕上的可见字符数（characterSeconds / 时间窗长度） */
+  charSecPerSec: number;
+  /** 字符·秒总量：Σ（事件时长 × 可见字符数），即对屏幕上字符数随时间的积分 */
+  characterSeconds: number;
+}
+
+/** 并行分段计划，`starts` / `ends` / `durations` 等长，依次对应每一段 */
+export interface ParallelSegments {
+  /** 每段起始时间（秒），均为关键帧时间 */
+  starts: number[];
+  /** 每段结束时间（秒），最后一段为 `duration` */
+  ends: number[];
+  /** 每段时长（秒），等于 `ends[i] - starts[i]` */
+  durations: number[];
+}
+
+/** `planParallelSegments` 的入参 */
+export interface PlanParallelSegmentsOptions {
+  /** 视频总时长（秒），最后一段延伸到该时间 */
+  duration: number;
+  /** 时间线起点（秒），通常为视频流的 `start_time` */
+  startTime: number;
+  /** 关键帧时间戳（秒），可乱序，含非法值会被忽略 */
+  keyframeTimes: number[];
+  /** 期望的最大分段数（并行 worker 上限） */
+  maxSegments: number;
+  /** 每段最小时长（秒），默认 3 */
+  minSegmentDuration?: number;
+}
+
+interface AssDialogueEvent {
+  start: number;
+  end: number;
+  characters: number;
+}
+
+const DEFAULT_EVENT_COLUMNS = [
+  "layer",
+  "start",
+  "end",
+  "style",
+  "name",
+  "marginl",
+  "marginr",
+  "marginv",
+  "effect",
+  "text",
+];
+
+function emptyAssWorkload(): AssWorkload {
+  return {
+    eventCount: 0,
+    avgActive: 0,
+    maxActive: 0,
+    charSecPerSec: 0,
+    characterSeconds: 0,
+  };
+}
+
+/**
+ * 解析 ASS 时间戳（`H:MM:SS.cc`，也兼容 1~3 位小数），返回秒；非法返回 null。
+ */
+function parseAssTime(raw: string): number | null {
+  const match = /^(\d+):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/.exec(raw.trim());
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  const seconds = Number(match[3]);
+  if (!Number.isFinite(hours) || minutes > 59 || seconds > 59) return null;
+  // ASS 的小数位是百分秒，这里统一换算成秒（1 位小数视为十分秒，3 位视为毫秒）。
+  const fraction = match[4] ? Number(match[4].padEnd(3, "0")) / 1000 : 0;
+  const time = hours * 3600 + minutes * 60 + seconds + fraction;
+  return Number.isFinite(time) ? time : null;
+}
+
+/**
+ * 统计一段 ASS 文本的可见字符数：
+ * - 去掉 `{...}` 覆盖标签（含 `\pos`、`\fs`、`\c` 等所有样式控制）；
+ * - 去掉不显示为字形的 `\N` / `\n`（换行）与 `\h`（硬空格）转义；
+ * - 其余字符（包括普通空格）按 Unicode 码点计数，emoji 等代理对记 1 个字符。
+ */
+function countVisibleCharacters(text: string): number {
+  const stripped = text.replace(/\{[^}]*\}/g, "").replace(/\\[Nnh]/g, "");
+  return Array.from(stripped).length;
+}
+
+/**
+ * 解析 ASS 中的 `Dialogue` 事件。
+ * 支持自定义 `[Events]` 的 `Format:` 列顺序与文本列中的逗号；`Comment:` 行会被忽略。
+ */
+function parseAssDialogues(assContent: string): AssDialogueEvent[] {
+  const events: AssDialogueEvent[] = [];
+  if (typeof assContent !== "string" || assContent.length === 0) return events;
+
+  let columns = DEFAULT_EVENT_COLUMNS;
+  let startIndex = columns.indexOf("start");
+  let endIndex = columns.indexOf("end");
+  let textIndex = columns.indexOf("text");
+
+  const lines = assContent.replace(/^\uFEFF/, "").split(/\r?\n/);
+  for (const rawLine of lines) {
+    const line = rawLine.trimStart();
+    if (!line) continue;
+
+    const formatMatch = /^format\s*:(.*)$/i.exec(line);
+    if (formatMatch) {
+      const names = formatMatch[1].split(",").map((part) => part.trim().toLowerCase());
+      const nextStart = names.indexOf("start");
+      const nextEnd = names.indexOf("end");
+      const nextText = names.indexOf("text");
+      // 只采纳真正包含 Start/End/Text 的事件格式行，忽略样式区的 Format。
+      if (nextStart !== -1 && nextEnd !== -1 && nextText !== -1) {
+        columns = names;
+        startIndex = nextStart;
+        endIndex = nextEnd;
+        textIndex = nextText;
+      }
+      continue;
+    }
+
+    if (!/^dialogue\s*:/i.test(line)) continue;
+
+    const payload = line.slice(line.indexOf(":") + 1).replace(/^\s+/, "");
+    const fields = payload.split(",");
+    if (fields.length <= startIndex || fields.length <= endIndex) continue;
+
+    const start = parseAssTime(fields[startIndex]);
+    const end = parseAssTime(fields[endIndex]);
+    if (start === null || end === null) continue;
+    // 起点不早于 0；结束时间必须晚于开始时间，零时长 / 倒置的坏数据直接跳过。
+    if (start < 0 || end <= start) continue;
+
+    let text = "";
+    if (textIndex < fields.length) {
+      // ASS 规定 Text 为最后一列且自身可以包含逗号；非标准格式时只取对应列。
+      text =
+        textIndex === columns.length - 1
+          ? fields.slice(textIndex).join(",")
+          : fields[textIndex];
+    }
+
+    events.push({ start, end, characters: countVisibleCharacters(text) });
+  }
+
+  return events;
+}
+
+/**
+ * 分析 ASS 弹幕负载。
+ *
+ * @param assContent ASS 文件内容
+ * @param duration 用于统计的视频时长（秒）。传入时所有事件都会裁剪到 `[0, duration]`，
+ *   完全落在窗口外的事件不计入 `eventCount`；不传时时间窗取最后一个事件的结束时间。
+ * @returns 负载统计；非法输入或无有效事件时返回全 0 的统计。
+ */
+export function analyzeAssWorkload(assContent: string, duration?: number): AssWorkload {
+  const events = parseAssDialogues(assContent);
+  if (events.length === 0) return emptyAssWorkload();
+
+  let windowEnd = 0;
+  if (typeof duration === "number") {
+    if (!Number.isFinite(duration) || duration <= 0) return emptyAssWorkload();
+    windowEnd = duration;
+  } else {
+    for (const event of events) {
+      if (event.end > windowEnd) windowEnd = event.end;
+    }
+  }
+  if (!Number.isFinite(windowEnd) || windowEnd <= 0) return emptyAssWorkload();
+
+  type SweepPoint = { time: number; delta: number };
+  const sweep: SweepPoint[] = [];
+  let eventCount = 0;
+  let activeSeconds = 0;
+  let characterSeconds = 0;
+
+  for (const event of events) {
+    const start = Math.max(0, event.start);
+    const end = Math.min(windowEnd, event.end);
+    if (end <= start) continue;
+    eventCount += 1;
+    activeSeconds += end - start;
+    characterSeconds += (end - start) * event.characters;
+    sweep.push({ time: start, delta: 1 }, { time: end, delta: -1 });
+  }
+
+  if (eventCount === 0) return emptyAssWorkload();
+
+  // 同一时刻先处理结束（-1）再处理开始（+1），首尾相接的事件不算重叠。
+  sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
+  let active = 0;
+  let maxActive = 0;
+  for (const point of sweep) {
+    active += point.delta;
+    if (active > maxActive) maxActive = active;
+  }
+
+  return {
+    eventCount,
+    avgActive: activeSeconds / windowEnd,
+    maxActive,
+    charSecPerSec: characterSeconds / windowEnd,
+    characterSeconds,
+  };
+}
+
+/**
+ * 解析 `ffprobe ... -show_entries frame=best_effort_timestamp_time -of csv=p=0` 的输出。
+ *
+ * 兼容：
+ * - LF / CRLF 换行、空行、首尾空白；
+ * - 带逗号的 CSV 行（如 `0.000000,` 或 `frame,0.000000`）：取该行第一个有限数值；
+ * - `N/A` 等非数值行直接跳过。
+ *
+ * @returns 升序且去重后的关键帧时间（秒）；非法输入返回空数组。
+ */
+export function parseKeyframeTimes(ffprobeStdout: string): number[] {
+  if (typeof ffprobeStdout !== "string" || ffprobeStdout.length === 0) return [];
+
+  const times: number[] = [];
+  for (const rawLine of ffprobeStdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let value: number | null = null;
+    for (const token of line.split(",")) {
+      const trimmed = token.trim();
+      if (!trimmed) continue;
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) {
+        value = parsed;
+        break;
+      }
+    }
+    if (value !== null) times.push(value);
+  }
+
+  times.sort((a, b) => a - b);
+  const unique: number[] = [];
+  for (const time of times) {
+    if (unique.length === 0 || time !== unique[unique.length - 1]) unique.push(time);
+  }
+  return unique;
+}
+
+/**
+ * 根据关键帧时间规划并行渲染分段。
+ *
+ * 规则：
+ * - 只考虑时间线范围内（不早于 0、不晚于 `duration`）的关键帧；`startTime` 之前更早的关键帧被忽略；
+ * - 取第一个不早于 `startTime - 0.25s` 的关键帧作为锚点（首关键帧），它与 `startTime` 的绝对差
+ *   必须 `<= 0.25s`，否则返回 null；
+ * - 段数从 `min(maxSegments, 关键帧数 - 1)` 开始尝试；内部边界按“当前起点 + 剩余时长 / 剩余段数”
+ *   取最近的关键帧（距离相同时取更早的），使各段尽量均匀；最后一段的结束时间恒为 `duration`；
+ * - 任一段时长小于 `minSegmentDuration` 时减少段数重新规划；不足 2 段时返回 null。
+ *
+ * @returns 分段计划；输入非法、关键帧不足、首关键帧偏差过大或无法满足最小时长时返回 null。
+ */
+export function planParallelSegments(
+  options: PlanParallelSegmentsOptions,
+): ParallelSegments | null {
+  if (!options || typeof options !== "object") return null;
+  const { duration, startTime, keyframeTimes, maxSegments } = options;
+
+  if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) return null;
+  if (typeof startTime !== "number" || !Number.isFinite(startTime) || startTime < 0) return null;
+  if (startTime >= duration) return null;
+  if (typeof maxSegments !== "number" || !Number.isFinite(maxSegments)) return null;
+  const segmentLimit = Math.floor(maxSegments);
+  if (segmentLimit < 2) return null;
+  if (!Array.isArray(keyframeTimes)) return null;
+
+  const minSegmentDuration =
+    typeof options.minSegmentDuration === "number" &&
+    Number.isFinite(options.minSegmentDuration) &&
+    options.minSegmentDuration >= 0
+      ? options.minSegmentDuration
+      : DEFAULT_MIN_SEGMENT_DURATION;
+
+  // 清洗关键帧：只保留有限数值，升序并去除重复（含浮点噪声级别的重复）。
+  const sorted = keyframeTimes
+    .filter((time): time is number => typeof time === "number" && Number.isFinite(time))
+    .sort((a, b) => a - b);
+  const unique: number[] = [];
+  for (const time of sorted) {
+    if (unique.length === 0 || time - unique[unique.length - 1] > EPSILON) unique.push(time);
+  }
+
+  // 锚点：第一个落在 [max(0, startTime - 0.25), ...] 内的关键帧。
+  const earliest = Math.max(0, startTime - KEYFRAME_TOLERANCE);
+  const anchorIndex = unique.findIndex((time) => time >= earliest);
+  if (anchorIndex === -1) return null;
+  const anchor = unique[anchorIndex];
+  if (Math.abs(anchor - startTime) > KEYFRAME_TOLERANCE + EPSILON) return null;
+  if (anchor >= duration) return null;
+
+  // 参与规划的关键帧（含恰好在 duration 处的关键帧）与可用作段起点的关键帧。
+  const relevant = unique.filter((time) => time >= anchor && time <= duration);
+  const candidates = relevant.filter((time) => time < duration);
+  if (candidates.length === 0 || candidates[0] !== anchor) return null;
+
+  // 段数上限：maxSegments、关键帧数 - 1、可用起点数三者的最小值。
+  const maxSegmentCount = Math.min(
+    segmentLimit,
+    relevant.length - 1,
+    candidates.length,
+  );
+  if (maxSegmentCount < 2) return null;
+
+  // 从最多段数开始尝试，不满足最小时长就减少段数。
+  for (let segmentCount = maxSegmentCount; segmentCount >= 2; segmentCount--) {
+    const starts: number[] = [anchor];
+    let previousIndex = 0;
+
+    // 选取 segmentCount - 1 个内部起点（关键帧），使各段尽量均匀：
+    // 每次以“当前起点 + 剩余时长 / 剩余段数”为目标时间，取最近的关键帧。
+    for (let k = 1; k < segmentCount; k++) {
+      const previousStart = starts[k - 1];
+      const target = previousStart + (duration - previousStart) / (segmentCount - k + 1);
+      // 给剩余的边界预留足够的关键帧。
+      const maxIndex = candidates.length - (segmentCount - k);
+      let bestIndex = previousIndex + 1;
+      let bestDistance = Math.abs(candidates[bestIndex] - target);
+      for (let index = previousIndex + 2; index <= maxIndex; index++) {
+        const distance = Math.abs(candidates[index] - target);
+        // 只有严格更近才替换，距离相同时保留更早的关键帧。
+        if (distance < bestDistance - EPSILON) {
+          bestDistance = distance;
+          bestIndex = index;
+        }
+      }
+      starts.push(candidates[bestIndex]);
+      previousIndex = bestIndex;
+    }
+
+    const ends: number[] = [];
+    const durations: number[] = [];
+    for (let i = 0; i < segmentCount; i++) {
+      const end = i === segmentCount - 1 ? duration : starts[i + 1];
+      ends.push(end);
+      durations.push(end - starts[i]);
+    }
+
+    if (durations.every((value) => value > 0 && value + EPSILON >= minSegmentDuration)) {
+      return { starts, ends, durations };
+    }
+  }
+
+  return null;
+}
