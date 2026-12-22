@@ -65,6 +65,8 @@ export interface ParallelWorkerTiming {
   startedAtIso: string;
   finishedAtIso: string;
   elapsedMs: number;
+  /** Final encoded frame count reported by FFmpeg's progress protocol. */
+  frameCount: number;
 }
 
 type WorkerState = {
@@ -72,6 +74,7 @@ type WorkerState = {
   index: number;
   child?: ReturnType<typeof spawn>;
   progressSeconds: number;
+  frameCount: number;
   done: boolean;
   startedAtIso?: string;
   startedMonotonicNs?: bigint;
@@ -114,6 +117,7 @@ export class ParallelFFmpegTask extends AbstractTask {
       spec,
       index,
       progressSeconds: 0,
+      frameCount: 0,
       done: false,
     }));
     this.progress = 0;
@@ -239,6 +243,7 @@ export class ParallelFFmpegTask extends AbstractTask {
             startedAtIso: worker.startedAtIso,
             finishedAtIso: new Date().toISOString(),
             elapsedMs: Number(process.hrtime.bigint() - worker.startedMonotonicNs) / 1_000_000,
+            frameCount: worker.frameCount,
           };
         }
         if (error) reject(error);
@@ -286,6 +291,11 @@ export class ParallelFFmpegTask extends AbstractTask {
     if (separator === -1) return;
     const key = line.slice(0, separator).trim();
     const value = line.slice(separator + 1).trim();
+    if (key === "frame") {
+      const frames = Number(value);
+      if (Number.isSafeInteger(frames) && frames >= 0) worker.frameCount = frames;
+      return;
+    }
     if (key !== "out_time_us" && key !== "out_time_ms") return;
     const rawMicroseconds = Number(value);
     if (!Number.isFinite(rawMicroseconds)) return;
