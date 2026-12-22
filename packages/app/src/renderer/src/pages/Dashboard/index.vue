@@ -332,13 +332,6 @@
             </strong>
             <span>{{ item.clipCount }} 个录制片段</span>
           </div>
-          <button
-            type="button"
-            class="leaderboard-open"
-            @click="router.push({ name: 'streamerDetail', query: { recorderId: String(item.streamerId) } })"
-          >
-            查看
-          </button>
         </div>
       </div>
     </n-card>
@@ -553,7 +546,20 @@ type LeaderboardOrder =
   | "totalDanmaNum"
   | "totalInteractNum";
 
-const leaderboard = ref<recordHistoryApi.StreamerLeaderboardItem[]>([]);
+type DashboardLeaderboardItem = {
+  streamerId: number;
+  name: string;
+  platform: string;
+  roomId: string;
+  sessionCount: number;
+  clipCount: number;
+  totalDuration: number;
+  totalDanmaNum: number;
+  totalInteractNum: number;
+  lastRecordTime: number | null;
+};
+
+const leaderboard = ref<DashboardLeaderboardItem[]>([]);
 const leaderboardLoading = ref(false);
 const leaderboardError = ref("");
 const leaderboardRange = ref<"7" | "30" | "90" | "all">("30");
@@ -1068,14 +1074,6 @@ const navigateToQueue = () => {
     color: var(--text-secondary);
     font-size: 12px;
   }
-}
-
-.leaderboard-open {
-  border: 0;
-  background: transparent;
-  color: var(--primary-color);
-  cursor: pointer;
-  font: inherit;
 }
 
 @media (max-width: 720px) {
