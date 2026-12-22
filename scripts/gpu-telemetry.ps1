@@ -1,3 +1,18 @@
+function Get-BenchmarkPhaseTimingSummary($Tier) {
+  $workerBatchMedianMs = $null
+  $concatMedianMs = $null
+  if ($null -ne $Tier -and $null -ne $Tier.phaseTimingSummary) {
+    $workerBatch = $Tier.phaseTimingSummary.'worker-batch'
+    $concat = $Tier.phaseTimingSummary.concat
+    if ($null -ne $workerBatch) { $workerBatchMedianMs = $workerBatch.medianMs }
+    if ($null -ne $concat) { $concatMedianMs = $concat.medianMs }
+  }
+  return [pscustomobject]@{
+    workerBatchMedianMs = $workerBatchMedianMs
+    concatMedianMs = $concatMedianMs
+  }
+}
+
 function Assert-BenchmarkReportCompleteness(
   $Report,
   [int]$ExpectedRunCount = 3,
