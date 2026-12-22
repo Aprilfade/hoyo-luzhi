@@ -106,14 +106,14 @@ try {
         $hotPath = $hot
       }
 
-      $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+      $stamp = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), ([guid]::NewGuid().ToString("N").Substring(0, 8))
       $report = Join-Path $ReportDirectory "$caseName-$runMode-$stamp.json"
       $env:BILI_E2E = "1"
       $env:BILI_E2E_BENCHMARK = "1"
       $env:BILI_E2E_VIDEO = $video
       $env:BILI_E2E_ASS = $ass
       $env:BILI_E2E_HOT = $hotPath
-      $env:BILI_E2E_OUTPUT = Join-Path $ReportDirectory "$caseName-$runMode-output.mp4"
+      $env:BILI_E2E_OUTPUT = Join-Path $ReportDirectory "$caseName-$runMode-$stamp-output.mp4"
       $env:BILI_E2E_FFMPEG = $FfmpegPath
       $env:BILI_E2E_FFPROBE = $FfprobePath
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
@@ -135,6 +135,9 @@ try {
       $env:BILI_E2E_SYSTEM_INFO = $systemInfo | ConvertTo-Json -Depth 6 -Compress
       $telemetryPath = Join-Path $ReportDirectory "$caseName-$runMode-$stamp-gpu.csv"
       $telemetryProcess = $null
+      $telemetryStarted = $false
+      $telemetryExitedUnexpectedly = $false
+      $telemetryExitCode = 0
 
       Write-Host ""
       Write-Host "=== $caseName / $runMode ==="
@@ -151,14 +154,28 @@ try {
           "--loop=1"
         )
         $telemetryProcess = Start-Process -FilePath $nvidiaSmi.Source -ArgumentList $telemetryArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $telemetryPath
+        $telemetryStarted = $true
         Start-Sleep -Milliseconds 500
+        if ($telemetryProcess.HasExited) {
+          $telemetryExitedUnexpectedly = $true
+          $telemetryExitCode = $telemetryProcess.ExitCode
+          throw "nvidia-smi telemetry process exited during startup (exit code $telemetryExitCode)."
+        }
         pnpm exec vitest run test/task/parallelBurnE2E.test.ts -t "真实 FFmpeg 压制性能对照"
         $benchmarkExitCode = $LASTEXITCODE
       } finally {
-        if ($telemetryProcess -and -not $telemetryProcess.HasExited) {
-          Stop-Process -Id $telemetryProcess.Id -Force -ErrorAction SilentlyContinue
-          $telemetryProcess.WaitForExit()
+        if ($telemetryProcess) {
+          if (-not $telemetryProcess.HasExited) {
+            Stop-Process -Id $telemetryProcess.Id -Force -ErrorAction SilentlyContinue
+            $telemetryProcess.WaitForExit()
+          } else {
+            $telemetryExitedUnexpectedly = $true
+            $telemetryExitCode = $telemetryProcess.ExitCode
+          }
         }
+      }
+      if ($telemetryExitedUnexpectedly) {
+        throw "nvidia-smi telemetry process exited before the harness stopped it (exit code $telemetryExitCode). The benchmark report is not accepted."
       }
       if ($benchmarkExitCode -ne 0) {
         throw "Burn benchmark failed for $caseName / $runMode."
@@ -197,10 +214,17 @@ try {
         }
       }
 
+      $validSampleCount = @($gpuRows | Where-Object { $null -ne $_.timestampUtc }).Count
+      $telemetryProcessStatus = Get-GpuTelemetryProcessStatus $telemetryStarted $telemetryExitedUnexpectedly $telemetryExitCode (Test-Path -LiteralPath $telemetryPath -PathType Leaf) $validSampleCount
+      if ($telemetryProcessStatus.status -ne "stopped-by-harness") {
+        throw "GPU telemetry is incomplete ($($telemetryProcessStatus.status)); refusing to accept benchmark results."
+      }
+
       # Keep the environment-wide rollup, but also attach telemetry to each timed encode.
       $environmentTelemetry = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
       $environmentTelemetry["invalidTimestampCount"] = $invalidTimestampCount
       $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $environmentTelemetry -Force
+      $result.environment | Add-Member -NotePropertyName gpuTelemetryProcess -NotePropertyValue $telemetryProcessStatus -Force
 
       Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
       Add-GpuTelemetryToSamples @($result.serial) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
