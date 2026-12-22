@@ -160,22 +160,39 @@ try {
         $samples = @(Import-Csv -LiteralPath $telemetryPath -Header @(
           "timestamp", "powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB",
           "graphicsClockMHz", "memoryClockMHz", "temperatureC"
-        ) | Where-Object { $_.gpuUtilizationPercent -match "^\d+(\.\d+)?$" })
+        ) | ForEach-Object {
+          foreach ($field in @("powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB", "graphicsClockMHz", "memoryClockMHz", "temperatureC")) {
+            if ($null -ne $_.$field) { $_.$field = $_.$field.Trim() }
+          }
+          $_
+        } | Where-Object { $_.gpuUtilizationPercent -match "^\d+(\.\d+)?$" })
         if ($samples.Count -gt 0) {
           $gpuUtil = @($samples | ForEach-Object { [double]$_.gpuUtilizationPercent })
           $power = @($samples | Where-Object { $_.powerDrawW -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.powerDrawW })
           $vram = @($samples | Where-Object { $_.memoryUsedMiB -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.memoryUsedMiB })
           $clocks = @($samples | Where-Object { $_.graphicsClockMHz -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.graphicsClockMHz })
           $temps = @($samples | Where-Object { $_.temperatureC -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.temperatureC })
+          $maxPowerDraw = $null
+          $averagePowerDraw = $null
+          $maxVramUsed = $null
+          $maxGraphicsClock = $null
+          $maxTemperature = $null
+          if ($power.Count) {
+            $maxPowerDraw = ($power | Measure-Object -Maximum).Maximum
+            $averagePowerDraw = [math]::Round(($power | Measure-Object -Average).Average, 2)
+          }
+          if ($vram.Count) { $maxVramUsed = ($vram | Measure-Object -Maximum).Maximum }
+          if ($clocks.Count) { $maxGraphicsClock = ($clocks | Measure-Object -Maximum).Maximum }
+          if ($temps.Count) { $maxTemperature = ($temps | Measure-Object -Maximum).Maximum }
           $telemetrySummary = [ordered]@{
             sampleCount = $samples.Count
             maxGpuUtilizationPercent = ($gpuUtil | Measure-Object -Maximum).Maximum
             averageGpuUtilizationPercent = [math]::Round(($gpuUtil | Measure-Object -Average).Average, 2)
-            maxPowerDrawW = if ($power.Count) { ($power | Measure-Object -Maximum).Maximum } else { $null }
-            averagePowerDrawW = if ($power.Count) { [math]::Round(($power | Measure-Object -Average).Average, 2) } else { $null }
-            maxVramUsedMiB = if ($vram.Count) { ($vram | Measure-Object -Maximum).Maximum } else { $null }
-            maxGraphicsClockMHz = if ($clocks.Count) { ($clocks | Measure-Object -Maximum).Maximum } else { $null }
-            maxTemperatureC = if ($temps.Count) { ($temps | Measure-Object -Maximum).Maximum } else { $null }
+            maxPowerDrawW = $maxPowerDraw
+            averagePowerDrawW = $averagePowerDraw
+            maxVramUsedMiB = $maxVramUsed
+            maxGraphicsClockMHz = $maxGraphicsClock
+            maxTemperatureC = $maxTemperature
             samplesCsv = [System.IO.Path]::GetFileName($telemetryPath)
           }
           $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $telemetrySummary -Force
