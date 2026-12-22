@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch, useHistoryStore } from "../src/renderer/src/stores/segmentHistory";
+import { reconcileNextSegmentIndex, reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch, useHistoryStore } from "../src/renderer/src/stores/segmentHistory";
 
 describe("segment history", () => {
   it("restores snapshots through undo and redo without sharing mutable objects", () => {
@@ -207,6 +207,22 @@ describe("batch import history seeding", () => {
     expect(history.state.value).toEqual(existingProject);
     history.redo();
     expect(history.state.value).toEqual(importedProject);
+  });
+});
+
+describe("segment index allocator reconciliation", () => {
+  it("does not reuse indexes after undoing an added segment", () => {
+    expect(
+      reconcileNextSegmentIndex(2, [{ index: 0 }, { index: 1 }]),
+    ).toBe(2);
+  });
+
+  it("recovers the next index after undoing a clear operation", () => {
+    expect(reconcileNextSegmentIndex(0, [{ index: 0 }, { index: 1 }, { index: 2 }])).toBe(3);
+  });
+
+  it("keeps the allocator monotonic when redoing an older snapshot", () => {
+    expect(reconcileNextSegmentIndex(5, [{ index: 0 }])).toBe(5);
   });
 });
 
