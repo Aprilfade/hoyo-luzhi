@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileSelectedSegmentId, seedHistoryForBatch, useHistoryStore } from "../src/renderer/src/stores/segmentHistory";
+import { reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch, useHistoryStore } from "../src/renderer/src/stores/segmentHistory";
 
 describe("segment history", () => {
   it("restores snapshots through undo and redo without sharing mutable objects", () => {
@@ -54,6 +54,39 @@ describe("segment history", () => {
   });
 });
 
+
+
+describe("project load history baseline", () => {
+  it("replaces stale project history with one complete loaded snapshot", () => {
+    const history = useHistoryStore<{ id: string }[]>({ limit: 30 });
+    const previousProject = [{ id: "previous-a" }, { id: "previous-b" }];
+    const loadedProject = [{ id: "loaded-a" }, { id: "loaded-b" }, { id: "loaded-c" }];
+    const importedProject = [...loadedProject, { id: "chapter-1" }];
+
+    history.add(previousProject);
+    history.add([{ id: "partially-loaded" }]);
+
+    resetHistoryForProjectLoad(history, loadedProject);
+    history.add(importedProject);
+
+    expect(history.history).toHaveLength(2);
+    history.undo();
+    expect(history.state.value).toEqual(loadedProject);
+    history.redo();
+    expect(history.state.value).toEqual(importedProject);
+  });
+
+  it("does not leave snapshots from a previous project after loading an empty project", () => {
+    const history = useHistoryStore<{ id: string }[]>({ limit: 30 });
+    history.add([{ id: "previous-project" }]);
+
+    resetHistoryForProjectLoad(history, []);
+
+    expect(history.history).toEqual([[]]);
+    history.undo();
+    expect(history.state.value).toEqual([]);
+  });
+});
 
 describe("batch import history seeding", () => {
   it("makes a batch imported into an empty project undoable back to empty", () => {
