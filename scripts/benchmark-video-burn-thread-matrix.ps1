@@ -83,14 +83,18 @@ foreach ($threads in $threadValues) {
     $benchmarkArguments.IncludeHotProgress = $true
   }
 
+  # The child script is invoked in-process and explicitly throws for every
+  # failed native benchmark command. $LASTEXITCODE is process-global state and
+  # may contain a stale value from an earlier nvidia-smi / pnpm invocation;
+  # do not use it as the success signal for a PowerShell script invocation.
   & $benchmarkScript @benchmarkArguments
-  if ($LASTEXITCODE -ne 0) {
-    throw "GPU benchmark failed for encoderThreads=$threads (exit code $LASTEXITCODE)."
-  }
 
   $reports = @(Get-ChildItem -LiteralPath $threadDirectory -Filter "*.json" -File)
-  if ($reports.Count -eq 0) {
-    throw "No benchmark reports were produced for encoderThreads=$threads."
+  $expectedCases = if ($Case -eq "both") { 2 } else { 1 }
+  $expectedRunModes = if ($IncludeHotProgress) { 2 } else { 1 }
+  $expectedReportCount = $expectedCases * $expectedRunModes
+  if ($reports.Count -ne $expectedReportCount) {
+    throw "Expected $expectedReportCount benchmark reports for encoderThreads=$threads, found $($reports.Count)."
   }
 
   foreach ($reportFile in $reports) {
