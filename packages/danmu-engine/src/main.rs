@@ -1,4 +1,4 @@
-use bililive_danmu_engine::{gen_danmu_args, process_danmu_offset, visit_xml_events};
+use bililive_danmu_engine::{gen_danmu_args, parse_xml_metadata, process_danmu_offset, visit_xml_events};
 use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -115,6 +115,16 @@ fn main() {
         "genDanmuArgs" => {
             let args = gen_danmu_args(&mut request);
             Some(json!({ "args": args, "effectiveConfig": request }))
+        }
+        "parseXmlMetadata" => {
+            let file = open_xml_input(&request);
+            match parse_xml_metadata(BufReader::new(file)) {
+                Ok(metadata) => Some(metadata.to_json()),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(2);
+                }
+            }
         }
         "parseXmlStream" => {
             let file = open_xml_input(&request);
