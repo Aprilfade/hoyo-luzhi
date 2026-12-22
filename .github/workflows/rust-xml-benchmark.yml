@@ -1,6 +1,11 @@
 name: Rust XML performance profile
 
 on:
+  push:
+    branches:
+      - feat/rust-danmu-engine-phase1
+    paths:
+      - ".github/workflows/rust-xml-benchmark.yml"
   workflow_dispatch:
     inputs:
       raw_payload_bytes:
@@ -51,7 +56,7 @@ jobs:
           NODE_OPTIONS: --max-old-space-size=6144
           DANMU_RUST_ENGINE_PATH: ../../packages/danmu-engine/target/release/danmu-engine.exe
           DANMU_XML_BENCH_ITERATIONS: "3"
-          DANMU_XML_BENCH_RAW_BYTES: ${{ inputs.raw_payload_bytes }}
+          DANMU_XML_BENCH_RAW_BYTES: ${{ inputs.raw_payload_bytes || '16' }}
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
