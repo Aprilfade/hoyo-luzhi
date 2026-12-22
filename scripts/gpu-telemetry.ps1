@@ -79,12 +79,27 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
   if ($null -ne $UniformStats.gpuPeakVramMiB.median -and $null -ne $WorkloadStats.gpuPeakVramMiB.median) {
     $vramDelta = [math]::Round(($WorkloadStats.gpuPeakVramMiB.median - $UniformStats.gpuPeakVramMiB.median), 3)
   }
+  $utilizationDelta = $null
+  if ($null -ne $UniformStats.gpuAverageUtilizationPercent.median -and $null -ne $WorkloadStats.gpuAverageUtilizationPercent.median) {
+    $utilizationDelta = [math]::Round(($WorkloadStats.gpuAverageUtilizationPercent.median - $UniformStats.gpuAverageUtilizationPercent.median), 3)
+  }
+  $graphicsClockDelta = $null
+  if ($null -ne $UniformStats.gpuAverageGraphicsClockMHz.median -and $null -ne $WorkloadStats.gpuAverageGraphicsClockMHz.median) {
+    $graphicsClockDelta = [math]::Round(($WorkloadStats.gpuAverageGraphicsClockMHz.median - $UniformStats.gpuAverageGraphicsClockMHz.median), 3)
+  }
+  $memoryClockDelta = $null
+  if ($null -ne $UniformStats.gpuAverageMemoryClockMHz.median -and $null -ne $WorkloadStats.gpuAverageMemoryClockMHz.median) {
+    $memoryClockDelta = [math]::Round(($WorkloadStats.gpuAverageMemoryClockMHz.median - $UniformStats.gpuAverageMemoryClockMHz.median), 3)
+  }
   if ($comparisonStatus -ne "comparable") {
     $elapsedDelta = $null
     $elapsedDeltaPercent = $null
     $powerDelta = $null
     $temperatureDelta = $null
     $vramDelta = $null
+    $utilizationDelta = $null
+    $graphicsClockDelta = $null
+    $memoryClockDelta = $null
   }
   return [ordered]@{
     status = $comparisonStatus
@@ -100,6 +115,9 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
     elapsedMedianDeltaMs = $elapsedDelta
     elapsedMedianDeltaPercent = $elapsedDeltaPercent
     gpuAveragePowerMedianDeltaW = $powerDelta
+    gpuAverageUtilizationMedianDeltaPercent = $utilizationDelta
+    gpuAverageGraphicsClockMedianDeltaMHz = $graphicsClockDelta
+    gpuAverageMemoryClockMedianDeltaMHz = $memoryClockDelta
     gpuPeakTemperatureMedianDeltaC = $temperatureDelta
     gpuPeakVramMedianDeltaMiB = $vramDelta
     uniformReliability = $UniformStats.reliabilityStatus
@@ -148,8 +166,12 @@ function Get-BenchmarkRunTelemetryStats($Samples) {
     runCountStatus = if ($items.Count -ge 3) { "sufficient-runs" } else { "insufficient-runs" }
     reliabilityStatus = $reliabilityStatus
     elapsedMs = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.elapsedMs })
+    gpuAverageUtilizationPercent = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageGpuUtilizationPercent })
+    gpuPeakUtilizationPercent = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.maxGpuUtilizationPercent })
     gpuAveragePowerW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averagePowerDrawW })
     gpuPeakPowerW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.maxPowerDrawW })
+    gpuAverageGraphicsClockMHz = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageGraphicsClockMHz })
+    gpuAverageMemoryClockMHz = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageMemoryClockMHz })
     gpuAverageTemperatureC = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageTemperatureC })
     gpuPeakTemperatureC = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.maxTemperatureC })
     gpuAverageVramMiB = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averageVramUsedMiB })
