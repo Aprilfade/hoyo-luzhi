@@ -46,6 +46,14 @@ export function useHistoryStore<T>({ limit }: { limit: number }) {
   return { state, add, undo, redo, clear, isEmpty, history };
 }
 
+/** Seed the pre-import state only when a batch is the first history operation. */
+export function seedHistoryForBatch<T>(
+  history: Pick<ReturnType<typeof useHistoryStore<T>>, "isEmpty" | "add">,
+  currentState: T,
+): void {
+  if (history.isEmpty()) history.add(currentState);
+}
+
 /** Preserve a selected segment only while its ID exists in the restored state. */
 export function reconcileSelectedSegmentId<T extends { id: string }>(
   segments: T[],
