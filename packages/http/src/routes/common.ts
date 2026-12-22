@@ -253,7 +253,9 @@ router.post("/readLLC", async (ctx) => {
   ctx.body = content;
 });
 router.post("/readJson", async (ctx) => {
-  const { filepath } = ctx.request.body as { filepath: string };
+  const body = ctx.request.body;
+  const filepath =
+    body && typeof body === "object" ? (body as { filepath?: unknown }).filepath : undefined;
   if (typeof filepath !== "string" || !filepath.toLowerCase().endsWith(".json")) {
     ctx.status = 400;
     ctx.body = "仅允许读取 JSON 文件";
@@ -261,7 +263,18 @@ router.post("/readJson", async (ctx) => {
   }
 
   const maxBytes = 20 * 1024 * 1024;
-  const fileHandle = await fs.promises.open(filepath, "r");
+  let fileHandle: Awaited<ReturnType<typeof fs.promises.open>>;
+  try {
+    fileHandle = await fs.promises.open(filepath, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      ctx.status = 400;
+      ctx.body = "文件不存在";
+      return;
+    }
+    throw error;
+  }
+
   try {
     const stat = await fileHandle.stat();
     if (!stat.isFile()) {
