@@ -269,7 +269,7 @@ pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.t
 $env:BILI_E2E_WORKER_COUNTS = "2,4,6,8"
 ```
 
-边界：当前对照固定 NVENC、5000k VBR、preset p1；encoder threads 默认 6，但可通过 `-EncoderThreads` / `BILI_E2E_ENCODER_THREADS` 在 1–32 范围内配置。worker 上限矩阵已覆盖；分段时长、编码器和 GPU 解码参数矩阵仍未覆盖。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
+边界：当前对照固定 NVENC、5000k VBR、preset p1；并行线程预算默认 6，可通过 `-EncoderThreadBudget` / `BILI_E2E_ENCODER_THREAD_BUDGET` 在 1–32 范围内配置，再按实际 Worker 数分配。worker 上限矩阵已覆盖；分段时长、编码器和 GPU 解码参数矩阵仍未覆盖。没有在真实 Windows GPU 机器运行并取得报告前，不更新加速比结论，也不宣称新代码带来性能提升。
 
 ### 使用私有真实录播素材运行 Windows GPU 基准
 
@@ -291,7 +291,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
 ```
 
 - 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10（10 为规划器饱和探针，不代表会启动 10 个 Worker）。
-- 可通过 `-EncoderThreads 1|2|4|6` 控制每个 FFmpeg Worker 的线程参数；默认 6，值会写入报告 `encoder.encoderThreads`。建议保持素材、worker 矩阵、编码器和功耗条件不变，分次运行 1/2/4/6，对比总耗时、Worker 拖尾、GPU 利用率与 CPU 资源，避免一次运行扩展成过大的组合矩阵。
+- 可通过 `-EncoderThreadBudget 1|2|4|6` 调整并行压制的总线程预算（默认 6），不是每个 Worker 独立线程数。当前实现按 `max(1, min(2, floor(budget / actualWorkerCount) || 1))` 分配每个 Worker 的 `-threads`；报告新增 `effectiveThreadsPerWorker`，便于确认某组测试是否真的改变了线程数。对于 4 路及以上 Worker，预算 1/2/4/6 目前都会落到每 Worker 1 线程，因此线程预算对照应重点看 2 路组；不要把预算值误读成每进程线程数。
 - `-Case normal` 跑 4 分钟普通负载；`-Case both` 跑两种负载。
 - 增加 `-IncludeHotProgress` 会为每种负载额外跑高能进度条对照，耗时会明显增加。
 - 报告输出到 `benchmark-results/video-burn/`，包含逐次耗时、实际 worker 数、输出大小和中位数。
