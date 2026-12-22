@@ -376,14 +376,20 @@ $schemaV6Report = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV6Report 3 @(4)) $true "Schema v6 report accepted"
-$phaseTimings = @(
-  @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 800 },
-  @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:01Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 200 }
-)
+function New-SamplePhaseTimings([int]$StartSecond) {
+  $sampleStart = [DateTimeOffset]::Parse("2026-12-23T09:00:00Z").AddSeconds($StartSecond)
+  $workerEnd = $sampleStart.AddMilliseconds(800)
+  $sampleFinish = $sampleStart.AddSeconds(2)
+  return @(
+    @{ phase = "worker-batch"; startedAtIso = $sampleStart.ToString("o"); finishedAtIso = $workerEnd.ToString("o"); elapsedMs = 800 },
+    @{ phase = "concat"; startedAtIso = $workerEnd.ToString("o"); finishedAtIso = $sampleFinish.ToString("o"); elapsedMs = 200 }
+  )
+}
+$phaseTimings = New-SamplePhaseTimings 0
 $schemaV7Samples = @(
   [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings },
-  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings },
-  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings }
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 2) },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 4) }
 )
 $schemaV7Tier = [pscustomobject]@{
   samples = $schemaV7Samples
@@ -422,8 +428,8 @@ $reversedPhaseSamples = @(
   [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
     phaseTimings = @(
-      $phaseTimings[0],
-      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 200 }
+      (New-SamplePhaseTimings 4)[0],
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.500Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 200 }
     )
   }
 )
@@ -446,8 +452,8 @@ $outOfWindowSamples = @(
   [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
     phaseTimings = @(
-      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T08:59:59Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 6000 },
-      $phaseTimings[1]
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T08:59:59Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 6500 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.500Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 500 }
     )
   }
 )
