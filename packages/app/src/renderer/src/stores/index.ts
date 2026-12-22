@@ -716,7 +716,7 @@ export const useSegmentStore = defineStore("segment", () => {
     rawCuts,
     addSegment,
     addSegments,
-    insertSegmentAfter
+    insertSegmentAfter,
     removeSegment,
     updateSegment,
     toggleSegment,
