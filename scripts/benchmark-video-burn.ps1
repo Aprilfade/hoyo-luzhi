@@ -211,6 +211,14 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      if ($null -eq $result.benchmarkTuning -or
+          [int]$result.benchmarkTuning.minSegmentDurationSeconds -ne $MinSegmentSeconds -or
+          [int]$result.benchmarkTuning.requestedEncoderThreads -ne $EncoderThreads) {
+        throw "Benchmark report tuning values do not match the requested harness configuration."
+      }
+      if ([int]$result.encoder.encoderThreads -ne $EncoderThreads) {
+        throw "Benchmark report encoderThreads does not match the requested harness configuration."
+      }
       [void](Assert-BenchmarkReportCompleteness $result 3 @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() }))
       $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
         case = $caseName
