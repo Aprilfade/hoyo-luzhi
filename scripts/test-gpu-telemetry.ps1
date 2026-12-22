@@ -407,6 +407,57 @@ $schemaV7Report = [pscustomobject]@{
 }
 Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV7Report 3 @(4)) $true "Schema v7 report with phase timings accepted"
 
+$schemaV8Samples = @(
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings; launchPreparationElapsedMs = 300 },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 2); launchPreparationElapsedMs = 400 },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 4); launchPreparationElapsedMs = 500 }
+)
+$schemaV8Tier = [pscustomobject]@{
+  samples = $schemaV8Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+  launchPreparationTimingSummary = @{ sampleCount = 3; medianMs = 400 }
+}
+$schemaV8Report = [pscustomobject]@{
+  schemaVersion = 8
+  parallel = [pscustomobject]@{ "4" = $schemaV8Tier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV8Tier }
+}
+Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV8Report 3 @(4)) $true "Schema v8 report with launch preparation timings accepted"
+
+$missingPreparationTier = [pscustomobject]@{
+  samples = @($schemaV8Samples[0], $schemaV8Samples[1], [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = (New-SamplePhaseTimings 4)
+  })
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+  launchPreparationTimingSummary = @{ sampleCount = 3; medianMs = 400 }
+}
+$missingPreparationReport = [pscustomobject]@{
+  schemaVersion = 8
+  parallel = [pscustomobject]@{ "4" = $missingPreparationTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV8Tier }
+}
+$missingPreparationRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $missingPreparationReport 3 @(4)) } catch { $missingPreparationRejected = $true }
+Assert-Equal $missingPreparationRejected $true "Schema v8 report missing launch preparation timing is rejected"
+
+$inconsistentPreparationTier = [pscustomobject]@{
+  samples = $schemaV8Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+  launchPreparationTimingSummary = @{ sampleCount = 3; medianMs = 999 }
+}
+$inconsistentPreparationReport = [pscustomobject]@{
+  schemaVersion = 8
+  parallel = [pscustomobject]@{ "4" = $inconsistentPreparationTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV8Tier }
+}
+$inconsistentPreparationRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $inconsistentPreparationReport 3 @(4)) } catch { $inconsistentPreparationRejected = $true }
+Assert-Equal $inconsistentPreparationRejected $true "Schema v8 report with inconsistent launch preparation median is rejected"
+
 $missingPhaseTier = [pscustomobject]@{
   samples = @($schemaV7Samples[0], $schemaV7Samples[1], [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
