@@ -14,6 +14,9 @@ param(
 
   [string]$WorkerCounts = "2,4,6,8,10",
 
+  [ValidateRange(2, 32)]
+  [int]$CudaDecodeWorkerLimit = 8,
+
   [ValidateRange(1, 32)]
   [int]$EncoderThreadBudget = 6,
 
@@ -27,6 +30,11 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $fixtureRoot = (Resolve-Path $FixtureRoot).Path
 $FfmpegPath = (Resolve-Path $FfmpegPath).Path
 $FfprobePath = (Resolve-Path $FfprobePath).Path
+
+$normalizedWorkerCounts = @($WorkerCounts -split "," | ForEach-Object { $_.Trim() })
+if ($normalizedWorkerCounts -notcontains "$CudaDecodeWorkerLimit") {
+  throw "CudaDecodeWorkerLimit ($CudaDecodeWorkerLimit) must be included in WorkerCounts ($WorkerCounts)."
+}
 
 # This benchmark is intentionally scoped to the user's NVIDIA RTX 4060 Laptop GPU (8 GB).
 $nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
@@ -117,6 +125,7 @@ try {
       $env:BILI_E2E_FFMPEG = $FfmpegPath
       $env:BILI_E2E_FFPROBE = $FfprobePath
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
+      $env:BILI_E2E_CUDA_DECODE_WORKER_LIMIT = "$CudaDecodeWorkerLimit"
       $env:BILI_E2E_ENCODER_THREAD_BUDGET = "$EncoderThreadBudget"
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
@@ -142,6 +151,7 @@ try {
       Write-Host "Video: $video"
       Write-Host "ASS: $ass"
       Write-Host "Workers: $WorkerCounts"
+      Write-Host "CUDA decode worker limit: $CudaDecodeWorkerLimit"
       Write-Host "Encoder thread budget: $EncoderThreadBudget"
       Write-Host "Report: $report"
 
@@ -260,6 +270,7 @@ try {
   Remove-Item Env:BILI_E2E_FFMPEG -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_FFPROBE -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_CUDA_DECODE_WORKER_LIMIT -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_GPU_INFO -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_SYSTEM_INFO -ErrorAction SilentlyContinue
