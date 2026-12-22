@@ -262,6 +262,11 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       )) as { streams?: Array<{ start_time?: string }> };
       const videoStartTime = Number(sourceProbe.streams?.[0]?.start_time ?? 0) || 0;
       const keyframeTimes = probeKeyframes(video);
+      const alignedAssWindows = assWindows.map((window) => ({
+        ...window,
+        start: window.start + videoStartTime,
+        end: window.end + videoStartTime,
+      }));
       const segmentPlanningComparison = Object.fromEntries(
         workerCounts.map((workerLimit) => {
           const planOptions = {
@@ -272,15 +277,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             minSegmentDuration: 3,
           };
           const uniform = planParallelSegments(planOptions);
-          const balanced = planParallelSegmentsByWorkload(planOptions, assWindows);
+          const balanced = planParallelSegmentsByWorkload(planOptions, alignedAssWindows);
           return [
             String(workerLimit),
             {
               uniform: uniform
-                ? summarizeSegmentWork(uniform.starts, uniform.ends, assWindows)
+                ? summarizeSegmentWork(uniform.starts, uniform.ends, alignedAssWindows)
                 : null,
               workloadBalanced: balanced
-                ? summarizeSegmentWork(balanced.starts, balanced.ends, assWindows)
+                ? summarizeSegmentWork(balanced.starts, balanced.ends, alignedAssWindows)
                 : null,
               uniformBoundaries: uniform?.starts ?? null,
               workloadBalancedBoundaries: balanced?.starts ?? null,
