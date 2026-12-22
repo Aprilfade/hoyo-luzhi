@@ -1,6 +1,9 @@
 function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
   $uniformReliable = $UniformStats.reliabilityStatus -eq "reliable"
   $workloadReliable = $WorkloadStats.reliabilityStatus -eq "reliable"
+  $uniformWorkerCountConsistent = $UniformStats.actualWorkerCount.count -gt 0 -and $UniformStats.actualWorkerCount.min -eq $UniformStats.actualWorkerCount.max
+  $workloadWorkerCountConsistent = $WorkloadStats.actualWorkerCount.count -gt 0 -and $WorkloadStats.actualWorkerCount.min -eq $WorkloadStats.actualWorkerCount.max
+  $workerCountsMatch = $uniformWorkerCountConsistent -and $workloadWorkerCountConsistent -and $UniformStats.actualWorkerCount.median -eq $WorkloadStats.actualWorkerCount.median
   $uniformElapsed = $UniformStats.elapsedMs.median
   $workloadElapsed = $WorkloadStats.elapsedMs.median
   $elapsedDelta = $null
@@ -22,7 +25,10 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
     $vramDelta = [math]::Round(($WorkloadStats.gpuPeakVramMiB.median - $UniformStats.gpuPeakVramMiB.median), 3)
   }
   return [ordered]@{
-    status = if ($uniformReliable -and $workloadReliable) { "comparable" } else { "insufficient-telemetry" }
+    status = if (-not $uniformReliable -or -not $workloadReliable) { "insufficient-telemetry" } elseif (-not $workerCountsMatch) { "worker-count-mismatch" } else { "comparable" }
+    workerCountMatch = $workerCountsMatch
+    uniformActualWorkerCount = $UniformStats.actualWorkerCount.median
+    workloadActualWorkerCount = $WorkloadStats.actualWorkerCount.median
     comparison = "workload-balanced-minus-uniform"
     elapsedMedianDeltaMs = $elapsedDelta
     elapsedMedianDeltaPercent = $elapsedDeltaPercent
