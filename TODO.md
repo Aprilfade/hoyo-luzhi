@@ -64,10 +64,10 @@ ffmpeg支持8.0
 ## Rust XML 流式原型进度（2026-12-22）
 
 - 新增 `quick-xml` 流式 visitor，使用 `BufRead` 读取，不构造完整 XML 字符串或 DOM。
-- 新增独立 `parseXmlMetadata` 流式元数据解析模块，覆盖录播姬属性、BLREC 子节点、RFC3339/毫秒时间戳、平台与录播姬版本；仍未接入生产转换路径。
+- 新增独立 `parseXmlMetadata` 流式元数据解析模块，覆盖录播姬属性、BLREC 子节点、RFC3339/毫秒时间戳、平台与录播姬版本，以及旧版纯文本注释别名；按 TypeScript matcher 优先级解析，不依赖 XML 节点先后顺序；仅在检测到元数据标记时保留最多 16 KiB 文本；仍未接入生产转换路径。
 - 支持 d/sc/gift/guard 事件，解码 XML 属性实体、文本实体与 CDATA；可按 parseRaw 选择是否保留 raw 属性；visitor 错误可中止扫描。
 - CLI `parseXmlStream` 接受 inputPath，返回四类事件计数；库 visitor 可供后续逐条处理。
-- 当前仅为兼容性/架构原型：已具备基础 BililiveRecorder 元数据解析，但尚未覆盖所有旧版文本注释回退格式、尚未生成合并 XML，也未接入生产转换路径。
+- 当前仅为兼容性/架构原型：元数据解析已增加 TypeScript 共用黄金样本及旧版文本注释回退测试；尚未使用真实脱敏录播文件完成全量差分、尚未生成合并 XML，也未接入生产转换路径。
 - 下一步：完成 Windows Rust CI、增加与 fast-xml-parser 的同素材差分样本，再在 Windows 上跑 10k/50k/100k 记录性能与内存测试。
 
 
@@ -108,3 +108,13 @@ ffmpeg支持8.0
 - Rust integration tests now read the exact same `packages/shared/test/fixtures/danmu-xml-stream.json` fixture used by the TypeScript parity tests.
 - Assert all four event collections with and without `parseRaw`, including entity decoding, CDATA, empty event elements, attributes and text.
 - This closes the gap where TypeScript and Rust previously tested similar but separate XML strings; it still validates the checked-in golden expectation rather than arbitrary real recorder files.
+
+
+## Rust XML metadata CI 修复与兼容性加固（2026-12-22）
+
+- Windows Rust CI 首次暴露 UTF-8 中文测试数据误用 byte string literal 的编译错误；已改为 UTF-8 字符串并显式传入字节切片。
+- 按现有 TypeScript matcher 的规则固定元数据来源优先级，避免 XML 节点顺序改变最终字段值。
+- 增加优先级回归测试：即使 BLREC 子节点先出现，后出现的 BililiveRecorder 属性仍按旧 matcher 的优先级覆盖；用户名则保持 user_name 优先于 name。
+- 空 platform 节点按旧逻辑回退为 unknown。
+- 旧文本注释回退缓冲限制为 16 KiB，且只在检测到元数据 marker 后开始累积，避免将整份录播 XML 文本持续复制到内存。
+- 最新 Windows CI 正在验证以上修复；真实录播素材差分仍未完成。
