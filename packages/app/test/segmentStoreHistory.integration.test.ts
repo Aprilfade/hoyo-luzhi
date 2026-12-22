@@ -1,5 +1,12 @@
 import { createPinia, setActivePinia } from "pinia";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The store barrel also imports the renderer API layer. Keep this store-only
+// integration suite in Node without constructing the browser hash router.
+vi.mock("vue-router", () => ({
+  createRouter: () => ({ afterEach: vi.fn() }),
+  createWebHashHistory: () => ({}),
+}));
 import { useSegmentStore } from "../src/renderer/src/stores";
 import { useSubtitles } from "../src/renderer/src/stores/subtitles";
 
