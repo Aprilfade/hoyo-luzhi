@@ -68,7 +68,7 @@ fn current_process_memory() -> Option<Value> {
         "workingSetBytes": counters.working_set_size,
         "peakWorkingSetBytes": counters.peak_working_set_size,
         "privateBytes": counters.private_usage,
-        "peakPrivateBytes": counters.peak_pagefile_usage
+        "peakPagefileBytes": counters.peak_pagefile_usage
     }))
 }
 
@@ -158,7 +158,8 @@ fn main() {
                     "sc": counts.sc,
                     "gift": counts.gift,
                     "guard": counts.guard
-                }
+                },
+                "processMemory": current_process_memory()
             });
             if let Err(error) = serde_json::to_writer(&mut writer, &summary) {
                 eprintln!("failed to serialize XML stream summary: {error}");
