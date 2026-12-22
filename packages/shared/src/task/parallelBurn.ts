@@ -616,8 +616,22 @@ export function planParallelSegmentsByWorkload(
           const targetWork = (totalWork * (layer - 1)) / segmentCount;
           // Search the sorted reachable indices instead of scanning every
           // possible predecessor for every end keyframe (avoids O(N²) rebuild).
-          let lower = 0;
-          let upper = reachableIndices.length;
+          let rangeStart = 0;
+          let rangeEnd = reachableIndices.length;
+          while (rangeStart < rangeEnd) {
+            const middle = (rangeStart + rangeEnd) >>> 1;
+            if (reachableIndices[middle] < minWorkIndex) rangeStart = middle + 1;
+            else rangeEnd = middle;
+          }
+          let rangeStop = rangeStart;
+          while (
+            rangeStop < reachableIndices.length &&
+            reachableIndices[rangeStop] <= upperIndex
+          ) {
+            rangeStop++;
+          }
+          let lower = rangeStart;
+          let upper = rangeStop;
           while (lower < upper) {
             const middle = (lower + upper) >>> 1;
             if (workValues[reachableIndices[middle]] < targetWork) lower = middle + 1;
@@ -626,9 +640,8 @@ export function planParallelSegmentsByWorkload(
           let selected = -1;
           let selectedDistance = Number.POSITIVE_INFINITY;
           for (const position of [lower - 1, lower]) {
-            if (position < 0 || position >= reachableIndices.length) continue;
+            if (position < rangeStart || position >= rangeStop) continue;
             const index = reachableIndices[position];
-            if (index < minWorkIndex || index > upperIndex) continue;
             const distance = Math.abs(workValues[index] - targetWork);
             if (distance < selectedDistance - EPSILON) {
               selected = index;
