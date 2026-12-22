@@ -1,7 +1,9 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import fs from "fs-extra";
 
 import { FFmpegPreset, VideoPreset, DanmuPreset } from "@biliLive-tools/shared";
+import { webhookHistoryService } from "@biliLive-tools/shared/db/index.js";
 import { DEFAULT_BILIUP_CONFIG } from "@biliLive-tools/shared/presets/videoPreset.js";
 import { biliApi } from "@biliLive-tools/shared/task/bili.js";
 import { isEmptyDanmu, convertXml2Ass } from "@biliLive-tools/shared/task/danmu.js";
@@ -84,6 +86,7 @@ export class WebhookHandler {
   appConfig: AppConfig;
   configManager: ConfigManager;
   private processedFiles: Set<string> = new Set();
+  private webhookHistoryIds = new WeakMap<Options, string>();
   private fileRefManager: FileRefManager = new FileRefManager();
   eventBufferManager: EventBufferManager = new EventBufferManager();
 
@@ -116,29 +119,84 @@ export class WebhookHandler {
 
     // 监听事件缓冲管理器的匹配事件
     this.eventBufferManager.on("process", (pair: MatchedEventPair) => {
-      this.handleMatchedPair(pair);
+      // Defer processing until handle() has persisted the accepted state.
+      // Otherwise the synchronous EventEmitter callback could race and overwrite
+      // a newly-written "processing" state with "accepted".
+      queueMicrotask(() => {
+        void this.handleMatchedPair(pair).catch((error) => {
+          log.error("[EventBuffer] 处理匹配事件对失败", error);
+        });
+      });
     });
   }
 
-  async handle(options: Options) {
-    const config = this.configManager.getConfig(options.roomId);
-
-    if (!config.open) {
-      log.info(`${options.roomId} is not open`);
-      return;
+  private recordWebhookEvent(options: Options): string | undefined {
+    if (!webhookHistoryService) return undefined;
+    const eventId = randomUUID();
+    try {
+      webhookHistoryService.add({
+        event_id: eventId,
+        event_type: options.event,
+        room_id: options.roomId,
+        platform: options.platform,
+        software: options.software,
+        file_path: options.filePath,
+        title: options.title,
+        username: options.username,
+        received_at: Date.now(),
+      });
+      return eventId;
+    } catch (error) {
+      // History persistence must never prevent the existing webhook pipeline.
+      log.error("[WebhookHistory] 保存接收记录失败", error);
+      return undefined;
     }
+  }
 
-    // 则将事件添加到缓冲区
-    if (options.event === EventType.OpenEvent || options.event === EventType.CloseEvent) {
-      this.eventBufferManager.addEvent(options);
-      return;
-    } else if (options.event === EventType.ErrorEvent) {
-      // 直接处理错误事件
-      this.handleLiveData(options, config);
-      return;
-    } else {
-      log.warn(`[WebhookHandler] 未知事件类型: ${options.event}`);
-      throw new Error(`未知事件类型: ${options.event}`);
+  private updateWebhookEvent(
+    eventId: string | undefined,
+    status: "accepted" | "ignored" | "failed" | "processing" | "processed" | "skipped",
+    error?: unknown,
+  ) {
+    if (!eventId || !webhookHistoryService) return;
+    try {
+      const message =
+        error instanceof Error ? error.message : error === undefined ? null : String(error);
+      webhookHistoryService.updateStatus(eventId, status, message);
+    } catch (updateError) {
+      log.error("[WebhookHistory] 更新事件状态失败", updateError);
+    }
+  }
+
+  async handle(options: Options) {
+    const historyId = this.recordWebhookEvent(options);
+    if (historyId) this.webhookHistoryIds.set(options, historyId);
+    try {
+      const config = this.configManager.getConfig(options.roomId);
+
+      if (!config.open) {
+        log.info(`${options.roomId} is not open`);
+        this.updateWebhookEvent(historyId, "ignored");
+        return;
+      }
+
+      // Accepted means the in-memory webhook handler accepted the event.
+      // It does not claim that downstream media processing has completed.
+      if (options.event === EventType.OpenEvent || options.event === EventType.CloseEvent) {
+        this.eventBufferManager.addEvent(options);
+        this.updateWebhookEvent(historyId, "accepted");
+        return;
+      } else if (options.event === EventType.ErrorEvent) {
+        this.handleLiveData(options, config);
+        this.updateWebhookEvent(historyId, "processed");
+        return;
+      } else {
+        log.warn(`[WebhookHandler] 未知事件类型: ${options.event}`);
+        throw new Error(`未知事件类型: ${options.event}`);
+      }
+    } catch (error) {
+      this.updateWebhookEvent(historyId, "failed", error);
+      throw error;
     }
   }
 
@@ -148,23 +206,43 @@ export class WebhookHandler {
   private async handleMatchedPair(pair: MatchedEventPair) {
     log.info(`[EventBuffer] 处理匹配的事件对: ${pair.open.filePath}`);
 
-    const config = this.configManager.getConfig(pair.open.roomId);
-    if (!config.open) {
-      log.warn(`${pair.open.roomId} is not open`);
-      return;
-    }
-    // 检查文件大小
-    if (!(await this.validateFileSize(config, pair.close))) {
-      log.warn("文件大小不符合要求，跳过处理", pair.close.filePath);
-      return;
-    }
+    const openHistoryId = this.webhookHistoryIds.get(pair.open);
+    const closeHistoryId = this.webhookHistoryIds.get(pair.close);
+    const updatePairStatus = (
+      status: "ignored" | "failed" | "processing" | "processed" | "skipped",
+      error?: unknown,
+    ) => {
+      this.updateWebhookEvent(openHistoryId, status, error);
+      this.updateWebhookEvent(closeHistoryId, status, error);
+    };
 
-    // 先处理 open 事件
-    this.handleOpenEvent(pair.open, config.partMergeMinute);
-    // 处理 close 事件
-    const partId = this.handleCloseEvent(pair.close);
+    updatePairStatus("processing");
+    try {
+      const config = this.configManager.getConfig(pair.open.roomId);
+      if (!config.open) {
+        log.warn(`${pair.open.roomId} is not open`);
+        updatePairStatus("ignored");
+        return;
+      }
 
-    await this.processEvent(partId, pair.close, config);
+      // A too-small recording is intentionally not sent to conversion/upload.
+      if (!(await this.validateFileSize(config, pair.close))) {
+        log.warn("文件大小不符合要求，跳过处理", pair.close.filePath);
+        updatePairStatus("skipped", "文件大小不符合要求");
+        return;
+      }
+
+      // 先处理 open 事件
+      this.handleOpenEvent(pair.open, config.partMergeMinute);
+      // 处理 close 事件
+      const partId = this.handleCloseEvent(pair.close);
+
+      const outcome = await this.processEvent(partId, pair.close, config);
+      updatePairStatus(outcome);
+    } catch (error) {
+      updatePairStatus("failed", error);
+      log.error("[EventBuffer] 匹配事件处理失败", error);
+    }
   }
 
   collectTasks(
@@ -256,13 +334,17 @@ export class WebhookHandler {
   /**
    * 处理单个事件（从原 handle 方法提取）
    */
-  private async processEvent(partId: string, options: Options, config: RoomConfig) {
+  private async processEvent(
+    partId: string,
+    options: Options,
+    config: RoomConfig,
+  ): Promise<"processed" | "skipped"> {
     // 1. 如果是开始或错误事件,直接返回
-    if (this.shouldSkipProcessing(options.event)) return;
+    if (this.shouldSkipProcessing(options.event)) return "skipped";
 
     // 2. 获取当前直播和分段
     const context = this.liveManager.findBy({ partId });
-    if (!context) return;
+    if (!context) return "skipped";
 
     log.debug(context.live);
 
@@ -297,6 +379,7 @@ export class WebhookHandler {
 
     // 6. 处理文件同步和锁定
     await this.handlePostProcessing(context, options);
+    return "processed";
   }
 
   /**

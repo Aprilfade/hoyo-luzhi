@@ -379,3 +379,24 @@ Webhook 会自动查找同名的 XML 文件，确保：
 2. 检查网络连接
 3. 增加重试次数
 4. 查看详细错误信息
+
+
+## Webhook 事件历史（开发中）
+
+Webhook 事件历史使用应用现有的主 SQLite 数据库保存归一化事件元数据，不复制完整请求体，也不保存认证信息。
+
+当前记录字段包括事件类型、房间号、平台、录播软件、文件路径、标题、主播名、接收时间和处理状态。状态语义：
+
+- `received`：已写入历史表。
+- `accepted`：WebhookHandler 已接受事件；这不代表后续媒体处理已经完成。
+- `ignored`：对应房间当前未启用 Webhook 处理。
+- `failed`：接收、匹配或后续处理阶段发生未恢复错误。
+- `processing`：FileOpening 与 FileClosed 已匹配，正在执行文件处理流程。
+- `processed`：Webhook 事件处理流程已执行完毕；不代表所有可选转码、同步或上传任务均成功。
+- `skipped`：事件对因房间配置、文件大小或缺少有效分段等条件未进入处理流程。
+
+FileOpening 与 FileClosed 的历史记录会在事件配对后共同进入处理生命周期；单独到达、尚未配对的事件保持 `accepted`，等待配对。FileError 在同步更新直播分段状态后标记为 `processed`。
+
+历史查询接口：`GET /record-history/webhook-history`（位于受应用 API 认证中间件保护的路由组中）。支持 `page`、`pageSize`（最大 100）、`status`、`eventType`、`roomId`、`startTime` 和 `endTime`（毫秒时间戳，结束时间为排他边界）。
+
+当前版本不把 `accepted` 当作录制/转码/上传完成状态。Dashboard 历史面板会展示上述生命周期状态。

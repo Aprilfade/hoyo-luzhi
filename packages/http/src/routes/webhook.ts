@@ -17,7 +17,6 @@ const router = new Router();
 router.get("/webhook", async (ctx) => {
   ctx.body = "webhook 服务器已启动";
 });
-
 router.post("/webhook/bililiverecorder", async (ctx) => {
   const config = appConfig.getAll();
   log.info("录播姬：", ctx.request.body);

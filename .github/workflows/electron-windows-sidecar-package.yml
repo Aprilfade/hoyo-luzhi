@@ -4,10 +4,14 @@ on:
   pull_request:
     paths:
       - "packages/app/**"
+      - "packages/http/**"
+      - "packages/shared/src/db/**"
       - "packages/danmu-engine/**"
       - "packages/shared/src/task/danmuEngineSidecar.ts"
       - "scripts/build-danmu-engine.js"
       - "scripts/danmu-engine-build.test.cjs"
+      - "scripts/install-models.js"
+      - "scripts/install-models.test.js"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/electron-windows-sidecar-package.yml"
@@ -16,10 +20,14 @@ on:
       - main
     paths:
       - "packages/app/**"
+      - "packages/http/**"
+      - "packages/shared/src/db/**"
       - "packages/danmu-engine/**"
       - "packages/shared/src/task/danmuEngineSidecar.ts"
       - "scripts/build-danmu-engine.js"
       - "scripts/danmu-engine-build.test.cjs"
+      - "scripts/install-models.js"
+      - "scripts/install-models.test.js"
       - "package.json"
       - "pnpm-lock.yaml"
       - ".github/workflows/electron-windows-sidecar-package.yml"

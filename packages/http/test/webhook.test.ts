@@ -154,6 +154,24 @@ describe("WebhookHandler", () => {
       webhookHandler = new WebhookHandler(appConfig);
       webhookHandler.liveData = [];
 
+      // The event buffer deliberately dispatches matched-pair processing in a
+      // microtask so the accepted history state is persisted first. Await that
+      // exact asynchronous operation rather than polling a side effect.
+      const originalHandleMatchedPair = (webhookHandler as any).handleMatchedPair.bind(
+        webhookHandler,
+      );
+      let resolveMatchedPair!: () => void;
+      const matchedPairProcessed = new Promise<void>((resolve) => {
+        resolveMatchedPair = resolve;
+      });
+      vi.spyOn(webhookHandler as any, "handleMatchedPair").mockImplementation(async (pair) => {
+        try {
+          await originalHandleMatchedPair(pair);
+        } finally {
+          resolveMatchedPair();
+        }
+      });
+
       vi.spyOn(utils, "getFileSize").mockResolvedValue(20 * 1024 * 1024); // 10MB
       // @ts-ignore
       vi.spyOn(fs, "pathExists").mockResolvedValue(true);
@@ -199,11 +217,14 @@ describe("WebhookHandler", () => {
         },
       );
 
-      await utils.sleep(500); // 等待异步处理完成
-      const liveData2 = webhookHandler.liveData;
-      await utils.sleep(500); // 等待异步处理完成
-      expect(liveData2.length).toBe(1);
-      expect(liveData2[0].parts[0].recordStatus).toBe("recorded");
+      // Wait for the matched-pair handler itself; it includes asynchronous
+      // file validation and the live/part state transition.
+      await matchedPairProcessed;
+
+      const currentLiveData = webhookHandler.liveData;
+      expect(currentLiveData).toHaveLength(1);
+      // The matched-pair handler has completed the full processing pipeline, not just recording closure.
+      expect(currentLiveData[0].parts[0].recordStatus).toBe("handled");
     });
   });
 

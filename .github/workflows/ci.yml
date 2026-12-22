@@ -7,6 +7,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A branch with an open PR receives both push and pull_request events.
+# Use the PR head branch as the shared key so only the newest CI run consumes a Windows runner.
+concurrency:
+  group: ci-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -54,6 +60,14 @@ jobs:
           DANMU_RUST_ENGINE_PATH: ../../packages/danmu-engine/target/release/danmu-engine.exe
         run: node ../../node_modules/vitest/vitest.mjs run
 
+
+      - name: Typecheck HTTP package
+        working-directory: packages/http
+        run: pnpm run typecheck
+
+      - name: Run HTTP package tests
+        working-directory: packages/http
+        run: pnpm run test
 
       - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
