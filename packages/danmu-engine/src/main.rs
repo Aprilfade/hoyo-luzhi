@@ -90,7 +90,7 @@ fn main() {
                 eprintln!("failed to serialize XML stream summary: {error}");
                 std::process::exit(2);
             }
-            if let Err(error) = writer.write_all(b"\\n").and_then(|_| writer.flush()) {
+            if let Err(error) = writer.write_all(b"\n").and_then(|_| writer.flush()) {
                 eprintln!("failed to finish XML event stream: {error}");
                 std::process::exit(2);
             }
