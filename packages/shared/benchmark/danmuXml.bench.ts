@@ -1,5 +1,5 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -9,10 +9,7 @@ import { XMLParser } from "fast-xml-parser";
 import { afterAll, beforeAll, bench, describe } from "vitest";
 
 import { parseXmlObj } from "../src/danmu/index.js";
-import {
-  generateMergedXmlContent,
-  processXmlItems,
-} from "../src/task/danmu.js";
+import { generateMergedXmlContent, processXmlItems } from "../src/task/danmu.js";
 
 const itemCount = Math.max(100, Number(process.env.DANMU_XML_BENCH_COUNT ?? 10_000));
 const rawPayloadBytes = Math.max(0, Number(process.env.DANMU_XML_BENCH_RAW_BYTES ?? 128));
@@ -31,28 +28,36 @@ let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
 let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
 
 const writeChunk = async (stream: ReturnType<typeof createWriteStream>, chunk: string) => {
-  if (!stream.write(chunk)) {
-    await once(stream, "drain");
-  }
+  if (!stream.write(chunk)) await once(stream, "drain");
 };
 
-async function writeSyntheticXml(path: string) {
+async function writeSyntheticXml(path: string, multiline: boolean) {
   const stream = createWriteStream(path, { encoding: "utf8" });
+  const separator = multiline ? "\\n" : "";
   try {
-    await writeChunk(stream, '<?xml version="1.0" encoding="utf-8"?>\n<i>\n');
+    await writeChunk(stream, `<?xml version="1.0" encoding="utf-8"?>${separator}<i>${separator}`);
     for (let index = 0; index < itemCount; index++) {
       const timestamp = (index % 86_400) + 0.125;
       const user = `user-${index % 2_000}`;
       const raw = rawPayload ? ` raw="${rawPayload}"` : "";
       await writeChunk(
         stream,
-        `<d p="${timestamp.toFixed(3)},1,25,16777215,1730000000000,0,${index},${index},0" user="${user}"${raw}>danmu-${index}</d>\n`,
+        `<d p="${timestamp.toFixed(3)},1,25,16777215,1730000000000,0,${index},${index},0" user="${user}"${raw}>danmu-${index}</d>${separator}`,
       );
-      await writeChunk(stream, `<sc ts="${timestamp.toFixed(3)}" user="${user}" price="30"${raw}>sc-${index}</sc>\n`);
-      await writeChunk(stream, `<gift ts="${timestamp.toFixed(3)}" user="${user}" giftname="gift" giftcount="1"${raw}/>\n`);
-      await writeChunk(stream, `<guard ts="${timestamp.toFixed(3)}" user="${user}" giftname="guard"${raw}/>\n`);
+      await writeChunk(
+        stream,
+        `<sc ts="${timestamp.toFixed(3)}" user="${user}" price="30"${raw}>sc-${index}</sc>${separator}`,
+      );
+      await writeChunk(
+        stream,
+        `<gift ts="${timestamp.toFixed(3)}" user="${user}" giftname="gift" giftcount="1"${raw}/>${separator}`,
+      );
+      await writeChunk(
+        stream,
+        `<guard ts="${timestamp.toFixed(3)}" user="${user}" giftname="guard"${raw}/>${separator}`,
+      );
     }
-    await writeChunk(stream, "</i>\n");
+    await writeChunk(stream, `</i>${separator}`);
     stream.end();
     await once(stream, "finish");
   } catch (error) {
@@ -69,8 +74,8 @@ async function readByLegacyLineAccumulation(path: string) {
   });
   try {
     for await (const line of lines) {
-      // This mirrors processRawStream() in src/danmu/index.ts.
-      data += line.replace(/raw=".*?"/, "") + "\n";
+      // Mirrors processRawStream() in src/danmu/index.ts.
+      data += line.replace(/raw=".*?"/, "") + "\\n";
     }
   } finally {
     lines.close();
@@ -95,11 +100,10 @@ describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
     await writeSyntheticXml(xmlPathSingleLine, false);
     await writeSyntheticXml(xmlPathMultiLine, true);
 
-    // Single-line XML is common in recorder output and stresses readline's
-    // worst case: the entire document is yielded as one very large line.
+    // Single-line XML is common in recorder output and makes readline yield
+    // one very large string; multi-line input represents the contrasting case.
     xml = await readByLegacyLineAccumulation(xmlPathSingleLine);
     parsed = await parseXmlObj(xml);
-
     events = [
       ...parsed.danmuku.map((item) => ({ sourceType: "danmu" as const, item })),
       ...parsed.sc.map((item) => ({ sourceType: "sc" as const, item })),
@@ -107,19 +111,18 @@ describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
       ...parsed.gift.map((item) => ({ sourceType: "gift" as const, item })),
     ];
 
-    const counts = {
-      danmu: parsed.danmuku.length,
-      sc: parsed.sc.length,
-      guard: parsed.guard.length,
-      gift: parsed.gift.length,
-    };
     console.info("[danmu-xml-profile] fixture", {
       itemCountPerType: itemCount,
       rawPayloadBytesPerRecord: rawPayloadBytes,
-      inputBytes: Buffer.byteLength(xml),
-      singleLineFileBytes: (await (await import("node:fs/promises")).stat(xmlPathSingleLine)).size,
-      multiLineFileBytes: (await (await import("node:fs/promises")).stat(xmlPathMultiLine)).size,
-      counts,
+      parsedInputBytes: Buffer.byteLength(xml),
+      singleLineFileBytes: (await stat(xmlPathSingleLine)).size,
+      multiLineFileBytes: (await stat(xmlPathMultiLine)).size,
+      counts: {
+        danmu: parsed.danmuku.length,
+        sc: parsed.sc.length,
+        guard: parsed.guard.length,
+        gift: parsed.gift.length,
+      },
       heapUsedMiB: Number((process.memoryUsage().heapUsed / 1024 / 1024).toFixed(1)),
       rssMiB: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(1)),
     });
@@ -130,7 +133,7 @@ describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
   });
 
   bench("file read + raw attribute stripping (single-line)", async () => {
-    const source = await (await import("node:fs/promises")).readFile(xmlPathSingleLine, "utf8");
+    const source = await readFile(xmlPathSingleLine, "utf8");
     return source.replace(/raw=".*?"/g, "");
   });
 
@@ -142,21 +145,13 @@ describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
     return readByLegacyLineAccumulation(xmlPathMultiLine);
   });
 
-  bench("fast-xml-parser parse only", () => {
-    return parser.parse(xml);
-  });
+  bench("fast-xml-parser parse only", () => parser.parse(xml));
 
-  bench("parseXmlObj (parser + current recursive extraction)", async () => {
-    return parseXmlObj(xml);
-  });
+  bench("parseXmlObj (parser + current recursive extraction)", async () => parseXmlObj(xml));
 
-  bench("processXmlItems (default bucket pass)", () => {
-    return processXmlItems(events, "");
-  });
+  bench("processXmlItems (default bucket pass)", () => processXmlItems(events, ""));
 
-  bench("processXmlItems (custom filter)", () => {
-    return processXmlItems(events, eventFilter);
-  });
+  bench("processXmlItems (custom filter)", () => processXmlItems(events, eventFilter));
 
   bench("generateMergedXmlContent (filtered XML serialization)", () => {
     const buckets = processXmlItems(events, eventFilter);
