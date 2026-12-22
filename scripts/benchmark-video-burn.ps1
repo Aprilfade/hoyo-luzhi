@@ -14,15 +14,11 @@ param(
 
   [string]$WorkerCounts = "2,4,6,8,10",
 
-  [ValidateRange(2, 32)]
-  [int]$CudaDecodeWorkerLimit = 8,
-
-  [ValidateRange(1, 32)]
-  [int]$EncoderThreadBudget = 6,
-
   [switch]$IncludeHotProgress,
 
-  [string]$ReportDirectory = ""
+  [string]$ReportDirectory = "",
+  [ValidateRange(100, 5000)]
+  [int]$TelemetryIntervalMs = 250
 )
 
 $ErrorActionPreference = "Stop"
@@ -30,11 +26,6 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $fixtureRoot = (Resolve-Path $FixtureRoot).Path
 $FfmpegPath = (Resolve-Path $FfmpegPath).Path
 $FfprobePath = (Resolve-Path $FfprobePath).Path
-
-$normalizedWorkerCounts = @($WorkerCounts -split "," | ForEach-Object { $_.Trim() })
-if ($normalizedWorkerCounts -notcontains "$CudaDecodeWorkerLimit") {
-  throw "CudaDecodeWorkerLimit ($CudaDecodeWorkerLimit) must be included in WorkerCounts ($WorkerCounts)."
-}
 
 # This benchmark is intentionally scoped to the user's NVIDIA RTX 4060 Laptop GPU (8 GB).
 $nvidiaSmi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
@@ -72,23 +63,6 @@ foreach ($tool in @($FfmpegPath, $FfprobePath)) {
   }
 }
 
-# Verify the actual FFmpeg build before spending time on the long benchmark matrix.
-# nvidia-smi alone only proves that the driver/GPU is visible; it does not prove
-# that this FFmpeg binary was built with CUDA decode and NVENC encode support.
-$ffmpegHwaccels = (& $FfmpegPath -hide_banner -hwaccels 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0 -or $ffmpegHwaccels -notmatch "(?m)^\s*cuda\s*$") {
-  throw "Selected FFmpeg does not advertise CUDA hardware acceleration: $FfmpegPath"
-}
-$ffmpegEncoders = (& $FfmpegPath -hide_banner -encoders 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0 -or $ffmpegEncoders -notmatch "(?m)^\s*V.....\s+h264_nvenc\b") {
-  throw "Selected FFmpeg does not advertise the h264_nvenc encoder: $FfmpegPath"
-}
-$ffmpegFilters = (& $FfmpegPath -hide_banner -filters 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0 -or $ffmpegFilters -notmatch "(?m)\bsubtitles\b") {
-  throw "Selected FFmpeg does not advertise the subtitles/libass filter: $FfmpegPath"
-}
-Write-Host "FFmpeg capabilities verified: CUDA hwaccel, h264_nvenc and subtitles filter."
-
 if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
   $ReportDirectory = Join-Path $repoRoot "benchmark-results/video-burn"
 }
@@ -97,6 +71,9 @@ $ReportDirectory = (Resolve-Path $ReportDirectory).Path
 
 $cases = if ($Case -eq "both") { @("normal", "dense") } else { @($Case) }
 $runModes = if ($IncludeHotProgress) { @("without-hot", "with-hot") } else { @("without-hot") }
+
+. (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
+
 
 Push-Location (Join-Path $repoRoot "packages/shared")
 try {
@@ -122,20 +99,6 @@ try {
       }
     }
 
-    # Capability-list checks are not enough: exercise the selected FFmpeg binary
-    # against the real fixture and the RTX 4060 before starting the long matrix.
-    Write-Host "Smoke-testing CUDA decode against $caseName fixture..."
-    & $FfmpegPath -hide_banner -loglevel error -hwaccel cuda -i $video -map 0:v:0 -frames:v 1 -f null NUL
-    if ($LASTEXITCODE -ne 0) {
-      throw "FFmpeg CUDA decode smoke test failed for $video."
-    }
-
-    Write-Host "Smoke-testing NVENC encode..."
-    & $FfmpegPath -hide_banner -loglevel error -f lavfi -i "color=c=black:s=1280x720:d=0.04" -frames:v 1 -an -c:v h264_nvenc -preset p1 -f null NUL
-    if ($LASTEXITCODE -ne 0) {
-      throw "FFmpeg h264_nvenc encode smoke test failed."
-    }
-
     foreach ($runMode in $runModes) {
       $hotPath = ""
       if ($runMode -eq "with-hot") {
@@ -145,19 +108,17 @@ try {
         $hotPath = $hot
       }
 
-      $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+      $stamp = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), ([guid]::NewGuid().ToString("N").Substring(0, 8))
       $report = Join-Path $ReportDirectory "$caseName-$runMode-$stamp.json"
       $env:BILI_E2E = "1"
       $env:BILI_E2E_BENCHMARK = "1"
       $env:BILI_E2E_VIDEO = $video
       $env:BILI_E2E_ASS = $ass
       $env:BILI_E2E_HOT = $hotPath
-      $env:BILI_E2E_OUTPUT = Join-Path $ReportDirectory "$caseName-$runMode-output.mp4"
+      $env:BILI_E2E_OUTPUT = Join-Path $ReportDirectory "$caseName-$runMode-$stamp-output.mp4"
       $env:BILI_E2E_FFMPEG = $FfmpegPath
       $env:BILI_E2E_FFPROBE = $FfprobePath
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
-      $env:BILI_E2E_CUDA_DECODE_WORKER_LIMIT = "$CudaDecodeWorkerLimit"
-      $env:BILI_E2E_ENCODER_THREAD_BUDGET = "$EncoderThreadBudget"
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
@@ -176,32 +137,60 @@ try {
       $env:BILI_E2E_SYSTEM_INFO = $systemInfo | ConvertTo-Json -Depth 6 -Compress
       $telemetryPath = Join-Path $ReportDirectory "$caseName-$runMode-$stamp-gpu.csv"
       $telemetryProcess = $null
+      $telemetryStarted = $false
+      $telemetryExitedUnexpectedly = $false
+      $telemetryExitCode = 0
+      $baselineBeforeStartedAtIso = $null
+      $baselineBeforeFinishedAtIso = $null
+      $baselineAfterStartedAtIso = $null
+      $baselineAfterFinishedAtIso = $null
 
       Write-Host ""
       Write-Host "=== $caseName / $runMode ==="
       Write-Host "Video: $video"
       Write-Host "ASS: $ass"
       Write-Host "Workers: $WorkerCounts"
-      Write-Host "CUDA decode worker limit: $CudaDecodeWorkerLimit"
-      Write-Host "Encoder thread budget: $EncoderThreadBudget"
       Write-Host "Report: $report"
 
       try {
-        # Sample RTX 4060 Laptop power, utilization, clocks, temperature and VRAM once per second.
+        # Sample RTX 4060 Laptop power, utilization, clocks, temperature and VRAM at the configured interval.
         $telemetryArguments = @(
           "--query-gpu=timestamp,power.draw,utilization.gpu,memory.used,clocks.gr,clocks.mem,temperature.gpu",
           "--format=csv,noheader,nounits",
-          "--loop=1"
+          "-lms",
+          "$TelemetryIntervalMs"
         )
         $telemetryProcess = Start-Process -FilePath $nvidiaSmi.Source -ArgumentList $telemetryArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $telemetryPath
+        $telemetryStarted = $true
         Start-Sleep -Milliseconds 500
+        if ($telemetryProcess.HasExited) {
+          $telemetryExitedUnexpectedly = $true
+          $telemetryExitCode = $telemetryProcess.ExitCode
+          throw "nvidia-smi telemetry process exited during startup (exit code $telemetryExitCode)."
+        }
+        $baselineBeforeStartedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
+        Start-Sleep -Seconds 3
+        $baselineBeforeFinishedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
         pnpm exec vitest run test/task/parallelBurnE2E.test.ts -t "真实 FFmpeg 压制性能对照"
         $benchmarkExitCode = $LASTEXITCODE
-      } finally {
-        if ($telemetryProcess -and -not $telemetryProcess.HasExited) {
-          Stop-Process -Id $telemetryProcess.Id -Force -ErrorAction SilentlyContinue
-          $telemetryProcess.WaitForExit()
+        if ($benchmarkExitCode -eq 0) {
+          $baselineAfterStartedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
+          Start-Sleep -Seconds 3
+          $baselineAfterFinishedAtIso = [DateTimeOffset]::UtcNow.ToString("o")
         }
+      } finally {
+        if ($telemetryProcess) {
+          if (-not $telemetryProcess.HasExited) {
+            Stop-Process -Id $telemetryProcess.Id -Force -ErrorAction SilentlyContinue
+            $telemetryProcess.WaitForExit()
+          } else {
+            $telemetryExitedUnexpectedly = $true
+            $telemetryExitCode = $telemetryProcess.ExitCode
+          }
+        }
+      }
+      if ($telemetryExitedUnexpectedly) {
+        throw "nvidia-smi telemetry process exited before the harness stopped it (exit code $telemetryExitCode). The benchmark report is not accepted."
       }
       if ($benchmarkExitCode -ne 0) {
         throw "Burn benchmark failed for $caseName / $runMode."
@@ -212,58 +201,102 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      [void](Assert-BenchmarkReportCompleteness $result 3 @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() }))
+      $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
+        case = $caseName
+        runMode = $runMode
+        includesHotProgress = ($runMode -eq "with-hot")
+        configuredWorkerLimits = @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() })
+        plannerSaturationProbeLimit = 10
+        note = "Worker limit 10 is a planner saturation probe and is not eligible for a default recommendation."
+      }) -Force
+      $gpuRows = @()
+      $invalidTimestampCount = 0
       if (Test-Path -LiteralPath $telemetryPath -PathType Leaf) {
-        $samples = @(Import-Csv -LiteralPath $telemetryPath -Header @(
+        $rawRows = @(Import-Csv -LiteralPath $telemetryPath -Header @(
           "timestamp", "powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB",
           "graphicsClockMHz", "memoryClockMHz", "temperatureC"
-        ) | ForEach-Object {
+        ))
+        foreach ($row in $rawRows) {
+          $timestampUtc = ConvertTo-GpuTimestampUtc ([string]$row.timestamp)
+          if ($null -eq $timestampUtc) {
+            $invalidTimestampCount++
+          }
+          $metrics = [ordered]@{}
           foreach ($field in @("powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB", "graphicsClockMHz", "memoryClockMHz", "temperatureC")) {
-            if ($null -ne $_.$field) { $_.$field = $_.$field.Trim() }
+            $metrics[$field] = ConvertTo-GpuNumber $row.$field
           }
-          $_
-        } | Where-Object { $_.gpuUtilizationPercent -match "^\d+(\.\d+)?$" })
-        if ($samples.Count -gt 0) {
-          $gpuUtil = @($samples | ForEach-Object { [double]$_.gpuUtilizationPercent })
-          $power = @($samples | Where-Object { $_.powerDrawW -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.powerDrawW })
-          $vram = @($samples | Where-Object { $_.memoryUsedMiB -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.memoryUsedMiB })
-          $clocks = @($samples | Where-Object { $_.graphicsClockMHz -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.graphicsClockMHz })
-          $temps = @($samples | Where-Object { $_.temperatureC -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.temperatureC })
-          $maxPowerDraw = $null
-          $averagePowerDraw = $null
-          $maxVramUsed = $null
-          $maxGraphicsClock = $null
-          $maxTemperature = $null
-          if ($power.Count) {
-            $maxPowerDraw = ($power | Measure-Object -Maximum).Maximum
-            $averagePowerDraw = [math]::Round(($power | Measure-Object -Average).Average, 2)
-          }
-          if ($vram.Count) { $maxVramUsed = ($vram | Measure-Object -Maximum).Maximum }
-          if ($clocks.Count) { $maxGraphicsClock = ($clocks | Measure-Object -Maximum).Maximum }
-          if ($temps.Count) { $maxTemperature = ($temps | Measure-Object -Maximum).Maximum }
-          $telemetrySummary = [ordered]@{
-            sampleCount = $samples.Count
-            maxGpuUtilizationPercent = ($gpuUtil | Measure-Object -Maximum).Maximum
-            averageGpuUtilizationPercent = [math]::Round(($gpuUtil | Measure-Object -Average).Average, 2)
-            maxPowerDrawW = $maxPowerDraw
-            averagePowerDrawW = $averagePowerDraw
-            maxVramUsedMiB = $maxVramUsed
-            maxGraphicsClockMHz = $maxGraphicsClock
-            maxTemperatureC = $maxTemperature
-            samplesCsv = [System.IO.Path]::GetFileName($telemetryPath)
-          }
-          $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $telemetrySummary -Force
-          $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
-          Write-Host ("GPU telemetry: max {0}% utilization, {1:N0} MiB VRAM, {2:N1} W, {3:N0}°C" -f
-            $telemetrySummary.maxGpuUtilizationPercent,
-            $telemetrySummary.maxVramUsedMiB,
-            $telemetrySummary.maxPowerDrawW,
-            $telemetrySummary.maxTemperatureC)
-        } else {
-          Write-Warning "nvidia-smi telemetry file had no parseable samples: $telemetryPath"
+          $gpuRows += [pscustomobject]@{ timestampUtc = $timestampUtc; metrics = $metrics }
         }
       }
+
+      $validSampleCount = @($gpuRows | Where-Object { $null -ne $_.timestampUtc }).Count
+      $telemetryProcessStatus = Get-GpuTelemetryProcessStatus $telemetryStarted $telemetryExitedUnexpectedly $telemetryExitCode (Test-Path -LiteralPath $telemetryPath -PathType Leaf) $validSampleCount
+      if ($telemetryProcessStatus.status -ne "stopped-by-harness") {
+        throw "GPU telemetry is incomplete ($($telemetryProcessStatus.status)); refusing to accept benchmark results."
+      }
+
+      # Keep the environment-wide rollup, but also attach telemetry to each timed encode.
+      $environmentTelemetry = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
+      $environmentTelemetry["invalidTimestampCount"] = $invalidTimestampCount
+      $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $environmentTelemetry -Force
+      $result.environment | Add-Member -NotePropertyName gpuTelemetryProcess -NotePropertyValue $telemetryProcessStatus -Force
+      $result.environment | Add-Member -NotePropertyName gpuTelemetryIntervalMs -NotePropertyValue $TelemetryIntervalMs -Force
+      $result.environment | Add-Member -NotePropertyName gpuTelemetryBaseline -NotePropertyValue ([ordered]@{
+        before = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $baselineBeforeStartedAtIso $baselineBeforeFinishedAtIso
+        after = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $baselineAfterStartedAtIso $baselineAfterFinishedAtIso
+        note = "Whole-GPU idle-window reference; includes OS, display, and background activity."
+      }) -Force
+
+      Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs $result.environment.gpuTelemetryBaseline.before
+      Add-GpuTelemetryToSamples @($result.serial) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs $result.environment.gpuTelemetryBaseline.before
+      foreach ($groupName in @("parallel", "workloadBalanced")) {
+        $group = $result.$groupName
+        if ($null -eq $group) { continue }
+        foreach ($workerGroup in $group.PSObject.Properties) {
+          Add-GpuTelemetryToSamples @($workerGroup.Value.samples) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs $result.environment.gpuTelemetryBaseline.before
+          $workerRunStats = Get-BenchmarkRunTelemetryStats $workerGroup.Value.samples
+          $workerGroup.Value | Add-Member -NotePropertyName runTelemetryStats -NotePropertyValue $workerRunStats -Force
+          $configuredWorkerLimit = [int]$workerGroup.Name
+          $workerGroup.Value | Add-Member -NotePropertyName configuredWorkerLimit -NotePropertyValue $configuredWorkerLimit -Force
+          $workerGroup.Value | Add-Member -NotePropertyName isPlannerSaturationProbe -NotePropertyValue ($configuredWorkerLimit -eq 10) -Force
+          $workerGroup.Value | Add-Member -NotePropertyName recommendationEligible -NotePropertyValue ($configuredWorkerLimit -ne 10) -Force
+        }
+      }
+
+      if ($null -ne $result.parallel -and $null -ne $result.workloadBalanced) {
+        foreach ($workloadGroup in $result.workloadBalanced.PSObject.Properties) {
+          $uniformGroup = $null
+          foreach ($candidate in $result.parallel.PSObject.Properties) {
+            if ($candidate.Name -eq $workloadGroup.Name) {
+              $uniformGroup = $candidate.Value
+              break
+            }
+          }
+          if ($null -ne $uniformGroup -and $null -ne $uniformGroup.runTelemetryStats -and $null -ne $workloadGroup.Value.runTelemetryStats) {
+            $tierComparison = Get-BenchmarkTierComparison $uniformGroup.runTelemetryStats $workloadGroup.Value.runTelemetryStats
+            $workloadGroup.Value | Add-Member -NotePropertyName telemetryComparisonVsUniform -NotePropertyValue $tierComparison -Force
+          }
+        }
+      }
+
+      $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
+      Write-Host ("GPU telemetry: {0} valid timestamped samples; {1} invalid timestamps; requested interval {2}ms" -f $validSampleCount, $invalidTimestampCount, $TelemetryIntervalMs)
       Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
       Write-Host ("Serial ASS median: {0:N0} ms" -f $result.serialMedianMs)
+      $displaySamples = @()
+      $displaySamples += @($result.videoOnly)
+      $displaySamples += @($result.serial)
+      foreach ($sample in $displaySamples) {
+        if ($null -ne $sample.gpuTelemetryCoverage) {
+          Write-Host ("  GPU coverage: {0}% ({1}/{2}); max gap {3}ms; duplicates {4}" -f
+            $sample.gpuTelemetryCoverage.coveragePercent,
+            $sample.gpuTelemetryCoverage.sampleCount,
+            $sample.gpuTelemetryCoverage.expectedSampleCount,
+            $sample.gpuTelemetryCoverage.maxGapMs,
+            $sample.gpuTelemetryCoverage.duplicateSampleCount)
+        }
+      }
       Write-Host ("Estimated ASS overhead: {0:N0} ms ({1:N1}%)" -f
         $result.estimatedSubtitleOverheadMs,
         $result.estimatedSubtitleOverheadPercent)
@@ -275,6 +308,19 @@ try {
           $worker.Value.speedupVsSerial)
         Write-Host ("  SSIM vs serial reference: {0:N6}" -f
           $worker.Value.qualityComparison.ssimAll)
+        $stats = $worker.Value.runTelemetryStats
+        Write-Host ("  Repeats: {0} ({1} runs); telemetry: {2} ({3}/{4} accepted)" -f
+          $stats.runCountStatus,
+          $stats.runCount,
+          $stats.reliabilityStatus,
+          $stats.telemetryAcceptedRunCount,
+          $stats.runCount)
+        Write-Host ("  Elapsed median: {0:N0} ± {1:N0}ms; GPU avg power median: {2}W; peak temp median: {3}C; peak VRAM median: {4}MiB" -f
+          $stats.elapsedMs.median,
+          $stats.elapsedMs.standardDeviation,
+          $(if ($null -ne $stats.gpuAveragePowerW.median) { "{0:N1}" -f $stats.gpuAveragePowerW.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakTemperatureC.median) { "{0:N1}" -f $stats.gpuPeakTemperatureC.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakVramMiB.median) { "{0:N0}" -f $stats.gpuPeakVramMiB.median } else { "n/a" }))
       }
       foreach ($worker in $result.workloadBalanced.PSObject.Properties) {
         Write-Host ("{0} workers workload-balanced (actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
@@ -288,17 +334,31 @@ try {
         Write-Host ("  SSIM vs serial: {0:N6}; SSIM vs uniform: {1:N6}" -f
           $worker.Value.qualityComparison.ssimAll,
           $worker.Value.qualityComparison.ssimVsUniformAll)
-      }
-      if ($result.cudaDecode) {
-        Write-Host ("CUDA decode ({0} workers, actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
-          $result.cudaDecode.workerLimit,
-          $result.cudaDecode.samples[0].actualWorkerCount,
-          $result.cudaDecode.medianMs,
-          $result.cudaDecode.speedupVsSerial)
-        Write-Host ("  Speedup vs uniform: {0:N2}x; time saved: {1:N0} ms; SSIM vs serial: {2:N6}" -f
-          $result.cudaDecode.speedupVsUniform,
-          $result.cudaDecode.timeSavedVsUniformMs,
-          $result.cudaDecode.qualityComparison.ssimAll)
+        $stats = $worker.Value.runTelemetryStats
+        Write-Host ("  Repeats: {0} ({1} runs); telemetry: {2} ({3}/{4} accepted)" -f
+          $stats.runCountStatus,
+          $stats.runCount,
+          $stats.reliabilityStatus,
+          $stats.telemetryAcceptedRunCount,
+          $stats.runCount)
+        Write-Host ("  Elapsed median: {0:N0} ± {1:N0}ms; GPU avg power median: {2}W; peak temp median: {3}C; peak VRAM median: {4}MiB" -f
+          $stats.elapsedMs.median,
+          $stats.elapsedMs.standardDeviation,
+          $(if ($null -ne $stats.gpuAveragePowerW.median) { "{0:N1}" -f $stats.gpuAveragePowerW.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakTemperatureC.median) { "{0:N1}" -f $stats.gpuPeakTemperatureC.median } else { "n/a" }),
+          $(if ($null -ne $stats.gpuPeakVramMiB.median) { "{0:N0}" -f $stats.gpuPeakVramMiB.median } else { "n/a" }))
+        $comparison = $worker.Value.telemetryComparisonVsUniform
+        if ($null -ne $comparison) {
+          if ($comparison.status -eq "comparable") {
+            Write-Host ("  Telemetry comparison vs uniform: comparable; elapsed {0:N1}%; GPU power {1:N1}W; peak temp {2:N1}C; peak VRAM {3:N0}MiB" -f
+              $comparison.elapsedMedianDeltaPercent,
+              $comparison.gpuAveragePowerMedianDeltaW,
+              $comparison.gpuPeakTemperatureMedianDeltaC,
+              $comparison.gpuPeakVramMedianDeltaMiB)
+          } else {
+            Write-Host ("  Telemetry comparison vs uniform: {0}; deltas suppressed" -f $comparison.status)
+          }
+        }
       }
     }
   }
@@ -312,7 +372,6 @@ try {
   Remove-Item Env:BILI_E2E_FFMPEG -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_FFPROBE -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
-  Remove-Item Env:BILI_E2E_CUDA_DECODE_WORKER_LIMIT -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_GPU_INFO -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_SYSTEM_INFO -ErrorAction SilentlyContinue
