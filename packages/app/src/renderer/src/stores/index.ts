@@ -503,7 +503,9 @@ export const useSegmentStore = defineStore("segment", () => {
 
   const init = (
     segments: Omit<Segment, "id" | "index" | "loading">[],
-    subtitles?: Array<Omit<SubtitleItem, "id"> | SubtitleItem>,
+    subtitles?:
+      | Array<Omit<SubtitleItem, "id"> | SubtitleItem>
+      | ((loadedSegments: Segment[]) => Array<Omit<SubtitleItem, "id"> | SubtitleItem>),
   ) => {
     const loadedSegments: Segment[] = segments.map((segment) => ({
       id: uuid(),
@@ -522,7 +524,8 @@ export const useSegmentStore = defineStore("segment", () => {
     selectCutId.value = loadedSegments[loadedSegments.length - 1]?.id ?? null;
 
     if (subtitles) {
-      subtitleStore.replaceAll(subtitles);
+      const loadedSubtitles = typeof subtitles === "function" ? subtitles(loadedSegments) : subtitles;
+      subtitleStore.replaceAll(loadedSubtitles);
     }
 
     // Project loading is a replacement, not a sequence of user edits.
