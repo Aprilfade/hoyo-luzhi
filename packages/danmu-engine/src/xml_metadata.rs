@@ -32,11 +32,16 @@ fn parse_timestamp(value: &str) -> Option<i64> {
         return None;
     }
     if value.bytes().all(|byte| byte.is_ascii_digit()) {
-        return value.parse::<i64>().ok().map(|milliseconds| milliseconds / 1000);
+        return value
+            .parse::<i64>()
+            .ok()
+            .map(|milliseconds| milliseconds / 1000)
+            .filter(|seconds| *seconds != 0);
     }
     chrono::DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|timestamp| timestamp.timestamp())
+        .filter(|seconds| *seconds != 0)
 }
 
 fn append_legacy_text(buffer: &mut String, value: &str) {
@@ -298,6 +303,16 @@ mod tests {
         assert_eq!(metadata.title.as_deref(), Some("Test title"));
         assert_eq!(metadata.username.as_deref(), Some("streamer"));
         assert_eq!(metadata.platform.as_deref(), Some("twitch"));
+    }
+
+    #[test]
+    fn zero_timestamp_does_not_block_lower_priority_legacy_fallbacks() {
+        let xml = r#"<i><BililiveRecorderRecordInfo start_time="0"/><record_start_time>1730000000123</record_start_time></i>"#;
+        let metadata = parse_xml_metadata(Cursor::new(xml.as_bytes())).unwrap();
+        assert_eq!(metadata.start_timestamp, Some(1730000000));
+
+        assert_eq!(parse_timestamp("0"), None);
+        assert_eq!(parse_timestamp("1970-01-01T00:00:00Z"), None);
     }
 
     #[test]
