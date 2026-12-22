@@ -59,4 +59,18 @@ $item = [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso 
 Add-GpuTelemetryToSamples @($item) $rows "test.csv"
 Assert-Equal $item.gpuTelemetry.sampleCount 2 "Sample telemetry attachment"
 
+$processOk = Get-GpuTelemetryProcessStatus $true $false 0 $true 3
+Assert-Equal $processOk.status "stopped-by-harness" "Expected telemetry process stop"
+Assert-Equal $processOk.validSampleCount 3 "Telemetry valid sample count"
+
+$processEarlyExit = Get-GpuTelemetryProcessStatus $true $true 7 $true 2
+Assert-Equal $processEarlyExit.status "exited-unexpectedly" "Unexpected telemetry process exit"
+Assert-Equal $processEarlyExit.exitCode 7 "Unexpected telemetry process exit code"
+
+$processNoOutput = Get-GpuTelemetryProcessStatus $true $false 0 $false 0
+Assert-Equal $processNoOutput.status "missing-output" "Missing telemetry CSV"
+
+$processNoSamples = Get-GpuTelemetryProcessStatus $true $false 0 $true 0
+Assert-Equal $processNoSamples.status "no-valid-samples" "Empty telemetry CSV"
+
 Write-Host "GPU telemetry helper tests passed."
