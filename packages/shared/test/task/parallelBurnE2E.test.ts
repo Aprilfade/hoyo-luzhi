@@ -808,7 +808,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 6,
+        schemaVersion: 7,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
