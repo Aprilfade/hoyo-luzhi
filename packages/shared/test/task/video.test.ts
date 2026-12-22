@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { buildConcatFileList } from "../../src/task/video.js";
 import {
   matchDanmaTimestamp,
+  matchPlatform,
   matchRoomId,
   matchTitle,
   matchUser,
@@ -138,5 +139,20 @@ describe("matchUser", () => {
     const str = "no user here";
     const result = matchUser(str);
     expect(result).toBeNull();
+  });
+});
+
+
+describe("matchPlatform", () => {
+  it("识别 BililiveRecorder 录制信息标记", () => {
+    expect(matchPlatform("<BililiveRecorderRecordInfo/>")).toBe("Bilibili");
+  });
+
+  it("将平台标签统一转换为小写", () => {
+    expect(matchPlatform("<platform>TWITCH</platform>")).toBe("twitch");
+  });
+
+  it("缺少平台标记时返回 unknown", () => {
+    expect(matchPlatform("<i></i>")).toBe("unknown");
   });
 });
