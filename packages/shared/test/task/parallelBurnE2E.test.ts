@@ -40,6 +40,7 @@ type ProbeStream = {
   duration?: string;
   start_time?: string;
   nb_read_frames?: string;
+  start_time?: string;
 };
 
 type ProbeResult = {
@@ -49,8 +50,8 @@ type ProbeResult = {
 
 function probeMedia(filePath: string): {
   durationSeconds: number;
-  video: { codec: string; width: number; height: number; frameCount: number };
-  audio: Array<{ codec: string }>;
+  video: { codec: string; width: number; height: number; frameCount: number; startTime: number };
+  audio: Array<{ codec: string; startTime: number }>;
 } {
   const raw = execFileSync(
     ffprobePath,
@@ -58,7 +59,7 @@ function probeMedia(filePath: string): {
       "-v", "error",
       "-count_frames",
       "-show_entries",
-      "format=duration:stream=codec_type,codec_name,width,height,nb_read_frames",
+      "format=duration:stream=codec_type,codec_name,width,height,nb_read_frames,start_time",
       "-of", "json",
       filePath,
     ],
@@ -82,10 +83,14 @@ function probeMedia(filePath: string): {
       width: video.width,
       height: video.height,
       frameCount,
+      startTime: Number(video.start_time ?? 0),
     },
     audio: (parsed.streams ?? [])
       .filter((stream) => stream.codec_type === "audio")
-      .map((stream) => ({ codec: stream.codec_name ?? "unknown" })),
+      .map((stream) => ({
+        codec: stream.codec_name ?? "unknown",
+        startTime: Number(stream.start_time ?? 0),
+      })),
   };
 }
 
@@ -170,6 +175,18 @@ function expectCompatibleOutput(
     .toBeLessThanOrEqual(1);
   expect(output.audio.map((stream) => stream.codec), `${filePath}: audio streams`)
     .toEqual(source.audio.map((stream) => stream.codec));
+  const sourceAudioVideoOffsets = source.audio.map(
+    (stream) => stream.startTime - source.video.startTime,
+  );
+  const outputAudioVideoOffsets = output.audio.map(
+    (stream) => stream.startTime - output.video.startTime,
+  );
+  outputAudioVideoOffsets.forEach((offset, index) => {
+    expect(
+      Math.abs(offset - sourceAudioVideoOffsets[index]),
+      `${filePath}: audio/video start offset drift for audio stream ${index}`,
+    ).toBeLessThanOrEqual(0.1);
+  });
 }
 
 describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
