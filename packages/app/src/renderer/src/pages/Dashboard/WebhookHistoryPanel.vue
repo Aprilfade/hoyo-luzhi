@@ -192,8 +192,9 @@ const statusLabel = (status: WebhookHistoryStatus) => {
 
 const statusTagType = (status: WebhookHistoryStatus) => {
   if (status === "failed") return "error";
-  if (status === "processed" || status === "accepted") return "success";
+  if (status === "processed") return "success";
   if (status === "ignored" || status === "skipped") return "default";
+  // Accepted only means the event was queued for pairing or follow-up processing.
   return "info";
 };
 
