@@ -103,7 +103,7 @@ async function measure(name: string, operation: () => unknown | Promise<unknown>
   };
 }
 
-describe.skipIf(!process.argv.some((arg) => arg.replaceAll("\\\\", "/").endsWith("benchmark/danmuXml.test.ts")) )(
+describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
   "Danmu XML profiling (synthetic; no production behavior changes)",
   () => {
     beforeAll(async () => {
