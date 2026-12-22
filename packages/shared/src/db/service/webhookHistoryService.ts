@@ -5,7 +5,11 @@ import type WebhookHistoryModel, {
 } from "../model/webhookHistory.js";
 
 export default class WebhookHistoryService {
-  constructor(private readonly model: WebhookHistoryModel) {}
+  private readonly model: WebhookHistoryModel;
+
+  constructor({ webhookHistoryModel }: { webhookHistoryModel: WebhookHistoryModel }) {
+    this.model = webhookHistoryModel;
+  }
 
   add(record: Omit<WebhookHistoryRecord, "status" | "error_message" | "updated_at">) {
     return this.model.add(record);
