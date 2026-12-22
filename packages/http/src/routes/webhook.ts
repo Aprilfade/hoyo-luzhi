@@ -27,7 +27,7 @@ router.get("/webhook/history", async (ctx) => {
 
   const parseInteger = (value: unknown): number | undefined => {
     if (value === undefined || value === "") return undefined;
-    if (typeof value !== "string" || !/^\\d+$/.test(value)) return Number.NaN;
+    if (typeof value !== "string" || !/^\d+$/.test(value)) return Number.NaN;
     const parsed = Number(value);
     return Number.isSafeInteger(parsed) ? parsed : Number.NaN;
   };
