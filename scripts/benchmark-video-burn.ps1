@@ -100,12 +100,15 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     ($null -eq $windowStart -or $_.timestampUtc -ge $windowStart) -and
     ($null -eq $windowEnd -or $_.timestampUtc -le $windowEnd)
   })
+  $summaryStatus = if ($selected.Count -gt 0) { "available" } else { "no-samples" }
+  $summaryStartedAt = if ($StartedAtIso) { $StartedAtIso } else { $null }
+  $summaryFinishedAt = if ($FinishedAtIso) { $FinishedAtIso } else { $null }
   $summary = [ordered]@{
-    status = if ($selected.Count -gt 0) { "available" } else { "no-samples" }
+    status = $summaryStatus
     sampleCount = $selected.Count
     invalidTimestampCount = 0
-    startedAtIso = if ($StartedAtIso) { $StartedAtIso } else { $null }
-    finishedAtIso = if ($FinishedAtIso) { $FinishedAtIso } else { $null }
+    startedAtIso = $summaryStartedAt
+    finishedAtIso = $summaryFinishedAt
     maxGpuUtilizationPercent = $null
     averageGpuUtilizationPercent = $null
     maxPowerDrawW = $null
@@ -255,7 +258,7 @@ try {
           $timestampUtc = $null
           $parsedTimestamp = [DateTimeOffset]::MinValue
           if ([DateTimeOffset]::TryParse(
-            $row.timestamp.Trim(),
+            ([string]$row.timestamp).Trim(),
             [Globalization.CultureInfo]::InvariantCulture,
             [Globalization.DateTimeStyles]::AssumeLocal,
             [ref]$parsedTimestamp
@@ -274,7 +277,7 @@ try {
 
       # Keep the environment-wide rollup, but also attach telemetry to each timed encode.
       $environmentTelemetry = Get-GpuTelemetrySummary $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
-      $environmentTelemetry.invalidTimestampCount = $invalidTimestampCount
+      $environmentTelemetry["invalidTimestampCount"] = $invalidTimestampCount
       $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $environmentTelemetry -Force
 
       Add-GpuTelemetryToSamples @($result.videoOnly) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath))
