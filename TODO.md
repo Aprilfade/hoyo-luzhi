@@ -64,9 +64,10 @@ ffmpeg支持8.0
 ## Rust XML 流式原型进度（2026-12-22）
 
 - 新增 `quick-xml` 流式 visitor，使用 `BufRead` 读取，不构造完整 XML 字符串或 DOM。
+- 新增独立 `parseXmlMetadata` 流式元数据解析模块，覆盖录播姬属性、BLREC 子节点、RFC3339/毫秒时间戳、平台与录播姬版本；仍未接入生产转换路径。
 - 支持 d/sc/gift/guard 事件，解码 XML 属性实体、文本实体与 CDATA；可按 parseRaw 选择是否保留 raw 属性；visitor 错误可中止扫描。
 - CLI `parseXmlStream` 接受 inputPath，返回四类事件计数；库 visitor 可供后续逐条处理。
-- 当前仅为兼容性/架构原型：尚未完整提取 BililiveRecorder 元数据、尚未生成合并 XML，也未接入生产转换路径。
+- 当前仅为兼容性/架构原型：已具备基础 BililiveRecorder 元数据解析，但尚未覆盖所有旧版文本注释回退格式、尚未生成合并 XML，也未接入生产转换路径。
 - 下一步：完成 Windows Rust CI、增加与 fast-xml-parser 的同素材差分样本，再在 Windows 上跑 10k/50k/100k 记录性能与内存测试。
 
 
