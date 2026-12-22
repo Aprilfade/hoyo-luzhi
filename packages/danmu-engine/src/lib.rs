@@ -182,7 +182,7 @@ mod tests {
             "fontSizeResponsiveParams":[[1080,40],[1660,50]],"fontsize":40
         }"#).unwrap();
         let args = gen_danmu_args(&mut config);
-        assert_eq!(config["fontsize"], 47);
+        assert_eq!(config["fontsize"].as_f64(), Some(47.0));
         assert!(args.contains(&"--fontsize 47".to_owned()));
     }
 
