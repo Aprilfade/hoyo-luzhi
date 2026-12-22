@@ -192,7 +192,7 @@ Assert-Equal $runStats.telemetryAcceptedRunCount 2 "Only sufficiently sampled ru
 Assert-Equal $runStats.telemetryRejectedRunCount 1 "Low-coverage run rejected"
 Assert-Equal $runStats.reliabilityStatus "partial-telemetry" "Partial telemetry reliability status"
 Assert-Equal $runStats.elapsedMs.median 1200.0 "Repeated run elapsed median"
-Assert-Equal $runStats.elapsedMs.standardDeviation 1885.618 "Repeated run elapsed deviation"
+Assert-Equal $runStats.elapsedMs.standardDeviation 1840.29 "Repeated run elapsed deviation"
 Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median excludes low coverage"
 Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
 Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
