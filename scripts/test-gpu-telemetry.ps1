@@ -7,6 +7,25 @@ function Assert-Equal($Actual, $Expected, [string]$Message) {
   }
 }
 
+$phaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{
+  phaseTimingSummary = @{
+    "worker-batch" = @{ medianMs = 1250 }
+    concat = @{ medianMs = 340 }
+  }
+})
+Assert-Equal $phaseSummary.workerBatchMedianMs 1250 "Worker batch phase median extraction"
+Assert-Equal $phaseSummary.concatMedianMs 340 "Concat phase median extraction"
+
+$legacyPhaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{})
+Assert-Equal $legacyPhaseSummary.workerBatchMedianMs $null "Legacy report worker phase remains null"
+Assert-Equal $legacyPhaseSummary.concatMedianMs $null "Legacy report concat phase remains null"
+
+$partialPhaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{
+  phaseTimingSummary = @{ concat = @{ medianMs = 220 } }
+})
+Assert-Equal $partialPhaseSummary.workerBatchMedianMs $null "Missing worker phase remains null"
+Assert-Equal $partialPhaseSummary.concatMedianMs 220 "Available concat phase is retained"
+
 $rows = @(
   [pscustomobject]@{
     timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
