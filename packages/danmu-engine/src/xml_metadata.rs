@@ -150,10 +150,10 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 }
                 for (key, value) in decode_attributes(&element)? {
                     match key.as_str() {
-                        "start_time" => set_first_timestamp(&mut result.start_timestamp, value),
-                        "roomid" => set_first(&mut result.room_id, value),
-                        "title" => set_first(&mut result.title, value),
-                        "name" => set_first(&mut result.username, value),
+                        "start_time" => set_prioritized_timestamp(&mut result.start_timestamp, &mut timestamp_priority, value, 0),
+                        "roomid" => set_prioritized_string(&mut result.room_id, &mut room_id_priority, value, 0),
+                        "title" => set_prioritized_string(&mut result.title, &mut title_priority, value, 0),
+                        "name" => set_prioritized_string(&mut result.username, &mut username_priority, value, 1),
                         "version" if tag == "BililiveRecorder" => {
                             set_first(&mut result.bililive_recorder_version, value)
                         }
@@ -283,6 +283,16 @@ mod tests {
         assert_eq!(metadata.title.as_deref(), Some("Test title"));
         assert_eq!(metadata.username.as_deref(), Some("streamer"));
         assert_eq!(metadata.platform.as_deref(), Some("twitch"));
+    }
+
+    #[test]
+    fn preserves_legacy_matcher_precedence_independent_of_xml_order() {
+        let xml = r#"<i><metadata><record_start_time>1730000000123</record_start_time><room_id>child-room</room_id><room_title>child-title</room_title><user_name>child-user</user_name></metadata><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="attr-room" title="attr-title" name="attr-user"/></i>"#;
+        let metadata = parse_xml_metadata(Cursor::new(xml.as_bytes())).unwrap();
+        assert_eq!(metadata.start_timestamp, Some(1724118487));
+        assert_eq!(metadata.room_id.as_deref(), Some("attr-room"));
+        assert_eq!(metadata.title.as_deref(), Some("attr-title"));
+        assert_eq!(metadata.username.as_deref(), Some("child-user"));
     }
 
     #[test]
