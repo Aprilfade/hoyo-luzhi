@@ -129,4 +129,55 @@ describe("segment and subtitle store history integration", () => {
     expect(subtitles.getBySourceId(deletedId)).toHaveLength(0);
   });
 
+  it("undoes and redoes a batch import into an empty project as one operation", () => {
+    const segments = useSegmentStore();
+    segments.init([]);
+
+    const imported = segments.addSegments([
+      { start: 0, end: 10, name: "chapter A", checked: true },
+      { start: 10, end: 20, name: "chapter B", checked: true },
+      { start: 20, end: 30, name: "chapter C", checked: true },
+    ]);
+
+    expect(segments.rawCuts.map((item) => item.name)).toEqual(["chapter A", "chapter B", "chapter C"]);
+    segments.undo();
+    expect(segments.rawCuts).toHaveLength(0);
+
+    segments.redo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual(imported.map((item) => item.id));
+  });
+
+  it("preserves existing segments and separates consecutive batch import undo steps", () => {
+    const segments = useSegmentStore();
+    segments.init([{ start: 0, end: 10, name: "existing", checked: true }]);
+    const existingId = segments.rawCuts[0].id;
+
+    segments.addSegments([{ start: 10, end: 20, name: "chapter A", checked: true }]);
+    const firstBatchId = segments.rawCuts[1].id;
+    segments.addSegments([{ start: 20, end: 30, name: "chapter B", checked: true }]);
+
+    segments.undo();
+    expect(segments.rawCuts.map((item) => item.name)).toEqual(["existing", "chapter A"]);
+    segments.undo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([existingId]);
+
+    segments.redo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([existingId, firstBatchId]);
+    segments.redo();
+    expect(segments.rawCuts.map((item) => item.name)).toEqual(["existing", "chapter A", "chapter B"]);
+  });
+
+  it("does not restore the previous project's history after loading another project", () => {
+    const segments = useSegmentStore();
+    segments.init([{ start: 0, end: 10, name: "project A", checked: true }]);
+    segments.addSegments([{ start: 10, end: 20, name: "project A imported", checked: true }]);
+
+    segments.init([{ start: 0, end: 15, name: "project B", checked: true }]);
+    const projectBId = segments.rawCuts[0].id;
+
+    segments.undo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([projectBId]);
+    expect(segments.rawCuts.map((item) => item.name)).toEqual(["project B"]);
+  });
+
 });
