@@ -57,10 +57,9 @@ export function parseBilibiliUserscriptChapters(
     throw new Error("章节文件缺少有效的 BV 号或 CID");
   }
 
-  const pageNo = value.page_no === undefined || value.page_no === null
-    ? null
-    : finiteNumber(value.page_no);
-  if (pageNo !== null && (!Number.isSafeInteger(pageNo) || pageNo <= 0)) {
+  const hasPageNo = value.page_no !== undefined && value.page_no !== null;
+  const pageNo = hasPageNo ? finiteNumber(value.page_no) : null;
+  if (hasPageNo && (pageNo === null || !Number.isSafeInteger(pageNo) || pageNo <= 0)) {
     throw new Error("章节文件的分 P 编号无效");
   }
 
