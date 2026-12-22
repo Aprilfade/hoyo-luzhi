@@ -47,6 +47,7 @@ ffmpeg支持8.0
 - [x] 增加可手动运行的合成 XML benchmark，分别测量文件读取/字符串累积、XML 解析、弹幕提取、自定义过滤和 XML 重新序列化；覆盖单行与多行 XML。
 - [x] 增加 Windows x64 Rust sidecar NDJSON 端到端 benchmark（含进程启动、XML 流解析、JSON 序列化和 IPC）；与 TS 解析对照，CI 使用 250 条/类型 smoke test。
 - [ ] 在同一 Windows 机器上至少重复 3 次，记录中位数、Node 版本、输入大小及 heap/RSS。
+- [x] 为 Windows Rust sidecar 的 NDJSON summary 增加 OS 进程内存指标（working set/peak working set/private bytes/peak pagefile usage），benchmark 汇总重复运行的中位数。
 - [ ] 使用脱敏后的真实录播 XML 做正确性与性能差分，覆盖大文件和多行/单行格式。
 - [ ] 在真实 DanmakuFactory 环境单独测量 XML → ASS 耗时，拆分外部进程启动与实际转换时间。
 - [ ] 对比支持流式输入的 SAX/XML 解析方案；完成兼容性测试前不替换生产解析路径。
@@ -74,3 +75,11 @@ ffmpeg支持8.0
 - Rust 测量口径是端到端（进程启动 + XML 解析 + JSON 序列化 + stdout IPC），不是纯 parser 微基准；与 TS parse-only 结果应按口径解释，不能只看单个数字宣称 Rust 更快。
 - Windows CI 在 shared job 中构建 release sidecar，再运行两种输入格式的对照 smoke test。
 - CI 小样本只验证协议/正确性，不代表性能结论。正式性能报告仍需本机 10k/50k/100k 记录、至少 3 次中位数、Node/Rust 版本及峰值内存数据。
+
+
+## Rust sidecar Windows 内存指标（2026-12-22）
+
+- `streamXmlEvents` 的最终 summary 增加 Windows 进程内存快照：WorkingSet、PeakWorkingSet、PrivateUsage、PeakPagefileUsage。
+- 指标由 Windows `GetProcessMemoryInfo` 在 sidecar 进程退出前采集，不是 Node 主进程内存，也不是纯 Rust parser 的理论分配量。
+- Benchmark 对预热后的每次 Rust sidecar 执行记录这些指标，并输出重复样本的中位数 MiB。
+- 非 Windows 构建返回 null；产品目标和 CI 均为 Windows x64。
