@@ -58,6 +58,15 @@ function Assert-BenchmarkReportCompleteness(
       }
       if ([int]$Report.schemaVersion -ge 7) {
         foreach ($sample in $samples) {
+          try {
+            $sampleStart = [DateTimeOffset]::Parse([string]$sample.startedAtIso)
+            $sampleFinish = [DateTimeOffset]::Parse([string]$sample.finishedAtIso)
+          } catch {
+            throw "Benchmark report $groupName/$($tier.Name) contains an unparseable sample timestamp."
+          }
+          if ($sampleFinish -lt $sampleStart) {
+            throw "Benchmark report $groupName/$($tier.Name) contains a sample that finishes before it starts."
+          }
           $phaseNames = @($sample.phaseTimings | ForEach-Object { $_.phase } | Sort-Object)
           if (($phaseNames -join ",") -ne "concat,worker-batch") {
             throw "Benchmark report $groupName/$($tier.Name) contains missing or duplicate phase timings."
@@ -76,6 +85,9 @@ function Assert-BenchmarkReportCompleteness(
             }
             if ($phaseFinish -lt $phaseStart) {
               throw "Benchmark report $groupName/$($tier.Name) contains a phase that finishes before it starts."
+            }
+            if ($phaseStart -lt $sampleStart -or $phaseFinish -gt $sampleFinish) {
+              throw "Benchmark report $groupName/$($tier.Name) contains a phase outside its sample timing window."
             }
           }
         }
