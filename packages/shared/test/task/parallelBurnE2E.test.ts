@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -24,6 +25,71 @@ const hot = process.env.BILI_E2E_HOT || undefined;
 const output = process.env.BILI_E2E_OUTPUT ?? "";
 const ffmpegPath = process.env.BILI_E2E_FFMPEG ?? "";
 const ffprobePath = process.env.BILI_E2E_FFPROBE ?? "";
+
+type ProbeStream = {
+  codec_type?: string;
+  codec_name?: string;
+  width?: number;
+  height?: number;
+  duration?: string;
+};
+
+type ProbeResult = {
+  format?: { duration?: string };
+  streams?: ProbeStream[];
+};
+
+function probeMedia(filePath: string): {
+  durationSeconds: number;
+  video: { codec: string; width: number; height: number };
+  audio: Array<{ codec: string }>;
+} {
+  const raw = execFileSync(
+    ffprobePath,
+    [
+      "-v", "error",
+      "-show_entries",
+      "format=duration:stream=codec_type,codec_name,width,height",
+      "-of", "json",
+      filePath,
+    ],
+    { encoding: "utf8", maxBuffer: 1024 * 1024 },
+  );
+  const parsed = JSON.parse(raw) as ProbeResult;
+  const video = parsed.streams?.find((stream) => stream.codec_type === "video");
+  if (!video?.codec_name || !video.width || !video.height) {
+    throw new Error(`ffprobe found no complete video stream metadata: ${filePath}`);
+  }
+  const durationSeconds = Number(parsed.format?.duration);
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    throw new Error(`ffprobe found invalid media duration: ${filePath}`);
+  }
+  return {
+    durationSeconds,
+    video: {
+      codec: video.codec_name,
+      width: video.width,
+      height: video.height,
+    },
+    audio: (parsed.streams ?? [])
+      .filter((stream) => stream.codec_type === "audio")
+      .map((stream) => ({ codec: stream.codec_name ?? "unknown" })),
+  };
+}
+
+function expectCompatibleOutput(
+  source: ReturnType<typeof probeMedia>,
+  output: ReturnType<typeof probeMedia>,
+  filePath: string,
+) {
+  expect(output.video.width, `${filePath}: output width`).toBe(source.video.width);
+  expect(output.video.height, `${filePath}: output height`).toBe(source.video.height);
+  expect(output.video.codec, `${filePath}: encoded video codec`).toBe("h264");
+  expect(Math.abs(output.durationSeconds - source.durationSeconds), `${filePath}: duration drift`)
+    .toBeLessThanOrEqual(1);
+  expect(output.audio.map((stream) => stream.codec), `${filePath}: audio streams`)
+    .toEqual(source.audio.map((stream) => stream.codec));
+}
 
 describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
   it(
@@ -114,6 +180,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         task: { ...APP_DEFAULT_CONFIG.task, ffmpegMaxNum: 100 },
       });
       vi.spyOn(utils, "getTempPath").mockReturnValue(tempRoot);
+      const sourceMedia = probeMedia(video);
 
       const baseOptions = {
         encoder: "h264_nvenc" as const,
@@ -164,6 +231,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const elapsedMs = Date.now() - startedAt;
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
+        const media = probeMedia(target);
+        expectCompatibleOutput(sourceMedia, media, target);
         return {
           mode,
           workerLimit: workerLimit ?? null,
@@ -171,6 +240,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           iteration,
           elapsedMs,
           outputBytes: stat.size,
+          media,
         };
       };
 
@@ -235,6 +305,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           totalMemoryBytes: os.totalmem(),
           gpu: process.env.BILI_E2E_GPU_INFO ?? null,
         },
+        sourceMedia,
         videoBytes: (await fs.promises.stat(video)).size,
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
