@@ -269,4 +269,49 @@ $unreliableComparison = Get-BenchmarkTierComparison $uniformComparisonStats $low
 Assert-Equal $unreliableComparison.status "insufficient-telemetry" "Unreliable tiers are not comparable"
 Assert-Equal $unreliableComparison.gpuAveragePowerMedianDeltaW $null "Unreliable telemetry suppresses GPU deltas"
 
+$completeSamples = @(
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 1000 },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:03Z"; elapsedMs = 1000 },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05Z"; elapsedMs = 1000 }
+)
+$completeTier = [pscustomobject]@{
+  samples = $completeSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+}
+$completeReport = [pscustomobject]@{
+  schemaVersion = 4
+  parallel = [pscustomobject]@{ "4" = $completeTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+Assert-Equal (Assert-BenchmarkReportCompleteness $completeReport 3) $true "Complete report accepted"
+
+$missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
+$missingSsimReport = [pscustomobject]@{
+  schemaVersion = 4
+  parallel = [pscustomobject]@{ "4" = $missingSsimTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+$missingSsimRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $missingSsimReport 3) } catch { $missingSsimRejected = $true }
+Assert-Equal $missingSsimRejected $true "Report without SSIM is rejected"
+
+$shortRunTier = [pscustomobject]@{ samples = @($completeSamples[0]); qualityComparison = @{ ssimAll = 0.99 } }
+$shortRunReport = [pscustomobject]@{
+  schemaVersion = 4
+  parallel = [pscustomobject]@{ "4" = $shortRunTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+$shortRunRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $shortRunReport 3) } catch { $shortRunRejected = $true }
+Assert-Equal $shortRunRejected $true "Report with too few measured runs is rejected"
+
+$wrongSchemaReport = [pscustomobject]@{
+  schemaVersion = 3
+  parallel = [pscustomobject]@{ "4" = $completeTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+$wrongSchemaRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $wrongSchemaReport 3) } catch { $wrongSchemaRejected = $true }
+Assert-Equal $wrongSchemaRejected $true "Unsupported report schema is rejected"
+
 Write-Host "GPU telemetry helper tests passed."
