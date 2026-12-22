@@ -414,6 +414,15 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             elapsedMs: worker.elapsedMs,
           };
         });
+        if (isParallel) {
+          expect(workerWorkload).toHaveLength(actualWorkerCount ?? 0);
+          for (const workload of workerWorkload) {
+            expect(Number.isFinite(workload.estimatedCharacterSeconds)).toBe(true);
+            expect(workload.estimatedCharacterSeconds).toBeGreaterThanOrEqual(0);
+            expect(Number.isFinite(workload.estimatedCharSecPerSec)).toBe(true);
+            expect(workload.elapsedMs).toBeGreaterThan(0);
+          }
+        }
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
@@ -581,7 +590,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 6,
+        schemaVersion: 7,
         generatedAt: new Date().toISOString(),
         environment: {
           platform: process.platform,
