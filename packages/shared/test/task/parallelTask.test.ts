@@ -218,6 +218,31 @@ describe("ParallelFFmpegTask", () => {
     expect(fs.existsSync(tempDir)).toBe(false);
   });
 
+  it("拼接阶段启动前取消时不会再启动 concat FFmpeg", async () => {
+    const root = await makeWorkspace();
+    const tempDir = path.join(root, "work");
+    const output = path.join(root, "final.mp4");
+    const task = createTask({
+      tempDir,
+      output,
+      workers: [{ output: path.join(tempDir, "0.mp4"), start: 0, duration: 2 }],
+    });
+    const failed = new Promise<string>((resolve) =>
+      task.on("task-error", ({ error }) => resolve(String(error))),
+    );
+    task.on("task-progress", () => {
+      if (task.custsomProgressMsg.includes("正在拼接")) {
+        task.kill();
+      }
+    });
+
+    task.exec();
+
+    await expect(failed).resolves.toBe("任务取消");
+    expect(task.status).toBe("error");
+    expect(fs.existsSync(output)).toBe(false);
+    expect(fs.existsSync(tempDir)).toBe(false);
+  });
   it("待执行任务取消后不会启动子进程", async () => {
     const root = await makeWorkspace();
     const tempDir = path.join(root, "work");
