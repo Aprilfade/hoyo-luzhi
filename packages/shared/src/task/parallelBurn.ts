@@ -111,8 +111,35 @@ function parseAssTime(raw: string): number | null {
  * - 其余字符（包括普通空格）按 Unicode 码点计数，emoji 等代理对记 1 个字符。
  */
 function countVisibleCharacters(text: string): number {
-  const stripped = text.replace(/\{[^}]*\}/g, "").replace(/\\[Nnh]/g, "");
-  return Array.from(stripped).length;
+  // Count in one pass: avoid allocating two intermediate strings and an Array.from
+  // array for every Dialogue line in large ASS files.
+  let count = 0;
+  for (let index = 0; index < text.length; index++) {
+    const code = text.charCodeAt(index);
+    if (code === 0x7b) {
+      const closingBrace = text.indexOf("}", index + 1);
+      if (closingBrace !== -1) {
+        index = closingBrace;
+        continue;
+      }
+    }
+    if (
+      code === 0x5c &&
+      index + 1 < text.length &&
+      (text[index + 1] === "N" || text[index + 1] === "n" || text[index + 1] === "h")
+    ) {
+      index += 1;
+      continue;
+    }
+    // Array.from(string).length counts a valid UTF-16 surrogate pair as one
+    // code point and an unmatched surrogate as one; preserve that behavior.
+    if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length) {
+      const next = text.charCodeAt(index + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) index += 1;
+    }
+    count += 1;
+  }
+  return count;
 }
 
 /**

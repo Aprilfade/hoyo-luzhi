@@ -199,6 +199,21 @@ describe("analyzeAssWorkload", () => {
     expect(workload.charSecPerSec).toBeCloseTo(58 / 6, 10);
   });
 
+  it("单次扫描字符时保持标签、转义、emoji 和未闭合标签的原有计数语义", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,A{tag}B\\N C\\nD\\hE\\x😀",
+      "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,A{unfinished",
+    ].join("\n");
+
+    const workload = analyzeAssWorkload(ass, 2);
+    // First event: "AB CDE\\x😀" = 9 code points.
+    // Second event: the unmatched opening brace is retained = 12 code points.
+    expect(workload.eventCount).toBe(2);
+    expect(workload.characterSeconds).toBe(21);
+  });
+
   it("无效输入或无有效事件时返回全 0 的空统计", () => {
     expect(analyzeAssWorkload("")).toEqual(ZERO_WORKLOAD);
     expect(analyzeAssWorkload("   \r\n\r\n")).toEqual(ZERO_WORKLOAD);
