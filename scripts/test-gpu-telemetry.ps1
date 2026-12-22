@@ -165,14 +165,14 @@ $runStats = Get-BenchmarkRunTelemetryStats @(
   [pscustomobject]@{
     elapsedMs = 1000
     actualWorkerCount = 2
-    gpuTelemetry = @{ averagePowerDrawW = 60; maxPowerDrawW = 90; averageTemperatureC = 65; maxTemperatureC = 75; averageVramUsedMiB = 4000; maxVramUsedMiB = 4500 }
+    gpuTelemetry = @{ averageGpuUtilizationPercent = 50; maxGpuUtilizationPercent = 70; averagePowerDrawW = 60; maxPowerDrawW = 90; averageGraphicsClockMHz = 1800; averageMemoryClockMHz = 7000; averageTemperatureC = 65; maxTemperatureC = 75; averageVramUsedMiB = 4000; maxVramUsedMiB = 4500 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 20 }
     gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }
   },
   [pscustomobject]@{
     elapsedMs = 1200
     actualWorkerCount = 4
-    gpuTelemetry = @{ averagePowerDrawW = 80; maxPowerDrawW = 110; averageTemperatureC = 70; maxTemperatureC = 80; averageVramUsedMiB = 5000; maxVramUsedMiB = 5500 }
+    gpuTelemetry = @{ averageGpuUtilizationPercent = 60; maxGpuUtilizationPercent = 80; averagePowerDrawW = 80; maxPowerDrawW = 110; averageGraphicsClockMHz = 1900; averageMemoryClockMHz = 7200; averageTemperatureC = 70; maxTemperatureC = 80; averageVramUsedMiB = 5000; maxVramUsedMiB = 5500 }
     gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 40 }
     gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 80 }
   },
@@ -205,6 +205,9 @@ $uniformComparisonStats = [ordered]@{
   actualWorkerCount = @{ count = 3; min = 4.0; max = 4.0; median = 4.0 }
   elapsedMs = @{ median = 1000.0 }
   gpuAveragePowerW = @{ median = 70.0 }
+  gpuAverageUtilizationPercent = @{ median = 50.0 }
+  gpuAverageGraphicsClockMHz = @{ median = 1800.0 }
+  gpuAverageMemoryClockMHz = @{ median = 7000.0 }
   gpuPeakTemperatureC = @{ median = 75.0 }
   gpuPeakVramMiB = @{ median = 4500.0 }
 }
@@ -215,6 +218,9 @@ $workloadComparisonStats = [ordered]@{
   actualWorkerCount = @{ count = 3; min = 4.0; max = 4.0; median = 4.0 }
   elapsedMs = @{ median = 900.0 }
   gpuAveragePowerW = @{ median = 65.0 }
+  gpuAverageUtilizationPercent = @{ median = 60.0 }
+  gpuAverageGraphicsClockMHz = @{ median = 1900.0 }
+  gpuAverageMemoryClockMHz = @{ median = 7200.0 }
   gpuPeakTemperatureC = @{ median = 72.0 }
   gpuPeakVramMiB = @{ median = 4300.0 }
 }
@@ -223,6 +229,9 @@ Assert-Equal $tierComparison.status "comparable" "Tier comparison requires relia
 Assert-Equal $tierComparison.elapsedMedianDeltaMs -100.0 "Workload elapsed median delta"
 Assert-Equal $tierComparison.elapsedMedianDeltaPercent -10.0 "Workload elapsed median delta percent"
 Assert-Equal $tierComparison.gpuAveragePowerMedianDeltaW -5.0 "Workload GPU power median delta"
+Assert-Equal $tierComparison.gpuAverageUtilizationMedianDeltaPercent 10.0 "Workload GPU utilization median delta"
+Assert-Equal $tierComparison.gpuAverageGraphicsClockMedianDeltaMHz 100.0 "Workload graphics clock median delta"
+Assert-Equal $tierComparison.gpuAverageMemoryClockMedianDeltaMHz 200.0 "Workload memory clock median delta"
 Assert-Equal $tierComparison.gpuPeakTemperatureMedianDeltaC -3.0 "Workload peak temperature median delta"
 Assert-Equal $tierComparison.gpuPeakVramMedianDeltaMiB -200.0 "Workload peak VRAM median delta"
 Assert-Equal $tierComparison.workerCountMatch $true "Actual worker counts match"
