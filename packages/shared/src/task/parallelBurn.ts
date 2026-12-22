@@ -184,8 +184,10 @@ function parseAssDialogues(assContent: string): AssDialogueEvent[] {
  *   完全落在窗口外的事件不计入 `eventCount`；不传时时间窗取最后一个事件的结束时间。
  * @returns 负载统计；非法输入或无有效事件时返回全 0 的统计。
  */
-export function analyzeAssWorkload(assContent: string, duration?: number): AssWorkload {
-  const events = parseAssDialogues(assContent);
+function analyzeAssWorkloadFromEvents(
+  events: AssDialogueEvent[],
+  duration?: number,
+): AssWorkload {
   if (events.length === 0) return emptyAssWorkload();
 
   let windowEnd = 0;
@@ -199,8 +201,7 @@ export function analyzeAssWorkload(assContent: string, duration?: number): AssWo
   }
   if (!Number.isFinite(windowEnd) || windowEnd <= 0) return emptyAssWorkload();
 
-  type SweepPoint = { time: number; delta: number };
-  const sweep: SweepPoint[] = [];
+  const sweep: { time: number; delta: number }[] = [];
   let eventCount = 0;
   let activeSeconds = 0;
   let characterSeconds = 0;
@@ -217,7 +218,6 @@ export function analyzeAssWorkload(assContent: string, duration?: number): AssWo
 
   if (eventCount === 0) return emptyAssWorkload();
 
-  // 同一时刻先处理结束（-1）再处理开始（+1），首尾相接的事件不算重叠。
   sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
   let active = 0;
   let maxActive = 0;
@@ -235,6 +235,11 @@ export function analyzeAssWorkload(assContent: string, duration?: number): AssWo
   };
 }
 
+/** 分析整份 ASS 的总体渲染负载。 */
+export function analyzeAssWorkload(assContent: string, duration?: number): AssWorkload {
+  return analyzeAssWorkloadFromEvents(parseAssDialogues(assContent), duration);
+}
+
 /** ASS 固定时间窗的负载快照，用于识别短时弹幕峰值。 */
 export interface AssWorkloadWindow {
   start: number;
@@ -242,14 +247,10 @@ export interface AssWorkloadWindow {
   workload: AssWorkload;
 }
 
-/**
- * 按固定时间窗统计 ASS 负载。最后一个窗口允许短于 windowSeconds。
- * 与全片平均值不同，该结果可暴露局部弹幕峰值；它只用于分析/调度评估，不改变渲染输出。
- */
-export function analyzeAssWorkloadWindows(
-  assContent: string,
+function analyzeAssWorkloadWindowsFromEvents(
+  events: AssDialogueEvent[],
   duration: number,
-  windowSeconds = 30,
+  windowSeconds: number,
 ): AssWorkloadWindow[] {
   if (
     typeof duration !== "number" ||
@@ -272,8 +273,7 @@ export function analyzeAssWorkloadWindows(
     sweep: [] as { time: number; delta: number }[],
   }));
 
-  // 将每个事件只分发到它实际覆盖的窗口，避免逐窗口重复扫描整份 ASS。
-  for (const event of parseAssDialogues(assContent)) {
+  for (const event of events) {
     const clippedStart = Math.max(0, event.start);
     const clippedEnd = Math.min(duration, event.end);
     if (clippedEnd <= clippedStart) continue;
@@ -317,6 +317,38 @@ export function analyzeAssWorkloadWindows(
       },
     };
   });
+}
+
+/**
+ * 按固定时间窗统计 ASS 负载。最后一个窗口允许短于 windowSeconds。
+ * 与全片平均值不同，该结果可暴露局部弹幕峰值；只用于分析/调度评估。
+ */
+export function analyzeAssWorkloadWindows(
+  assContent: string,
+  duration: number,
+  windowSeconds = 30,
+): AssWorkloadWindow[] {
+  return analyzeAssWorkloadWindowsFromEvents(
+    parseAssDialogues(assContent),
+    duration,
+    windowSeconds,
+  );
+}
+
+/**
+ * 同时计算总体负载与固定窗口负载，共用一次 ASS Dialogue 解析。
+ * 适用于需要两种统计结果的调度准备阶段，避免重复解析大型 ASS 文件。
+ */
+export function analyzeAssWorkloadAndWindows(
+  assContent: string,
+  duration: number,
+  windowSeconds = 30,
+): { workload: AssWorkload; windows: AssWorkloadWindow[] } {
+  const events = parseAssDialogues(assContent);
+  return {
+    workload: analyzeAssWorkloadFromEvents(events, duration),
+    windows: analyzeAssWorkloadWindowsFromEvents(events, duration, windowSeconds),
+  };
 }
 
 /**
