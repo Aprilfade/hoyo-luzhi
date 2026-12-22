@@ -49,8 +49,15 @@ router.get("/streamer-leaderboard", async (ctx) => {
     typeof orderBy === "string" && allowedOrderBy.includes(orderBy as (typeof allowedOrderBy)[number])
       ? (orderBy as (typeof allowedOrderBy)[number])
       : "totalDuration";
+  const invalidOrderBy =
+    orderBy !== undefined &&
+    (typeof orderBy !== "string" ||
+      !allowedOrderBy.includes(orderBy as (typeof allowedOrderBy)[number]));
 
   if (
+    invalidOrderBy ||
+    (parsedStartTime !== undefined && parsedStartTime < 0) ||
+    (parsedEndTime !== undefined && parsedEndTime < 0) ||
     [parsedPage, parsedPageSize, parsedStartTime, parsedEndTime].some(
       (value) => value !== undefined && !Number.isFinite(value),
     ) ||
