@@ -194,4 +194,31 @@ Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power medi
 Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
 Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
 
+$uniformComparisonStats = [ordered]@{
+  reliabilityStatus = "reliable"
+  elapsedMs = @{ median = 1000.0 }
+  gpuAveragePowerW = @{ median = 70.0 }
+  gpuPeakTemperatureC = @{ median = 75.0 }
+  gpuPeakVramMiB = @{ median = 4500.0 }
+}
+$workloadComparisonStats = [ordered]@{
+  reliabilityStatus = "reliable"
+  elapsedMs = @{ median = 900.0 }
+  gpuAveragePowerW = @{ median = 65.0 }
+  gpuPeakTemperatureC = @{ median = 72.0 }
+  gpuPeakVramMiB = @{ median = 4300.0 }
+}
+$tierComparison = Get-BenchmarkTierComparison $uniformComparisonStats $workloadComparisonStats
+Assert-Equal $tierComparison.status "comparable" "Tier comparison requires reliable telemetry"
+Assert-Equal $tierComparison.elapsedMedianDeltaMs -100.0 "Workload elapsed median delta"
+Assert-Equal $tierComparison.elapsedMedianDeltaPercent -10.0 "Workload elapsed median delta percent"
+Assert-Equal $tierComparison.gpuAveragePowerMedianDeltaW -5.0 "Workload GPU power median delta"
+Assert-Equal $tierComparison.gpuPeakTemperatureMedianDeltaC -3.0 "Workload peak temperature median delta"
+Assert-Equal $tierComparison.gpuPeakVramMedianDeltaMiB -200.0 "Workload peak VRAM median delta"
+
+$lowCoverageStats = $workloadComparisonStats.Clone()
+$lowCoverageStats.reliabilityStatus = "partial-telemetry"
+$unreliableComparison = Get-BenchmarkTierComparison $uniformComparisonStats $lowCoverageStats
+Assert-Equal $unreliableComparison.status "insufficient-telemetry" "Unreliable tiers are not comparable"
+
 Write-Host "GPU telemetry helper tests passed."
