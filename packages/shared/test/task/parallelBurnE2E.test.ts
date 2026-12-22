@@ -488,6 +488,14 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const iterationWorkerOrder =
           iteration % 2 === 1 ? workerCounts : [...workerCounts].reverse();
         for (const workerLimit of iterationWorkerOrder) {
+          // Interleave CUDA decode with its same-worker uniform baseline so it
+          // does not always run after the full matrix at a warmer/hotter GPU state.
+          if (workerLimit === cudaDecodeWorkerLimit && iteration % 2 === 1) {
+            cudaDecodeSamples.push(
+              await execute("parallel-cuda-decode", iteration, cudaDecodeWorkerLimit),
+            );
+          }
+
           // Alternate planner order per measured pass to reduce GPU clock/thermal bias.
           if (iteration % 2 === 1) {
             parallelByWorkers[String(workerLimit)].push(
@@ -504,15 +512,17 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               await execute("parallel", iteration, workerLimit),
             );
           }
+
+          if (workerLimit === cudaDecodeWorkerLimit && iteration % 2 === 0) {
+            cudaDecodeSamples.push(
+              await execute("parallel-cuda-decode", iteration, cudaDecodeWorkerLimit),
+            );
+          }
         }
         if (iteration % 2 === 0) {
           serial.push(await execute("serial", iteration));
           videoOnly.push(await execute("video-only", iteration));
         }
-      }
-
-      for (let iteration = 1; iteration <= 3; iteration++) {
-        cudaDecodeSamples.push(await execute("parallel-cuda-decode", iteration, cudaDecodeWorkerLimit));
       }
 
       const median = (values: number[]) => {
