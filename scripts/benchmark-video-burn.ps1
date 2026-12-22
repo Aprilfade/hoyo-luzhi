@@ -12,7 +12,7 @@ param(
   [ValidateSet("normal", "dense", "both")]
   [string]$Case = "dense",
 
-  [string]$WorkerCounts = "2,4,6,8",
+  [string]$WorkerCounts = "2,4,6,8,10",
 
   [switch]$IncludeHotProgress,
 
