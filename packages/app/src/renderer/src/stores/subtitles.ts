@@ -97,6 +97,17 @@ export const useSubtitles = defineStore("subtitles", () => {
   };
 
   /**
+   * Replace all subtitles while preserving IDs for history restoration.
+   */
+  const replaceAll = (subtitles: Array<{ id?: string; sourceId: string | null; content: string }>) => {
+    items.value = subtitles.map((subtitle) => ({
+      id: subtitle.id ?? uuid(),
+      sourceId: subtitle.sourceId,
+      content: subtitle.content,
+    }));
+  };
+
+  /**
    * 清空所有字幕
    */
   const clear = () => {
@@ -196,6 +207,7 @@ export const useSubtitles = defineStore("subtitles", () => {
     remove,
     removeBySourceId,
     clear,
+    replaceAll,
     // 便捷方法
     setForSegment,
     setGlobal,
