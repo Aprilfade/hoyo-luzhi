@@ -72,6 +72,8 @@ fn decode_attributes(
 pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
     let mut reader = Reader::from_reader(input);
     reader.config_mut().trim_text(false);
+    reader.config_mut().check_end_names = true;
+    let mut text_content = String::new();
     let mut buffer = Vec::with_capacity(8 * 1024);
     let mut result = XmlMetadata::default();
     let mut content_seen = false;
@@ -132,6 +134,8 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 let value = decoded.trim();
                 if !value.is_empty() {
                     content_seen = true;
+                    text_content.push_str(value);
+                    text_content.push('\n');
                     if let Some((_, accumulated)) = active_text.as_mut() {
                         if !accumulated.is_empty() {
                             accumulated.push(' ');
@@ -196,6 +200,25 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
         buffer.clear();
     }
 
+    // Preserve the legacy video-comment / OneLiveRec text fallbacks.
+    for line in text_content.lines().map(str::trim) {
+        if let Some(value) = line.strip_prefix("录制时间: ") {
+            set_first_timestamp(&mut result.start_timestamp, value.to_owned());
+        } else if let Some(value) = line.strip_prefix("start_time: ") {
+            set_first_timestamp(&mut result.start_timestamp, value.to_owned());
+        } else if let Some(value) = line.strip_prefix("直播标题: ") {
+            set_first(&mut result.title, value.to_owned());
+        } else if let Some(value) = line.strip_prefix("title: ") {
+            set_first(&mut result.title, value.to_owned());
+        } else if let Some(value) = line.strip_prefix("主播名: ") {
+            set_first(&mut result.username, value.to_owned());
+        } else if let Some(value) = line.strip_prefix("user_name: ") {
+            set_first(&mut result.username, value.to_owned());
+        } else if let Some(value) = line.strip_prefix("channel: ") {
+            set_first(&mut result.room_id, value.to_owned());
+        }
+    }
+
     if result.platform.is_none() && content_seen {
         result.platform = Some(if platform_seen { String::new() } else { "unknown".to_owned() });
     }
@@ -228,6 +251,16 @@ mod tests {
         assert_eq!(metadata.title.as_deref(), Some("Test title"));
         assert_eq!(metadata.username.as_deref(), Some("streamer"));
         assert_eq!(metadata.platform.as_deref(), Some("twitch"));
+    }
+
+    #[test]
+    fn reads_legacy_video_comment_text_fallbacks() {
+        let xml = "<i><comment>录制时间: 2024-11-06T15:14:02.000Z&#10;直播标题: Evening stream&#10;主播名: live-user&#10;channel: 789</comment></i>";
+        let metadata = parse_xml_metadata(Cursor::new(xml.as_bytes())).unwrap();
+        assert_eq!(metadata.start_timestamp, Some(1730906042));
+        assert_eq!(metadata.title.as_deref(), Some("Evening stream"));
+        assert_eq!(metadata.username.as_deref(), Some("live-user"));
+        assert_eq!(metadata.room_id.as_deref(), Some("789"));
     }
 
     #[test]
