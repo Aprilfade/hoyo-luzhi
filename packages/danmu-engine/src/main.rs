@@ -24,7 +24,38 @@ fn main() {
             let args = gen_danmu_args(&mut request);
             json!({ "args": args, "effectiveConfig": request })
         }
-        "parseXmlStream" => {\n            let input_path = request.get("inputPath").and_then(Value::as_str);\n            let parse_raw = request.get("parseRaw").and_then(Value::as_bool).unwrap_or(false);\n            match input_path.and_then(|path| File::open(path).ok()) {\n                Some(file) => {\n                    let result = visit_xml_events(BufReader::new(file), parse_raw, |_, _| Ok(()));\n                    match result {\n                        Ok(counts) => json!({ "counts": { "danmu": counts.danmu, "sc": counts.sc, "gift": counts.gift, "guard": counts.guard } }),\n                        Err(error) => { eprintln!("{error}"); std::process::exit(2); }\n                    }\n                }\n                None => { eprintln!("parseXmlStream requires a readable inputPath"); std::process::exit(2); }\n            }\n        }\n        "processDanmuOffset" => {
+        "parseXmlStream" => {
+            let input_path = request.get("inputPath").and_then(Value::as_str);
+            let parse_raw = request.get("parseRaw").and_then(Value::as_bool).unwrap_or(false);
+            let file = match input_path {
+                Some(path) => match File::open(path) {
+                    Ok(file) => file,
+                    Err(error) => {
+                        eprintln!("failed to open XML input: {error}");
+                        std::process::exit(2);
+                    }
+                },
+                None => {
+                    eprintln!("parseXmlStream requires inputPath");
+                    std::process::exit(2);
+                }
+            };
+            match visit_xml_events(BufReader::new(file), parse_raw, |_, _| Ok(())) {
+                Ok(counts) => json!({
+                    "counts": {
+                        "danmu": counts.danmu,
+                        "sc": counts.sc,
+                        "gift": counts.gift,
+                        "guard": counts.guard
+                    }
+                }),
+                Err(error) => {
+                    eprintln!("{error}");
+                    std::process::exit(2);
+                }
+            }
+        }
+        "processDanmuOffset" => {
             let items = request.get("items").and_then(Value::as_array);
             let duration = request.get("videoDuration").and_then(Value::as_f64);
             let offset = request.get("startOffset").and_then(Value::as_f64);
