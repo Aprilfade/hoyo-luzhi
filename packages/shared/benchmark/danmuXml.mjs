@@ -161,16 +161,16 @@ async function main() {
   results.push(await measure("parseXmlObj parser + recursive extraction", () => parseXmlObj(xml)));
   results.push(await measure("processXmlItems default bucketing", () => processXmlItems(events, "")));
   results.push(await measure("processXmlItems custom filter", () => processXmlItems(events, eventFilter)));
-  results.push(await measure("generateMergedXmlContent serialization", () => {
-    const buckets = processXmlItems(events, eventFilter);
-    return generateMergedXmlContent(
-      buckets.danmu,
-      buckets.gift,
-      buckets.sc,
-      buckets.guard,
+  const filteredBuckets = processXmlItems(events, eventFilter);
+  results.push(await measure("generateMergedXmlContent serialization", () =>
+    generateMergedXmlContent(
+      filteredBuckets.danmu,
+      filteredBuckets.gift,
+      filteredBuckets.sc,
+      filteredBuckets.guard,
       { user_name: "benchmark", room_id: "0" },
-    );
-  }));
+    ),
+  ));
 
   console.log("[danmu-xml-profile] results (median of measured samples)");
   console.table(results);
