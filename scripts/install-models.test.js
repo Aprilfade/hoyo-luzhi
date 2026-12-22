@@ -53,6 +53,29 @@ it.each(["win32", "linux", "darwin"])(
   },
 );
 
+it("waits for Retry-After between HTTP 429 model download attempts", async () => {
+  const delays = [];
+  const download = vi.fn(async () =>
+    new Response("rate limited", {
+      status: 429,
+      headers: { "retry-after": "3" },
+    }),
+  );
+  vi.stubGlobal("fetch", download);
+
+  await expect(
+    installModel(path.join(directory, "yamnet.onnx"), {
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+    }),
+  ).rejects.toThrow("HTTP 429");
+
+  expect(download).toHaveBeenCalledTimes(3);
+  expect(delays).toEqual([3_000, 3_000]);
+  expect(await readdir(directory)).toEqual([]);
+});
+
 it("uses Retry-After for rate-limited model downloads", () => {
   const now = Date.parse("2026-12-22T00:00:00Z");
   expect(getRetryDelayMs("7", 1, now)).toBe(7_000);
