@@ -24,7 +24,8 @@ const parser = new XMLParser({
 });
 
 let workspace = "";
-let xmlPath = "";
+let xmlPathSingleLine = "";
+let xmlPathMultiLine = "";
 let xml = "";
 let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
 let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
@@ -89,11 +90,14 @@ function filter(type, item) {
 describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
   beforeAll(async () => {
     workspace = await mkdtemp(join(tmpdir(), "bililive-danmu-xml-bench-"));
-    xmlPath = join(workspace, "synthetic.xml");
-    await writeSyntheticXml(xmlPath);
+    xmlPathSingleLine = join(workspace, "synthetic-single-line.xml");
+    xmlPathMultiLine = join(workspace, "synthetic-multi-line.xml");
+    await writeSyntheticXml(xmlPathSingleLine, false);
+    await writeSyntheticXml(xmlPathMultiLine, true);
 
-    const stripped = await readByLegacyLineAccumulation(xmlPath);
-    xml = stripped;
+    // Single-line XML is common in recorder output and stresses readline's
+    // worst case: the entire document is yielded as one very large line.
+    xml = await readByLegacyLineAccumulation(xmlPathSingleLine);
     parsed = await parseXmlObj(xml);
 
     events = [
@@ -113,6 +117,8 @@ describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
       itemCountPerType: itemCount,
       rawPayloadBytesPerRecord: rawPayloadBytes,
       inputBytes: Buffer.byteLength(xml),
+      singleLineFileBytes: (await (await import("node:fs/promises")).stat(xmlPathSingleLine)).size,
+      multiLineFileBytes: (await (await import("node:fs/promises")).stat(xmlPathMultiLine)).size,
       counts,
       heapUsedMiB: Number((process.memoryUsage().heapUsed / 1024 / 1024).toFixed(1)),
       rssMiB: Number((process.memoryUsage().rss / 1024 / 1024).toFixed(1)),
@@ -123,13 +129,17 @@ describe("Danmu XML profiling (synthetic; not a correctness test)", () => {
     if (workspace) await rm(workspace, { recursive: true, force: true });
   });
 
-  bench("file read + raw attribute stripping", async () => {
-    const source = await (await import("node:fs/promises")).readFile(xmlPath, "utf8");
+  bench("file read + raw attribute stripping (single-line)", async () => {
+    const source = await (await import("node:fs/promises")).readFile(xmlPathSingleLine, "utf8");
     return source.replace(/raw=".*?"/g, "");
   });
 
-  bench("legacy line-stream accumulation + raw stripping", async () => {
-    return readByLegacyLineAccumulation(xmlPath);
+  bench("legacy line-stream accumulation (single-line)", async () => {
+    return readByLegacyLineAccumulation(xmlPathSingleLine);
+  });
+
+  bench("legacy line-stream accumulation (multi-line)", async () => {
+    return readByLegacyLineAccumulation(xmlPathMultiLine);
   });
 
   bench("fast-xml-parser parse only", () => {
