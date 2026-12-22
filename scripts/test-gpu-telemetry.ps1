@@ -58,6 +58,43 @@ Assert-Equal $partial.metricSampleCounts.powerDrawW 0 "Partial power metric coun
 
 Assert-Equal (ConvertTo-GpuNumber " 12.5 ") 12.5 "Invariant numeric parsing"
 Assert-Equal (ConvertTo-GpuNumber "N/A") $null "Unavailable numeric parsing"
+Assert-Equal (ConvertTo-GpuNumber "NaN") $null "NaN numeric parsing must be rejected"
+Assert-Equal (ConvertTo-GpuNumber "Infinity") $null "Infinite numeric parsing must be rejected"
+
+$duplicateMetricRows = @(
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 20.0; powerDrawW = 40.0 }
+  },
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 100.0; powerDrawW = 100.0 }
+  },
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:01Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 80.0; powerDrawW = 60.0 }
+  }
+)
+$deduplicatedSummary = Get-GpuTelemetrySummary $duplicateMetricRows "duplicates.csv"
+Assert-Equal $deduplicatedSummary.sampleCount 2 "Duplicate timestamps must not inflate summary sample count"
+Assert-Equal $deduplicatedSummary.duplicateSampleCount 1 "Summary duplicate timestamp count"
+Assert-Equal $deduplicatedSummary.averageGpuUtilizationPercent 50.0 "Duplicate timestamps must not overweight GPU utilization"
+Assert-Equal $deduplicatedSummary.averagePowerDrawW 50.0 "Duplicate timestamps must not overweight power"
+
+$nonFiniteRows = @(
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = [double]::NaN; powerDrawW = [double]::PositiveInfinity }
+  },
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:01Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 60.0; powerDrawW = 50.0 }
+  }
+)
+$nonFiniteSummary = Get-GpuTelemetrySummary $nonFiniteRows "non-finite.csv"
+Assert-Equal $nonFiniteSummary.metricSampleCounts.gpuUtilizationPercent 1 "NaN GPU utilization must be excluded"
+Assert-Equal $nonFiniteSummary.metricSampleCounts.powerDrawW 1 "Infinite power must be excluded"
+Assert-Equal $nonFiniteSummary.invalidMetricCount 2 "Non-finite GPU metrics must count as invalid"
 
 $nvidiaTimestamp = ConvertTo-GpuTimestampUtc "2026/12/23 17:00:00.250"
 Assert-Equal ($null -ne $nvidiaTimestamp) $true "NVIDIA millisecond timestamp parsing"
