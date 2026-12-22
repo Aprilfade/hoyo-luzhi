@@ -62,4 +62,4 @@ jobs:
           workspaces: packages/danmu-engine
 
       - name: Run Rust unit and CLI contract tests
-        run: cargo test --manifest-path packages/danmu-engine/Cargo.toml --locked
+        run: cargo test --manifest-path packages/danmu-engine/Cargo.toml
