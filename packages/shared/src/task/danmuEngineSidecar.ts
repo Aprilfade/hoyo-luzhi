@@ -136,7 +136,9 @@ export class PersistentDanmuSidecar {
         if (!pending) return;
         clearTimeout(pending.timeout);
         this.pending.delete(requestId);
-        pending.reject(error);
+        pending.reject(new SidecarProcessExitError(
+          `Rust sidecar request pipe failed: ${error.message}`,
+        ));
       });
     });
   }
