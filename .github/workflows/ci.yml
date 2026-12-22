@@ -78,6 +78,9 @@ jobs:
       - name: Run segment history and selection regression tests
         working-directory: packages/app
         run: pnpm exec vitest run --config vitest.batch.config.ts test/segmentHistory.test.ts
+      - name: Run LLC subtitle link compatibility tests
+        working-directory: packages/app
+        run: pnpm exec vitest run --config vitest.batch.config.ts test/projectSubtitleMapping.test.ts
 
       - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
