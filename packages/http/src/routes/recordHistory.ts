@@ -23,6 +23,83 @@ const resolveVideoFileExt = (videoFile: string) => {
 };
 
 /**
+ * 主播录制数据排行榜
+ * @route GET /record-history/streamer-leaderboard
+ * 时间范围使用毫秒时间戳，结束时间为排他边界。
+ */
+router.get("/streamer-leaderboard", async (ctx) => {
+  const { page, pageSize, startTime, endTime, orderBy } = ctx.query;
+  const parseOptionalNumber = (value: unknown): number | undefined => {
+    if (value === undefined || value === "") return undefined;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : Number.NaN;
+  };
+
+  const parsedPage = parseOptionalNumber(page);
+  const parsedPageSize = parseOptionalNumber(pageSize);
+  const parsedStartTime = parseOptionalNumber(startTime);
+  const parsedEndTime = parseOptionalNumber(endTime);
+  const allowedOrderBy = [
+    "sessionCount",
+    "totalDuration",
+    "totalDanmaNum",
+    "totalInteractNum",
+  ] as const;
+  const selectedOrderBy =
+    typeof orderBy === "string" && allowedOrderBy.includes(orderBy as (typeof allowedOrderBy)[number])
+      ? (orderBy as (typeof allowedOrderBy)[number])
+      : "totalDuration";
+  const invalidOrderBy =
+    orderBy !== undefined &&
+    (typeof orderBy !== "string" ||
+      !allowedOrderBy.includes(orderBy as (typeof allowedOrderBy)[number]));
+
+  if (
+    invalidOrderBy ||
+    (parsedStartTime !== undefined && parsedStartTime < 0) ||
+    (parsedEndTime !== undefined && parsedEndTime < 0) ||
+    [parsedPage, parsedPageSize, parsedStartTime, parsedEndTime].some(
+      (value) => value !== undefined && !Number.isFinite(value),
+    ) ||
+    (parsedPage !== undefined && parsedPage < 1) ||
+    (parsedPageSize !== undefined && (parsedPageSize < 1 || parsedPageSize > 100)) ||
+    (parsedStartTime !== undefined &&
+      parsedEndTime !== undefined &&
+      parsedEndTime <= parsedStartTime)
+  ) {
+    ctx.status = 400;
+    ctx.body = { code: 400, message: "排行榜分页或时间范围参数无效" };
+    return;
+  }
+
+  try {
+    const result = recordHistory.getStreamerLeaderboard({
+      page: parsedPage ?? 1,
+      pageSize: parsedPageSize ?? 20,
+      startTime: parsedStartTime,
+      endTime: parsedEndTime,
+      orderBy: selectedOrderBy,
+    });
+    ctx.body = {
+      code: 200,
+      data: result.data,
+      pagination: {
+        total: result.total,
+        page: parsedPage ?? 1,
+        pageSize: parsedPageSize ?? 20,
+      },
+    };
+  } catch (error: any) {
+    ctx.status = 500;
+    ctx.body = {
+      code: 500,
+      message: "查询主播排行榜失败",
+      error: error?.message,
+    };
+  }
+});
+
+/**
  * 查询直播记录
  * @route GET /record-history/list
  * @param {string} room_id - 房间号
