@@ -6,7 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
 import { taskQueue } from "../../src/task/task.js";
-import { mergeVideos, VideoMergeOutputConflictError } from "../../src/task/video.js";
+import {
+  getVideoMergeEncodingOptions,
+  mergeVideos,
+  VideoMergeOutputConflictError,
+} from "../../src/task/video.js";
 import * as utils from "../../src/utils/index.js";
 
 describe("视频合并输出路径", () => {
@@ -75,5 +79,51 @@ describe("视频合并输出路径", () => {
       expect.objectContaining({ output: path.join(dir, "A-合并(1).mp4") }),
       false,
     );
+  });
+
+  it.each([
+    {
+      reencode: false,
+      expected: ["-c", "copy"],
+      unexpected: ["-c:v", "libx264"],
+    },
+    {
+      reencode: true,
+      expected: ["-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"],
+      unexpected: ["-c", "copy"],
+    },
+  ])("将重新编码选项实际应用到 FFmpeg 命令（reencode=$reencode）", async ({ reencode, expected, unexpected }) => {
+    await mergeVideos(inputs, { ...options, output: path.join(dir, "encoded-output.mp4"), reencode });
+
+    const queuedTask = vi.mocked(taskQueue.addTask).mock.calls[0]?.[0] as {
+      command?: { _getArguments: () => string[] };
+    };
+    const args = queuedTask.command?._getArguments() ?? [];
+
+    for (const arg of expected) {
+      expect(args).toContain(arg);
+    }
+    for (const arg of unexpected) {
+      expect(args).not.toContain(arg);
+    }
+  });
+});
+
+
+describe("视频合并编码模式", () => {
+  it("默认保持原有流复制模式", () => {
+    expect(getVideoMergeEncodingOptions()).toEqual(["-c copy"]);
+    expect(getVideoMergeEncodingOptions(false)).toEqual(["-c copy"]);
+  });
+
+  it("重新编码模式使用通用 H.264/AAC CPU 编码参数", () => {
+    expect(getVideoMergeEncodingOptions(true)).toEqual([
+      "-c:v libx264",
+      "-preset medium",
+      "-crf 23",
+      "-pix_fmt yuv420p",
+      "-c:a aac",
+      "-b:a 192k",
+    ]);
   });
 });

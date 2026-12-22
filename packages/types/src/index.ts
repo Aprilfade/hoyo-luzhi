@@ -931,6 +931,8 @@ export interface VideoMergeOptions {
   removeOrigin: boolean; // 完成后移除源文件
   saveOriginPath: boolean; // 保存到原始文件夹
   keepFirstVideoMeta: boolean; // 保留第一个视频元数据
+  /** 重新编码为 H.264 + AAC，提高常见容器/编码组合的兼容性 */
+  reencode?: boolean;
 }
 
 export interface File {
