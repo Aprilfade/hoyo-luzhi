@@ -90,7 +90,7 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
   return $summary
 }
 
-function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName, [int]$IntervalMs = 1000) {
+function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName, [int]$IntervalMs = 1000, $IdleBaseline = $null) {
   foreach ($item in $Items) {
     $summary = Get-GpuTelemetrySummary $Rows $CsvName $item.startedAtIso $item.finishedAtIso
     $item | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $summary -Force
@@ -106,6 +106,38 @@ function Add-GpuTelemetryToSamples($Items, $Rows, [string]$CsvName, [int]$Interv
       note = "GPU metrics cover the complete task window and include all concurrent workers plus system/display activity; they are not per-worker measurements."
     }
     $item | Add-Member -NotePropertyName gpuTelemetryAttribution -NotePropertyValue $attribution -Force
+    $delta = [ordered]@{
+      baselineStatus = if ($null -ne $IdleBaseline) { $IdleBaseline.status } else { "not-provided" }
+      scope = "whole-gpu-task-window-vs-pre-run-idle"
+      averagePowerDrawDeltaW = $null
+      maxPowerDrawDeltaW = $null
+      averageTemperatureDeltaC = $null
+      maxTemperatureDeltaC = $null
+      averageGpuUtilizationDeltaPercent = $null
+      averageVramUsedDeltaMiB = $null
+      note = "Differences are whole-GPU task-window averages/maxima minus the pre-run idle-window average; they are not per-worker attribution or energy measurements."
+    }
+    if ($null -ne $IdleBaseline -and $IdleBaseline.status -eq "available" -and $summary.status -eq "available") {
+      if ($null -ne $summary.averagePowerDrawW -and $null -ne $IdleBaseline.averagePowerDrawW) {
+        $delta.averagePowerDrawDeltaW = [math]::Round(($summary.averagePowerDrawW - $IdleBaseline.averagePowerDrawW), 2)
+      }
+      if ($null -ne $summary.maxPowerDrawW -and $null -ne $IdleBaseline.averagePowerDrawW) {
+        $delta.maxPowerDrawDeltaW = [math]::Round(($summary.maxPowerDrawW - $IdleBaseline.averagePowerDrawW), 2)
+      }
+      if ($null -ne $summary.averageTemperatureC -and $null -ne $IdleBaseline.averageTemperatureC) {
+        $delta.averageTemperatureDeltaC = [math]::Round(($summary.averageTemperatureC - $IdleBaseline.averageTemperatureC), 2)
+      }
+      if ($null -ne $summary.maxTemperatureC -and $null -ne $IdleBaseline.averageTemperatureC) {
+        $delta.maxTemperatureDeltaC = [math]::Round(($summary.maxTemperatureC - $IdleBaseline.averageTemperatureC), 2)
+      }
+      if ($null -ne $summary.averageGpuUtilizationPercent -and $null -ne $IdleBaseline.averageGpuUtilizationPercent) {
+        $delta.averageGpuUtilizationDeltaPercent = [math]::Round(($summary.averageGpuUtilizationPercent - $IdleBaseline.averageGpuUtilizationPercent), 2)
+      }
+      if ($null -ne $summary.averageVramUsedMiB -and $null -ne $IdleBaseline.averageVramUsedMiB) {
+        $delta.averageVramUsedDeltaMiB = [math]::Round(($summary.averageVramUsedMiB - $IdleBaseline.averageVramUsedMiB), 2)
+      }
+    }
+    $item | Add-Member -NotePropertyName gpuTelemetryDeltaFromIdleBefore -NotePropertyValue $delta -Force
   }
 }
 
