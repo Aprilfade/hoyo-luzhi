@@ -258,6 +258,5 @@ export default {
   getRecordById,
   getDashboardStats,
   getLastRecordTimesByChannels,
-  getDashboardStats,
   getStreamerLeaderboard,
 };
