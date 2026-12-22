@@ -123,3 +123,10 @@ fn executable_streams_xml_events_as_ndjson_and_finishes_with_summary() {
         "danmu": 1, "sc": 1, "gift": 1, "guard": 1
     }));
 }
+    #[cfg(windows)]
+    {
+        assert!(lines[4]["processMemory"]["workingSetBytes"].as_u64().unwrap() > 0);
+        assert!(lines[4]["processMemory"]["peakWorkingSetBytes"].as_u64().unwrap() > 0);
+        assert!(lines[4]["processMemory"]["privateBytes"].as_u64().unwrap() > 0);
+    }
+
