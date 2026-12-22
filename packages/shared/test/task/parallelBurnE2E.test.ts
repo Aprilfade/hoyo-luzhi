@@ -392,9 +392,14 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       // A video-only encode estimates decode + encode + audio-copy cost without libass.
       await execute("video-only", 0);
       await execute("serial", 0);
-      for (const workerLimit of workerCounts) {
-        await execute("parallel", 0, workerLimit);
-        await execute("parallel-workload", 0, workerLimit);
+      for (const [workerIndex, workerLimit] of workerCounts.entries()) {
+        const warmupModes: Array<"parallel" | "parallel-workload"> =
+          workerIndex % 2 === 0
+            ? ["parallel", "parallel-workload"]
+            : ["parallel-workload", "parallel"];
+        for (const mode of warmupModes) {
+          await execute(mode, 0, workerLimit);
+        }
       }
 
       const videoOnly = [];
@@ -413,12 +418,20 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const iterationWorkerOrder =
           iteration % 2 === 1 ? workerCounts : [...workerCounts].reverse();
         for (const workerLimit of iterationWorkerOrder) {
-          parallelByWorkers[String(workerLimit)].push(
-            await execute("parallel", iteration, workerLimit),
-          );
-          workloadBalancedByWorkers[String(workerLimit)].push(
-            await execute("parallel-workload", iteration, workerLimit),
-          );
+          // Alternate strategy order per worker and iteration to reduce systematic thermal/clock bias.
+          const workerIndex = workerCounts.indexOf(workerLimit);
+          const strategyModes: Array<"parallel" | "parallel-workload"> =
+            (iteration + workerIndex) % 2 === 0
+              ? ["parallel", "parallel-workload"]
+              : ["parallel-workload", "parallel"];
+          for (const mode of strategyModes) {
+            const sample = await execute(mode, iteration, workerLimit);
+            if (mode === "parallel") {
+              parallelByWorkers[String(workerLimit)].push(sample);
+            } else {
+              workloadBalancedByWorkers[String(workerLimit)].push(sample);
+            }
+          }
         }
         if (iteration % 2 === 0) {
           serial.push(await execute("serial", iteration));
@@ -489,6 +502,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       const report = {
         schemaVersion: 4,
         generatedAt: new Date().toISOString(),
+        strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
           platform: process.platform,
           release: os.release(),
