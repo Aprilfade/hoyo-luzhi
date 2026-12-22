@@ -4,7 +4,7 @@
 
 ## 运行
 
-在仓库根目录执行。脚本会先将 shared 包编译到临时的 `lib/` 目录，再运行剖析；`lib/` 不会作为源码提交：
+在仓库根目录执行。脚本会先编译 shared 包及其 workspace 运行时依赖，再运行剖析；生成的 `lib/` 目录是本地构建产物，不会作为源码提交：
 
 ```bash
 pnpm --filter @biliLive-tools/shared run benchmark:danmu-xml
