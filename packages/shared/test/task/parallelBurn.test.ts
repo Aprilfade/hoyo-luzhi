@@ -205,7 +205,7 @@ describe("analyzeAssWorkload", () => {
       ASS_FORMAT,
       "Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,A{tag}B\\N C\\nD\\hE\\x😀",
       "Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,A{unfinished",
-    ].join("\\n");
+    ].join("\n");
 
     const workload = analyzeAssWorkload(ass, 2);
     // First event: "AB CDE\\x😀" = 9 code points.
