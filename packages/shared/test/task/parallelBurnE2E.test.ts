@@ -369,8 +369,12 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         await promiseTask(task);
         const workerTimings =
           task instanceof ParallelFFmpegTask ? task.getWorkerTimings() : [];
+        const phaseTimings =
+          task instanceof ParallelFFmpegTask ? task.getPhaseTimings() : [];
         if (isParallel) {
           expect(workerTimings).toHaveLength(actualWorkerCount ?? 0);
+          expect(phaseTimings.map((item) => item.phase)).toEqual(["worker-batch", "concat"]);
+          for (const timing of phaseTimings) expect(timing.elapsedMs).toBeGreaterThan(0);
           for (const timing of workerTimings) {
             expect(timing.elapsedMs).toBeGreaterThan(0);
             expect(timing.finishedAtIso >= timing.startedAtIso).toBe(true);
@@ -390,6 +394,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
           workerTimings,
+          phaseTimings,
           iteration,
           startedAtIso,
           finishedAtIso,
@@ -529,7 +534,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 5,
+        schemaVersion: 6,
         generatedAt: new Date().toISOString(),
         environment: {
           platform: process.platform,
