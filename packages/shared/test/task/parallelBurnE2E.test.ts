@@ -254,7 +254,7 @@ function expectCompatibleOutput(
   expect(
     Math.abs(output.video.frameCount - source.video.frameCount),
     `${filePath}: decoded video frame count drift`,
-  ).toBeLessThanOrEqual(1);
+  ).toBe(0);
   expect(Math.abs(output.durationSeconds - source.durationSeconds), `${filePath}: duration drift`)
     .toBeLessThanOrEqual(1);
   expect(output.audio.map((stream) => stream.codec), `${filePath}: audio streams`)
@@ -606,6 +606,11 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
+        if (isParallel) {
+          const encodedWorkerFrames = workerTimings.reduce((sum, worker) => sum + worker.frameCount, 0);
+          expect(workerTimings.every((worker) => worker.frameCount > 0), `${runLabel}: every worker must report its final encoded frame count`).toBe(true);
+          expect(encodedWorkerFrames, `${runLabel}: worker frame total must equal final output frames`).toBe(media.video.frameCount);
+        }
         expectCompatibleOutput(sourceMedia, media, video, target);
         return {
           mode,
