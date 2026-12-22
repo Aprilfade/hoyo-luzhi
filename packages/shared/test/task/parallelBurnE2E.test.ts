@@ -392,6 +392,28 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const effectiveThreadsPerWorker = actualWorkerCount
           ? Math.max(1, Math.min(2, Math.floor(encoderThreadBudget / actualWorkerCount) || 1))
           : null;
+        // Join each completed worker's measured wall time to the ASS workload
+        // estimated for exactly the same source-video interval.
+        const workerWorkload = workerTimings.map((worker) => {
+          const workerEnd = worker.sourceStartSeconds + worker.sourceDurationSeconds;
+          const estimatedCharacterSeconds = alignedAssWindows.reduce((sum, window) => {
+            const overlap = Math.max(
+              0,
+              Math.min(workerEnd, window.end) - Math.max(worker.sourceStartSeconds, window.start),
+            );
+            return sum + overlap * window.workload.charSecPerSec;
+          }, 0);
+          return {
+            workerIndex: worker.workerIndex,
+            sourceStartSeconds: worker.sourceStartSeconds,
+            sourceDurationSeconds: worker.sourceDurationSeconds,
+            estimatedCharacterSeconds,
+            estimatedCharSecPerSec: worker.sourceDurationSeconds > 0
+              ? estimatedCharacterSeconds / worker.sourceDurationSeconds
+              : 0,
+            elapsedMs: worker.elapsedMs,
+          };
+        });
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
@@ -402,6 +424,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           actualWorkerCount,
           effectiveThreadsPerWorker,
           workerTimings,
+          workerWorkload,
           phaseTimings,
           iteration,
           startedAtIso,
