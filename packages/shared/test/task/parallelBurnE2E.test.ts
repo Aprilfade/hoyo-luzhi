@@ -39,6 +39,7 @@ type ProbeStream = {
   height?: number;
   duration?: string;
   start_time?: string;
+  nb_read_frames?: string;
 };
 
 type ProbeResult = {
@@ -48,15 +49,16 @@ type ProbeResult = {
 
 function probeMedia(filePath: string): {
   durationSeconds: number;
-  video: { codec: string; width: number; height: number };
+  video: { codec: string; width: number; height: number; frameCount: number };
   audio: Array<{ codec: string }>;
 } {
   const raw = execFileSync(
     ffprobePath,
     [
       "-v", "error",
+      "-count_frames",
       "-show_entries",
-      "format=duration:stream=codec_type,codec_name,width,height",
+      "format=duration:stream=codec_type,codec_name,width,height,nb_read_frames",
       "-of", "json",
       filePath,
     ],
@@ -64,8 +66,10 @@ function probeMedia(filePath: string): {
   );
   const parsed = JSON.parse(raw) as ProbeResult;
   const video = parsed.streams?.find((stream) => stream.codec_type === "video");
-  if (!video?.codec_name || !video.width || !video.height) {
-    throw new Error(`ffprobe found no complete video stream metadata: ${filePath}`);
+  const frameCount = Number(video?.nb_read_frames);
+  if (!video?.codec_name || !video.width || !video.height ||
+      !Number.isSafeInteger(frameCount) || frameCount <= 0) {
+    throw new Error(`ffprobe found no complete video stream metadata or valid frame count: ${filePath}`);
   }
   const durationSeconds = Number(parsed.format?.duration);
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
@@ -77,6 +81,7 @@ function probeMedia(filePath: string): {
       codec: video.codec_name,
       width: video.width,
       height: video.height,
+      frameCount,
     },
     audio: (parsed.streams ?? [])
       .filter((stream) => stream.codec_type === "audio")
@@ -157,6 +162,10 @@ function expectCompatibleOutput(
   expect(output.video.width, `${filePath}: output width`).toBe(source.video.width);
   expect(output.video.height, `${filePath}: output height`).toBe(source.video.height);
   expect(output.video.codec, `${filePath}: encoded video codec`).toBe("h264");
+  expect(
+    Math.abs(output.video.frameCount - source.video.frameCount),
+    `${filePath}: decoded video frame count drift`,
+  ).toBeLessThanOrEqual(1);
   expect(Math.abs(output.durationSeconds - source.durationSeconds), `${filePath}: duration drift`)
     .toBeLessThanOrEqual(1);
   expect(output.audio.map((stream) => stream.codec), `${filePath}: audio streams`)
