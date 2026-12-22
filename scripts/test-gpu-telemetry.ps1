@@ -397,6 +397,30 @@ $missingPhaseReport = [pscustomobject]@{
 $missingPhaseRejected = $false
 try { [void](Assert-BenchmarkReportCompleteness $missingPhaseReport 3 @(4)) } catch { $missingPhaseRejected = $true }
 Assert-Equal $missingPhaseRejected $true "Schema v7 report missing a phase is rejected"
+$reversedPhaseSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      $phaseTimings[0],
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 200 }
+    )
+  }
+)
+$reversedPhaseTier = [pscustomobject]@{
+  samples = $reversedPhaseSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$reversedPhaseReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $reversedPhaseTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$reversedPhaseRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $reversedPhaseReport 3 @(4)) } catch { $reversedPhaseRejected = $true }
+Assert-Equal $reversedPhaseRejected $true "Schema v7 report with reversed phase timestamps is rejected"
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
 $missingSsimReport = [pscustomobject]@{
