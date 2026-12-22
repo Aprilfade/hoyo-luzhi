@@ -151,6 +151,11 @@ export class ParallelFFmpegTask extends AbstractTask {
     }
   }
 
+  /** Return the planned number of FFmpeg workers, including before completion. */
+  getWorkerCount(): number {
+    return this.workers.length;
+  }
+
   /** Return completed per-worker wall-clock timings for diagnostics and benchmarks. */
   getWorkerTimings(): ParallelWorkerTiming[] {
     return this.workers

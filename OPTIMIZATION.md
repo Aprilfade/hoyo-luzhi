@@ -322,7 +322,7 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 
 #### GPU 遥测与单次样本时间关联
 
-性能报告 schemaVersion 4 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。 每个 Worker 档位还会汇总至少三次正式样本中遥测覆盖率达标（≥80%）的记录，输出功耗、GPU 利用率、核心/显存频率、温度和显存的均值/峰值统计；Uniform 与 Workload 对照只有在两侧均有三次有效遥测且实际 Worker 数一致时才给出差值。差值按 Workload 减 Uniform 计算，缺失指标保持 null；这些数据描述整个 GPU 任务窗口，不代表单个 Worker 的独立功耗或资源占用。
+性能报告 schemaVersion 6 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。并行样本还会记录每个 FFmpeg Worker 的源视频起点、分片时长、实际启动/结束时间和单 Worker 墙钟耗时（`workerTimings`），并汇总最短/最长 Worker、耗时跨度、最大值/平均值比率及启动偏移（`workerTimingSummary`）。 现在还会按 Worker 的实际源时间范围积分 ASS 窗口负载，记录估算字符秒总量与平均字符负载速率（`workerWorkloadEstimates`），便于后续把预测工作量与真实 Worker 耗时逐一对照。这能识别分片耗时长尾及 Worker 启动偏移；它记录的是 Worker 进程生命周期，不等同于纯 libass 渲染耗时，也不能单独证明 ASS 字符负载预测准确。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。 每个 Worker 档位还会汇总至少三次正式样本中遥测覆盖率达标（≥80%）的记录，输出功耗、GPU 利用率、核心/显存频率、温度和显存的均值/峰值统计；Uniform 与 Workload 对照只有在两侧均有三次有效遥测且实际 Worker 数一致时才给出差值。差值按 Workload 减 Uniform 计算，缺失指标保持 null；这些数据描述整个 GPU 任务窗口，不代表单个 Worker 的独立功耗或资源占用。
 
 
 ## 分段时长与编码线程实验参数（benchmark-only）

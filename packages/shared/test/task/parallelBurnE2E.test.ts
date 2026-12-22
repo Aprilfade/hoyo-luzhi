@@ -519,13 +519,76 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         let actualWorkerCount: number | null = null;
         if (isParallel) {
           expect(task).toBeInstanceOf(ParallelFFmpegTask);
-          // ParallelFFmpegTask keeps its planned worker specs on the instance; read-only benchmark telemetry.
-          actualWorkerCount =
-            (task as unknown as { workers?: unknown[] }).workers?.length ?? null;
+          if (task instanceof ParallelFFmpegTask) {
+            actualWorkerCount = task.getWorkerCount();
+          }
         } else {
           expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
         }
         await promiseTask(task);
+        const workerTimings =
+          task instanceof ParallelFFmpegTask ? task.getWorkerTimings() : [];
+        if (isParallel) {
+          expect(workerTimings).toHaveLength(actualWorkerCount ?? 0);
+        } else {
+          expect(workerTimings).toHaveLength(0);
+        }
+        if (isParallel) {
+          expect(new Set(workerTimings.map((worker) => worker.workerIndex)).size).toBe(workerTimings.length);
+          for (const worker of workerTimings) {
+            expect(worker.sourceStartSeconds).toBeGreaterThanOrEqual(0);
+            expect(worker.sourceDurationSeconds).toBeGreaterThan(0);
+            expect(worker.elapsedMs).toBeGreaterThan(0);
+            expect(Date.parse(worker.finishedAtIso)).toBeGreaterThanOrEqual(Date.parse(worker.startedAtIso));
+          }
+        }
+        const workerWorkloadEstimates = workerTimings.map((worker) => {
+          const estimatedCharacterSeconds = alignedAssWindows.reduce((sum, window) => {
+            const overlap = Math.max(
+              0,
+              Math.min(
+                worker.sourceStartSeconds + worker.sourceDurationSeconds,
+                window.end,
+              ) - Math.max(worker.sourceStartSeconds, window.start),
+            );
+            return sum + overlap * window.workload.charSecPerSec;
+          }, 0);
+          return {
+            workerIndex: worker.workerIndex,
+            estimatedCharacterSeconds,
+            estimatedCharSecPerSec:
+              worker.sourceDurationSeconds > 0
+                ? estimatedCharacterSeconds / worker.sourceDurationSeconds
+                : 0,
+          };
+        });
+        const workerElapsed = workerTimings.map((worker) => worker.elapsedMs);
+        const workerElapsedMeanMs =
+          workerElapsed.length > 0
+            ? workerElapsed.reduce((sum, value) => sum + value, 0) / workerElapsed.length
+            : null;
+        const workerTimingSummary =
+          workerElapsed.length > 0
+            ? {
+                minElapsedMs: Math.min(...workerElapsed),
+                maxElapsedMs: Math.max(...workerElapsed),
+                elapsedRangeMs: Math.max(...workerElapsed) - Math.min(...workerElapsed),
+                meanElapsedMs: workerElapsedMeanMs,
+                maxToMeanRatio:
+                  workerElapsedMeanMs && workerElapsedMeanMs > 0
+                    ? Math.max(...workerElapsed) / workerElapsedMeanMs
+                    : null,
+                startSkewMs:
+                  Math.max(...workerTimings.map((worker) => Date.parse(worker.startedAtIso))) -
+                  Math.min(...workerTimings.map((worker) => Date.parse(worker.startedAtIso))),
+              }
+            : null;
+        if (workerTimingSummary) {
+          expect(workerTimingSummary.maxElapsedMs).toBeGreaterThanOrEqual(workerTimingSummary.minElapsedMs);
+          expect(workerTimingSummary.elapsedRangeMs).toBeGreaterThanOrEqual(0);
+          expect(workerTimingSummary.maxToMeanRatio).toBeGreaterThanOrEqual(1);
+          expect(workerTimingSummary.startSkewMs).toBeGreaterThanOrEqual(0);
+        }
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
         // Wall-clock adjustments must not skew benchmark duration measurements.
@@ -538,6 +601,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           mode,
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
+          workerTimings,
+          workerWorkloadEstimates,
+          workerTimingSummary,
           iteration,
           startedAtIso,
           finishedAtIso,
@@ -691,7 +757,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 4,
+        schemaVersion: 6,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
