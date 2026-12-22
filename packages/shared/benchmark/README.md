@@ -51,3 +51,6 @@ DANMU_XML_BENCH_COUNT=50000 DANMU_XML_BENCH_RAW_BYTES=512 DANMU_XML_BENCH_ITERAT
 
 
 端到端对照：新增 TypeScript 旧路径（文件读取 + raw 属性剥离 + `parseXmlObj()`）整体测量，与 Rust Sidecar（进程启动 + 文件读取 + XML visitor + NDJSON 序列化/IPC）对照。两者代表可集成路径成本，不应解释为纯解析器速度比。
+
+
+最近的基准对照补充：TypeScript 完整旧路径（读取 + raw 剥离 + parseXmlObj）与 Rust Sidecar 端到端（进程启动 + XML visitor + NDJSON 输出）同时测量。两者包含的运行边界已在报告中明确区分，不能将端到端差值误读成 XML parser 单体性能差值。
