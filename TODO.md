@@ -112,6 +112,8 @@ ffmpeg支持8.0
 
 ## Rust XML metadata CI 修复与兼容性加固（2026-12-22）
 
+- 性能基准实现补强：原 Vitest 基准虽然传入了 `DANMU_RUST_ENGINE_PATH`，但没有真正启动 Sidecar；现已增加 `streamXmlEvents` NDJSON 逐行消费、四类事件计数校验、Rust 进程内存中位数和可选 JSON 报告输出。CI smoke test 将实际覆盖该路径。
+
 - 追加修复：平台识别严格对齐 `matchPlatform`，只有出现 `<BililiveRecorderRecordInfo` 才优先判定为 Bilibili；单独的 `<BililiveRecorder version=.../>` 不再误判为 Bilibili，且 RecordInfo 优先于 platform 子节点。
 - CLI 元数据 title 的 XML entity 保留编码（例如 `&amp;`），与旧 TypeScript 正则提取结果一致；修正 CLI 合同测试的期望值，避免把流式事件解析器的实体解码语义混入元数据 matcher 契约。
 
