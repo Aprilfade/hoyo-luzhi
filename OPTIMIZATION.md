@@ -296,3 +296,8 @@ git -C ..\\biliLive-test-fixtures lfs pull
 - 报告输出到 `benchmark-results/video-burn/`，包含逐次耗时、实际 worker 数、输出大小和中位数。
 - 脚本先调用素材仓库的 SHA-256/大小验证脚本，并拒绝把 Git LFS 指针误当成 MP4/ASS 输入。
 - 当前脚本只负责真实机器测量，不自动上传视频素材或性能报告，也不改变默认压制策略。
+
+
+### 均匀分片与负载均衡分片的真实压制对照
+
+性能基准现在会在同一组 MP4/ASS、编码器参数和 Worker 上限下，分别执行 `uniform` 与显式 opt-in 的 `workload` 分片策略；两者均执行一次预热和三次正式测量，并分别报告耗时中位数、相对单进程加速比，以及与单进程参考输出的 SSIM。结果写入 `workloadBalanced` 字段，报告 schemaVersion 升至 3。`parallelBurnStrategy` 默认不设置时仍使用原有均匀关键帧分片；负载均衡策略目前仅用于实验和基准验证，不改变生产默认行为。
