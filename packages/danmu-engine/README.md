@@ -121,3 +121,13 @@ object representation. This is intentional fail-closed behavior: if a real
 recorder fixture contains nested markup, extend the visitor and shared parity
 fixtures before considering it supported. The TypeScript production parser is
 unchanged.
+
+
+## Shared XML parity fixture
+
+The Rust integration tests consume the same
+`packages/shared/test/fixtures/danmu-xml-stream.json` golden fixture as the
+TypeScript parity tests. Both `parseRaw=false` and `parseRaw=true` compare all
+four event collections against the shared expected objects. This validates the
+cross-language contract for the covered fixture; representative real recorder
+files are still required before production cutover.
