@@ -45,10 +45,39 @@ fn set_first(target: &mut Option<String>, value: String) {
     }
 }
 
-fn set_first_timestamp(target: &mut Option<i64>, value: String) {
-    if target.is_none() {
-        *target = parse_timestamp(&value);
+fn set_prioritized<T>(
+    target: &mut Option<T>,
+    current_priority: &mut usize,
+    value: Option<T>,
+    priority: usize,
+) {
+    if priority < *current_priority {
+        if let Some(value) = value {
+            *target = Some(value);
+            *current_priority = priority;
+        }
     }
+}
+
+fn set_prioritized_string(
+    target: &mut Option<String>,
+    current_priority: &mut usize,
+    value: String,
+    priority: usize,
+) {
+    if !value.is_empty() && priority < *current_priority {
+        *target = Some(value);
+        *current_priority = priority;
+    }
+}
+
+fn set_prioritized_timestamp(
+    target: &mut Option<i64>,
+    current_priority: &mut usize,
+    value: String,
+    priority: usize,
+) {
+    set_prioritized(target, current_priority, parse_timestamp(&value), priority);
 }
 
 fn decode_attributes(
@@ -78,6 +107,10 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
     let mut result = XmlMetadata::default();
     let mut content_seen = false;
     let mut platform_seen = false;
+    let mut timestamp_priority = usize::MAX;
+    let mut room_id_priority = usize::MAX;
+    let mut title_priority = usize::MAX;
+    let mut username_priority = usize::MAX;
     let mut active_text: Option<(String, String)> = None;
 
     loop {
@@ -90,10 +123,10 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 }
                 for (key, value) in decode_attributes(&element)? {
                     match key.as_str() {
-                        "start_time" => set_first_timestamp(&mut result.start_timestamp, value),
-                        "roomid" => set_first(&mut result.room_id, value),
-                        "title" => set_first(&mut result.title, value),
-                        "name" => set_first(&mut result.username, value),
+                        "start_time" => set_prioritized_timestamp(&mut result.start_timestamp, &mut timestamp_priority, value, 0),
+                        "roomid" => set_prioritized_string(&mut result.room_id, &mut room_id_priority, value, 0),
+                        "title" => set_prioritized_string(&mut result.title, &mut title_priority, value, 0),
+                        "name" => set_prioritized_string(&mut result.username, &mut username_priority, value, 1),
                         "version" if tag == "BililiveRecorder" => {
                             set_first(&mut result.bililive_recorder_version, value)
                         }
@@ -163,12 +196,11 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 if let Some((active_tag, value)) = active_text.take() {
                     if active_tag == tag {
                         match tag.as_str() {
-                            "record_start_time" | "video_start_time" => {
-                                set_first_timestamp(&mut result.start_timestamp, value)
-                            }
-                            "room_id" => set_first(&mut result.room_id, value),
-                            "room_title" => set_first(&mut result.title, value),
-                            "user_name" => set_first(&mut result.username, value),
+                            "record_start_time" => set_prioritized_timestamp(&mut result.start_timestamp, &mut timestamp_priority, value, 1),
+                            "video_start_time" => set_prioritized_timestamp(&mut result.start_timestamp, &mut timestamp_priority, value, 2),
+                            "room_id" => set_prioritized_string(&mut result.room_id, &mut room_id_priority, value, 1),
+                            "room_title" => set_prioritized_string(&mut result.title, &mut title_priority, value, 1),
+                            "user_name" => set_prioritized_string(&mut result.username, &mut username_priority, value, 0),
                             "platform" => {
                                 if result.platform.is_none() {
                                     result.platform = Some(value.to_lowercase());
@@ -203,19 +235,19 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
     // Preserve the legacy video-comment / OneLiveRec text fallbacks.
     for line in text_content.lines().map(str::trim) {
         if let Some(value) = line.strip_prefix("录制时间: ") {
-            set_first_timestamp(&mut result.start_timestamp, value.to_owned());
+            set_prioritized_timestamp(&mut result.start_timestamp, &mut timestamp_priority, value.to_owned(), 3);
         } else if let Some(value) = line.strip_prefix("start_time: ") {
-            set_first_timestamp(&mut result.start_timestamp, value.to_owned());
+            set_prioritized_timestamp(&mut result.start_timestamp, &mut timestamp_priority, value.to_owned(), 4);
         } else if let Some(value) = line.strip_prefix("直播标题: ") {
-            set_first(&mut result.title, value.to_owned());
+            set_prioritized_string(&mut result.title, &mut title_priority, value.to_owned(), 2);
         } else if let Some(value) = line.strip_prefix("title: ") {
-            set_first(&mut result.title, value.to_owned());
+            set_prioritized_string(&mut result.title, &mut title_priority, value.to_owned(), 3);
         } else if let Some(value) = line.strip_prefix("主播名: ") {
-            set_first(&mut result.username, value.to_owned());
+            set_prioritized_string(&mut result.username, &mut username_priority, value.to_owned(), 2);
         } else if let Some(value) = line.strip_prefix("user_name: ") {
-            set_first(&mut result.username, value.to_owned());
+            set_prioritized_string(&mut result.username, &mut username_priority, value.to_owned(), 3);
         } else if let Some(value) = line.strip_prefix("channel: ") {
-            set_first(&mut result.room_id, value.to_owned());
+            set_prioritized_string(&mut result.room_id, &mut room_id_priority, value.to_owned(), 2);
         }
     }
 
