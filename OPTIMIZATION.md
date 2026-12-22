@@ -328,3 +328,6 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 性能报告 schemaVersion 6 在 schemaVersion 5 的单 Worker 遥测基础上，为每个并行样本增加 `workerTimings`：每个 Worker 的索引、源视频时间范围、启动/结束 UTC 时间和单 Worker 墙钟耗时。这样可以直接计算 Worker 完成时间跨度、尾部拖延和分片耗时离散度，避免只用整轮任务耗时推断负载均衡效果。该指标包含 FFmpeg 子进程启动、解码、字幕渲染和编码全过程，不等同于纯 libass 耗时。
 
 性能报告 schemaVersion 5 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。
+
+
+性能报告 schemaVersion 7：在 schemaVersion 6 的 Worker 与阶段计时基础上，为每个实际 Worker 增加 `workerWorkload`，将其源视频时间范围与 30 秒 ASS 负载窗口求交，记录估算字符·秒、平均字符密度和该 Worker 的实测耗时。该字段用于分析代理负载与实际耗时的相关性，不是 FFmpeg/libass 的真实 CPU 工作量；消费者应按 schemaVersion 7 解析此字段。
