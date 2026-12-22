@@ -263,7 +263,7 @@ describe("analyzeAssWorkloadWindows", () => {
       "[Events]",
       ASS_FORMAT,
       "Dialogue: 0,0:00:09.00,0:00:11.00,Default,,0,0,0,,AB",
-    ].join("\\n");
+    ].join("\n");
 
     const windows = analyzeAssWorkloadWindows(ass, 20, 10);
     expect(windows).toHaveLength(2);
