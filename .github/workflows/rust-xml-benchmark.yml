@@ -6,6 +6,9 @@ on:
       - feat/rust-danmu-engine-phase1
     paths:
       - ".github/workflows/rust-xml-benchmark.yml"
+      - "packages/shared/benchmark/danmuXml.test.ts"
+      - "packages/danmu-engine/src/**"
+      - "packages/danmu-engine/tests/**"
   workflow_dispatch:
     inputs:
       raw_payload_bytes:
