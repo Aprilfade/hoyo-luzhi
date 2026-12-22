@@ -19,6 +19,60 @@ describe("segment history", () => {
     ]);
   });
 
+  it("restores segment and subtitle associations together", () => {
+    type Snapshot = {
+      segments: Array<{ id: string }>;
+      subtitles: Array<{ id: string; sourceId: string | null; content: string }>;
+    };
+    const history = useHistoryStore<Snapshot>({ limit: 10 });
+    const beforeDelete: Snapshot = {
+      segments: [{ id: "segment-a" }, { id: "segment-b" }],
+      subtitles: [{ id: "subtitle-b", sourceId: "segment-b", content: "B subtitle" }],
+    };
+    const afterDelete: Snapshot = {
+      segments: [{ id: "segment-a" }],
+      subtitles: [],
+    };
+
+    history.add(beforeDelete);
+    history.add(afterDelete);
+
+    history.undo();
+    expect(history.state.value).toEqual(beforeDelete);
+
+    history.redo();
+    expect(history.state.value).toEqual(afterDelete);
+  });
+
+  it("restores merged subtitle links as part of the same history snapshot", () => {
+    type Snapshot = {
+      segments: Array<{ id: string }>;
+      subtitles: Array<{ id: string; sourceId: string | null; content: string }>;
+    };
+    const history = useHistoryStore<Snapshot>({ limit: 10 });
+    history.add({
+      segments: [{ id: "segment-a" }, { id: "segment-b" }],
+      subtitles: [
+        { id: "subtitle-a", sourceId: "segment-a", content: "A" },
+        { id: "subtitle-b", sourceId: "segment-b", content: "B" },
+      ],
+    });
+    history.add({
+      segments: [{ id: "segment-a" }],
+      subtitles: [{ id: "subtitle-a", sourceId: "segment-a", content: "A\\nB" }],
+    });
+
+    history.undo();
+    expect(history.state.value?.subtitles.map(({ sourceId, content }) => ({ sourceId, content }))).toEqual([
+      { sourceId: "segment-a", content: "A" },
+      { sourceId: "segment-b", content: "B" },
+    ]);
+    history.redo();
+    expect(history.state.value?.subtitles).toEqual([
+      { id: "subtitle-a", sourceId: "segment-a", content: "A\\nB" },
+    ]);
+  });
+
   it("drops the redo branch after recording a new state following undo", () => {
     const history = useHistoryStore<number>({ limit: 10 });
     history.add(1);
