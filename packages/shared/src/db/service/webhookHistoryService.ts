@@ -1,4 +1,5 @@
-import type WebhookHistoryModel, {
+import type WebhookHistoryModel from "../model/webhookHistory.js";
+import type {
   WebhookHistoryQuery,
   WebhookHistoryRecord,
   WebhookHistoryStatus,
@@ -20,6 +21,6 @@ export default class WebhookHistoryService {
   }
 
   paginate(query: WebhookHistoryQuery) {
-    return this.model.paginate(query);
+    return this.model.queryPage(query);
   }
 }
