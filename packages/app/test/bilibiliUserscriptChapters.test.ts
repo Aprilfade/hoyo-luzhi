@@ -117,6 +117,21 @@ describe("parseBilibiliUserscriptChapters", () => {
       "超出当前视频时长",
     );
   });
+  it("rejects the whole import when a later chapter is invalid instead of returning a partial batch", () => {
+    const input = {
+      ...sample,
+      chapters: [
+        { from: 1, to: 2, title: "valid first chapter" },
+        { from: 3, to: 3, title: "invalid second chapter" },
+        { from: 4, to: 5, title: "valid third chapter" },
+      ],
+    };
+
+    expect(() => parseBilibiliUserscriptChapters(input, 180)).toThrow(
+      "第 2 个章节的起止时间无效",
+    );
+  });
+
 
   it("rejects an invalid video duration used for boundary checks", () => {
     expect(() => parseBilibiliUserscriptChapters(sample, 0)).toThrow(
