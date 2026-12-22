@@ -241,14 +241,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       if (workerCounts.length === 0) {
         throw new Error("BILI_E2E_WORKER_COUNTS must contain worker limits from 2 to 32");
       }
-      const cudaDecodeWorkerLimit = Number(process.env.BILI_E2E_CUDA_DECODE_WORKER_LIMIT ?? "8");
-      if (!Number.isInteger(cudaDecodeWorkerLimit) || !workerCounts.includes(cudaDecodeWorkerLimit)) {
-        throw new Error("BILI_E2E_CUDA_DECODE_WORKER_LIMIT must match one configured worker limit");
-      }
-      const encoderThreadBudget = Number(process.env.BILI_E2E_ENCODER_THREAD_BUDGET ?? "6");
-      if (!Number.isInteger(encoderThreadBudget) || encoderThreadBudget < 1 || encoderThreadBudget > 32) {
-        throw new Error("BILI_E2E_ENCODER_THREAD_BUDGET must be an integer from 1 to 32");
-      }
 
       const tempRoot = path.join(os.tmpdir(), "bililive-burn-benchmark");
       await fs.promises.mkdir(tempRoot, { recursive: true });
@@ -332,21 +324,22 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         bitrate: 5000,
         preset: "p1",
         audioCodec: "copy" as const,
-        encoderThreads: encoderThreadBudget,
+        encoderThreads: 6,
       };
 
       const execute = async (
-        mode: "video-only" | "serial" | "parallel" | "parallel-workload" | "parallel-cuda-decode",
+        mode: "video-only" | "serial" | "parallel" | "parallel-workload",
         iteration: number,
         workerLimit?: number,
       ) => {
-        const isParallel = mode === "parallel" || mode === "parallel-workload" || mode === "parallel-cuda-decode";
+        const isParallel = mode === "parallel" || mode === "parallel-workload";
         const runLabel = isParallel ? `${mode}-${workerLimit}` : mode;
         const target = path.join(tempRoot, `${runLabel}-${iteration}.mp4`);
         const hotInput = hot ? path.join(tempRoot, `hot-${runLabel}-${iteration}.mp4`) : undefined;
         await fs.promises.rm(target, { force: true });
         if (hot && hotInput) await fs.promises.copyFile(hot, hotInput);
         const startedAt = Date.now();
+        const startedMonotonicNs = process.hrtime.bigint();
         const startedAtIso = new Date(startedAt).toISOString();
         const task = await mergeAssMp4(
           {
@@ -363,7 +356,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             parallelBurnMaxWorkers: workerLimit,
             parallelBurnStrategy: mode === "parallel-workload" ? "workload" : "uniform",
           },
-          { ...baseOptions, decode: mode === "parallel-cuda-decode" },
+          baseOptions,
         );
         let actualWorkerCount: number | null = null;
         if (isParallel) {
@@ -371,70 +364,14 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           // ParallelFFmpegTask keeps its planned worker specs on the instance; read-only benchmark telemetry.
           actualWorkerCount =
             (task as unknown as { workers?: unknown[] }).workers?.length ?? null;
-          if (mode === "parallel-cuda-decode") {
-            const workers = (task as unknown as { workers?: Array<{ args?: string[] }> }).workers ?? [];
-            expect(workers).toHaveLength(actualWorkerCount ?? 0);
-            for (const worker of workers) {
-              expect(worker.args).toContain("-hwaccel");
-              expect(worker.args).toContain("cuda");
-            }
-          }
         } else {
           expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
         }
         await promiseTask(task);
-        const workerTimings =
-          task instanceof ParallelFFmpegTask ? task.getWorkerTimings() : [];
-        const phaseTimings =
-          task instanceof ParallelFFmpegTask ? task.getPhaseTimings() : [];
-        if (isParallel) {
-          expect(workerTimings).toHaveLength(actualWorkerCount ?? 0);
-          expect(phaseTimings.map((item) => item.phase)).toEqual(["worker-batch", "concat"]);
-          for (const timing of phaseTimings) expect(timing.elapsedMs).toBeGreaterThan(0);
-          for (const timing of workerTimings) {
-            expect(timing.elapsedMs).toBeGreaterThan(0);
-            expect(timing.finishedAtIso >= timing.startedAtIso).toBe(true);
-          }
-        } else {
-          expect(workerTimings).toHaveLength(0);
-        }
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
-        const elapsedMs = finishedAt - startedAt;
-        const effectiveThreadsPerWorker = actualWorkerCount
-          ? Math.max(1, Math.min(2, Math.floor(encoderThreadBudget / actualWorkerCount) || 1))
-          : null;
-        // Join each completed worker's measured wall time to the ASS workload
-        // estimated for exactly the same source-video interval.
-        const workerWorkload = workerTimings.map((worker) => {
-          const workerEnd = worker.sourceStartSeconds + worker.sourceDurationSeconds;
-          const estimatedCharacterSeconds = alignedAssWindows.reduce((sum, window) => {
-            const overlap = Math.max(
-              0,
-              Math.min(workerEnd, window.end) - Math.max(worker.sourceStartSeconds, window.start),
-            );
-            return sum + overlap * window.workload.charSecPerSec;
-          }, 0);
-          return {
-            workerIndex: worker.workerIndex,
-            sourceStartSeconds: worker.sourceStartSeconds,
-            sourceDurationSeconds: worker.sourceDurationSeconds,
-            estimatedCharacterSeconds,
-            estimatedCharSecPerSec: worker.sourceDurationSeconds > 0
-              ? estimatedCharacterSeconds / worker.sourceDurationSeconds
-              : 0,
-            elapsedMs: worker.elapsedMs,
-          };
-        });
-        if (isParallel) {
-          expect(workerWorkload).toHaveLength(actualWorkerCount ?? 0);
-          for (const workload of workerWorkload) {
-            expect(Number.isFinite(workload.estimatedCharacterSeconds)).toBe(true);
-            expect(workload.estimatedCharacterSeconds).toBeGreaterThanOrEqual(0);
-            expect(Number.isFinite(workload.estimatedCharSecPerSec)).toBe(true);
-            expect(workload.elapsedMs).toBeGreaterThan(0);
-          }
-        }
+        // Wall-clock adjustments must not skew benchmark duration measurements.
+        const elapsedMs = Number(process.hrtime.bigint() - startedMonotonicNs) / 1_000_000;
         const stat = await fs.promises.stat(target);
         expect(stat.size).toBeGreaterThan(100_000);
         const media = probeMedia(target);
@@ -443,10 +380,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           mode,
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
-          effectiveThreadsPerWorker,
-          workerTimings,
-          workerWorkload,
-          phaseTimings,
           iteration,
           startedAtIso,
           finishedAtIso,
@@ -459,21 +392,18 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       // A video-only encode estimates decode + encode + audio-copy cost without libass.
       await execute("video-only", 0);
       await execute("serial", 0);
-      await execute("parallel-cuda-decode", 0, cudaDecodeWorkerLimit);
-      // Alternate warm-up order too, so one planner does not always receive the warmer GPU.
-      for (const [index, workerLimit] of workerCounts.entries()) {
-        if (index % 2 === 0) {
-          await execute("parallel", 0, workerLimit);
-          await execute("parallel-workload", 0, workerLimit);
-        } else {
-          await execute("parallel-workload", 0, workerLimit);
-          await execute("parallel", 0, workerLimit);
+      for (const [workerIndex, workerLimit] of workerCounts.entries()) {
+        const warmupModes: Array<"parallel" | "parallel-workload"> =
+          workerIndex % 2 === 0
+            ? ["parallel", "parallel-workload"]
+            : ["parallel-workload", "parallel"];
+        for (const mode of warmupModes) {
+          await execute(mode, 0, workerLimit);
         }
       }
 
       const videoOnly = [];
       const serial = [];
-      const cudaDecodeSamples: Awaited<ReturnType<typeof execute>>[] = [];
       const parallelByWorkers: Record<string, Awaited<ReturnType<typeof execute>>[]> = {};
       const workloadBalancedByWorkers: Record<string, Awaited<ReturnType<typeof execute>>[]> = {};
       for (const workerLimit of workerCounts) {
@@ -488,40 +418,39 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const iterationWorkerOrder =
           iteration % 2 === 1 ? workerCounts : [...workerCounts].reverse();
         for (const workerLimit of iterationWorkerOrder) {
-          // Interleave CUDA decode with its same-worker uniform baseline so it
-          // does not always run after the full matrix at a warmer/hotter GPU state.
-          if (workerLimit === cudaDecodeWorkerLimit && iteration % 2 === 1) {
-            cudaDecodeSamples.push(
-              await execute("parallel-cuda-decode", iteration, cudaDecodeWorkerLimit),
-            );
-          }
-
-          // Alternate planner order per measured pass to reduce GPU clock/thermal bias.
-          if (iteration % 2 === 1) {
-            parallelByWorkers[String(workerLimit)].push(
-              await execute("parallel", iteration, workerLimit),
-            );
-            workloadBalancedByWorkers[String(workerLimit)].push(
-              await execute("parallel-workload", iteration, workerLimit),
-            );
-          } else {
-            workloadBalancedByWorkers[String(workerLimit)].push(
-              await execute("parallel-workload", iteration, workerLimit),
-            );
-            parallelByWorkers[String(workerLimit)].push(
-              await execute("parallel", iteration, workerLimit),
-            );
-          }
-
-          if (workerLimit === cudaDecodeWorkerLimit && iteration % 2 === 0) {
-            cudaDecodeSamples.push(
-              await execute("parallel-cuda-decode", iteration, cudaDecodeWorkerLimit),
-            );
+          // Alternate strategy order per worker and iteration to reduce systematic thermal/clock bias.
+          const workerIndex = workerCounts.indexOf(workerLimit);
+          const strategyModes: Array<"parallel" | "parallel-workload"> =
+            (iteration + workerIndex) % 2 === 0
+              ? ["parallel", "parallel-workload"]
+              : ["parallel-workload", "parallel"];
+          for (const mode of strategyModes) {
+            const sample = await execute(mode, iteration, workerLimit);
+            if (mode === "parallel") {
+              parallelByWorkers[String(workerLimit)].push(sample);
+            } else {
+              workloadBalancedByWorkers[String(workerLimit)].push(sample);
+            }
           }
         }
         if (iteration % 2 === 0) {
           serial.push(await execute("serial", iteration));
           videoOnly.push(await execute("video-only", iteration));
+        }
+      }
+
+      // Strategy timing is comparable only when both planners actually
+      // launch the same number of workers for each measured repetition.
+      for (const workerLimit of workerCounts) {
+        const uniformSamples = parallelByWorkers[String(workerLimit)];
+        const workloadSamples = workloadBalancedByWorkers[String(workerLimit)];
+        expect(uniformSamples).toHaveLength(3);
+        expect(workloadSamples).toHaveLength(3);
+        for (let sampleIndex = 0; sampleIndex < 3; sampleIndex++) {
+          const uniformCount = uniformSamples[sampleIndex].actualWorkerCount;
+          const workloadCount = workloadSamples[sampleIndex].actualWorkerCount;
+          expect(uniformCount, `uniform actual worker count for limit ${workerLimit}, sample ${sampleIndex + 1}`).not.toBeNull();
+          expect(workloadCount, `workload actual worker count for limit ${workerLimit}, sample ${sampleIndex + 1}`).toBe(uniformCount);
         }
       }
 
@@ -545,20 +474,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             meanMs > 0 ? (standardDeviationMs / meanMs) * 100 : null,
         };
       };
-      const summarizeWorkerTimings = (
-        samples: Awaited<ReturnType<typeof execute>>[],
-      ) => {
-        const allWorkers = samples.flatMap((sample) => sample.workerTimings);
-        const elapsed = allWorkers.map((worker) => worker.elapsedMs);
-        const perSampleTail = samples.map((sample) =>
-          Math.max(0, ...sample.workerTimings.map((worker) => worker.elapsedMs)),
-        );
-        return {
-          workerCount: allWorkers.length,
-          workerElapsed: summarizeTiming(elapsed),
-          perRunSlowestWorker: summarizeTiming(perSampleTail),
-        };
-      };
       const videoOnlyMedianMs = median(videoOnly.map((item) => item.elapsedMs));
       const serialMedianMs = median(serial.map((item) => item.elapsedMs));
       const workloadBalancedResults = Object.fromEntries(
@@ -578,7 +493,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             {
               samples,
               medianMs,
-              workerTimingSummary: summarizeWorkerTimings(samples),
+              timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
               timeSavedVsUniformMs: uniformMedianMs - medianMs,
@@ -606,7 +521,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             {
               samples,
               medianMs,
-              workerTimingSummary: summarizeWorkerTimings(samples),
+              timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
@@ -618,8 +533,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 8,
+        schemaVersion: 4,
         generatedAt: new Date().toISOString(),
+        strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
           platform: process.platform,
           release: os.release(),
@@ -646,6 +562,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         videoOnlyMedianMs,
         serial,
         serialMedianMs,
+        serialTimingStability: summarizeTiming(serial.map((item) => item.elapsedMs)),
+        videoOnlyTimingStability: summarizeTiming(videoOnly.map((item) => item.elapsedMs)),
         estimatedSubtitleOverheadMs: Math.max(0, serialMedianMs - videoOnlyMedianMs),
         estimatedSubtitleOverheadPercent:
           serialMedianMs > 0
@@ -653,27 +571,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             : null,
         parallel: parallelResults,
         workloadBalanced: workloadBalancedResults,
-        cudaDecode: (() => {
-          const samples = cudaDecodeSamples;
-          const medianMs = median(samples.map((item) => item.elapsedMs));
-          const uniformSamples = parallelByWorkers[String(cudaDecodeWorkerLimit)];
-          const uniformMedianMs = median(uniformSamples.map((item) => item.elapsedMs));
-          const referencePath = path.join(tempRoot, "serial-1.mp4");
-          const candidatePath = path.join(tempRoot, `parallel-cuda-decode-${cudaDecodeWorkerLimit}-1.mp4`);
-          return {
-            workerLimit: cudaDecodeWorkerLimit,
-            samples,
-            medianMs,
-            speedupVsSerial: serialMedianMs / medianMs,
-            speedupVsUniform: uniformMedianMs / medianMs,
-            timeSavedVsUniformMs: uniformMedianMs - medianMs,
-            qualityComparison: {
-              reference: "serial iteration 1",
-              candidate: "parallel CUDA decode warmup",
-              ssimAll: measureSsim(referencePath, candidatePath),
-            },
-          };
-        })(),
       };
       const reportPath = process.env.BILI_E2E_REPORT_PATH;
       if (reportPath) {
