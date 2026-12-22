@@ -156,3 +156,21 @@ describe("matchPlatform", () => {
     expect(matchPlatform("<i></i>")).toBe("unknown");
   });
 });
+
+
+describe("metadata fallback values inside XML comments", () => {
+  it("does not include closing XML tags in OneLiveRec fallback values", () => {
+    const content = [
+      "<i><comment>",
+      "录制时间: 2024-11-06T15:14:02.000Z",
+      "直播标题: Fixture title",
+      "主播名: fixture-host",
+      "channel: 987</comment></i>",
+    ].join("\n");
+
+    expect(matchDanmaTimestamp(content)).toBe(1730906042);
+    expect(matchTitle(content)).toBe("Fixture title");
+    expect(matchUser(content)).toBe("fixture-host");
+    expect(matchRoomId(content)).toBe("987");
+  });
+});
