@@ -251,6 +251,22 @@ try {
         }
       }
 
+      if ($null -ne $result.parallel -and $null -ne $result.workloadBalanced) {
+        foreach ($workloadGroup in $result.workloadBalanced.PSObject.Properties) {
+          $uniformGroup = $null
+          foreach ($candidate in $result.parallel.PSObject.Properties) {
+            if ($candidate.Name -eq $workloadGroup.Name) {
+              $uniformGroup = $candidate.Value
+              break
+            }
+          }
+          if ($null -ne $uniformGroup -and $null -ne $uniformGroup.runTelemetryStats -and $null -ne $workloadGroup.Value.runTelemetryStats) {
+            $tierComparison = Get-BenchmarkTierComparison $uniformGroup.runTelemetryStats $workloadGroup.Value.runTelemetryStats
+            $workloadGroup.Value | Add-Member -NotePropertyName telemetryComparisonVsUniform -NotePropertyValue $tierComparison -Force
+          }
+        }
+      }
+
       $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
       Write-Host ("GPU telemetry: {0} valid timestamped samples; {1} invalid timestamps; requested interval {2}ms" -f $validSampleCount, $invalidTimestampCount, $TelemetryIntervalMs)
       Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
