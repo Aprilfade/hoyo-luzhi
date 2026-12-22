@@ -38,6 +38,19 @@ Assert-Equal $empty.maxPowerDrawW $null "Empty window power must remain null"
 
 $invalid = Get-GpuTelemetrySummary $rows "test.csv" "not-a-date" "also-not-a-date"
 Assert-Equal $invalid.status "invalid-window" "Invalid window status"
+$reversed = Get-GpuTelemetrySummary $rows "test.csv" "2026-12-23T09:00:02Z" "2026-12-23T09:00:00Z"
+Assert-Equal $reversed.status "invalid-window" "Reversed window status"
+
+$partialRows = @(
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 50.0; powerDrawW = $null; memoryUsedMiB = 4000.0; graphicsClockMHz = $null; memoryClockMHz = 7000.0; temperatureC = 65.0 }
+  }
+)
+$partial = Get-GpuTelemetrySummary $partialRows "test.csv" "2026-12-23T09:00:00Z" "2026-12-23T09:00:00Z"
+Assert-Equal $partial.status "available" "Partial telemetry status"
+Assert-Equal $partial.invalidMetricCount 2 "Missing metric count"
+Assert-Equal $partial.averagePowerDrawW $null "Missing power remains null"
 
 Assert-Equal (ConvertTo-GpuNumber " 12.5 ") 12.5 "Invariant numeric parsing"
 Assert-Equal (ConvertTo-GpuNumber "N/A") $null "Unavailable numeric parsing"
