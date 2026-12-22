@@ -270,6 +270,11 @@ router.post("/readJson", async (ctx) => {
     ctx.body = "目标不是文件";
     return;
   }
+  if (stat.size > 20 * 1024 * 1024) {
+    ctx.status = 413;
+    ctx.body = "JSON 文件过大（上限 20 MB）";
+    return;
+  }
   ctx.body = await fs.readFile(filepath, "utf-8");
 });
 router.post("/writeLLC", async (ctx) => {
