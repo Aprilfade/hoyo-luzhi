@@ -328,6 +328,15 @@ try {
           $stats.gpuAveragePowerW.median,
           $stats.gpuPeakTemperatureC.median,
           $stats.gpuPeakVramMiB.median)
+        $comparison = $worker.Value.telemetryComparisonVsUniform
+        if ($null -ne $comparison) {
+          Write-Host ("  Telemetry comparison vs uniform: {0}; elapsed {1:N1}% ; GPU power {2:N1}W; peak temp {3:N1}C; peak VRAM {4:N0}MiB" -f
+            $comparison.status,
+            $comparison.elapsedMedianDeltaPercent,
+            $comparison.gpuAveragePowerMedianDeltaW,
+            $comparison.gpuPeakTemperatureMedianDeltaC,
+            $comparison.gpuPeakVramMedianDeltaMiB)
+        }
       }
     }
   }
