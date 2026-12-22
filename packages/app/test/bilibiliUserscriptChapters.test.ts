@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseBilibiliUserscriptChapters } from "../src/renderer/src/pages/Tools/pages/VideoCut/importers/bilibiliUserscriptChapters";
+import {
+  excludeExistingBilibiliChapters,
+  parseBilibiliUserscriptChapters,
+} from "../src/renderer/src/pages/Tools/pages/VideoCut/importers/bilibiliUserscriptChapters";
 
 const sample = {
   exported_at: "2026-12-22T10:00:00.000Z",
@@ -98,5 +101,36 @@ describe("parseBilibiliUserscriptChapters", () => {
     expect(() => parseBilibiliUserscriptChapters(sample, 0)).toThrow(
       "当前视频时长无效",
     );
+  });
+});
+
+describe("excludeExistingBilibiliChapters", () => {
+  const chapters = [
+    { start: 10, end: 20, name: "第一段", checked: true as const },
+    { start: 20, end: 30, name: "第二段", checked: true as const },
+    { start: 30, end: 40, name: "第三段", checked: true as const },
+  ];
+
+  it("skips chapters already present in the current project", () => {
+    const result = excludeExistingBilibiliChapters(chapters, [
+      { start: 10, end: 20, name: "第一段" },
+    ]);
+    expect(result.chapters.map((item) => item.name)).toEqual(["第二段", "第三段"]);
+    expect(result.duplicateCount).toBe(1);
+  });
+
+  it("deduplicates repeated entries inside the same imported file", () => {
+    const result = excludeExistingBilibiliChapters([...chapters, chapters[0]], []);
+    expect(result.chapters).toHaveLength(3);
+    expect(result.duplicateCount).toBe(1);
+  });
+
+  it("keeps chapters when their time range or title differs", () => {
+    const result = excludeExistingBilibiliChapters(chapters, [
+      { start: 10, end: 20, name: "其他标题" },
+      { start: 20, end: 29, name: "第二段" },
+    ]);
+    expect(result.chapters).toHaveLength(3);
+    expect(result.duplicateCount).toBe(0);
   });
 });
