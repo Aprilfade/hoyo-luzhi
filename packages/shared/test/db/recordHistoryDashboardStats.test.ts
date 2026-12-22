@@ -7,6 +7,7 @@ describe("RecordHistoryModel.getDashboardStats", () => {
 
   const createModel = () => {
     db = new Database(":memory:");
+    db.pragma("foreign_keys = ON");
     // record_history declares a foreign key to streamer; provide the minimal
     // referenced table so these tests exercise the real insert path.
     db.exec("CREATE TABLE streamer (id INTEGER PRIMARY KEY)");
