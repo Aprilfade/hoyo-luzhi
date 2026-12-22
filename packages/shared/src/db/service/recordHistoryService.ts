@@ -105,6 +105,10 @@ export default class RecordHistoryService {
     return this.recordHistoryModel.getRecordStartTimes(streamerId, startTime, endTime);
   }
 
+  getDashboardStats(options?: { startTime?: number; endTime?: number }) {
+    return this.recordHistoryModel.getDashboardStats(options);
+  }
+
   /**
    * 查询总视频时长，默认查询最近一个月
    * @param options 查询参数
