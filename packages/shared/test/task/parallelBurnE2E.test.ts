@@ -31,6 +31,18 @@ const hot = process.env.BILI_E2E_HOT || undefined;
 const output = process.env.BILI_E2E_OUTPUT ?? "";
 const ffmpegPath = process.env.BILI_E2E_FFMPEG ?? "";
 const ffprobePath = process.env.BILI_E2E_FFPROBE ?? "";
+const configuredEncoderThreads = Number(process.env.BILI_E2E_ENCODER_THREADS ?? "6");
+const benchmarkEncoderThreads =
+  Number.isInteger(configuredEncoderThreads) && configuredEncoderThreads >= 1 && configuredEncoderThreads <= 16
+    ? configuredEncoderThreads
+    : 6;
+const configuredMinSegmentSeconds = Number(process.env.BILI_E2E_MIN_SEGMENT_SECONDS ?? "3");
+const benchmarkMinSegmentSeconds =
+  Number.isFinite(configuredMinSegmentSeconds) &&
+  configuredMinSegmentSeconds >= 1 &&
+  configuredMinSegmentSeconds <= 60
+    ? configuredMinSegmentSeconds
+    : 3;
 
 type ProbeStream = {
   codec_type?: string;
@@ -469,7 +481,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         bitrate: 5000,
         preset: "p1",
         audioCodec: "copy" as const,
-        encoderThreads: 6,
+        encoderThreads: benchmarkEncoderThreads,
       };
 
       const execute = async (
@@ -500,6 +512,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             disableParallelBurn: !isParallel,
             parallelBurnMaxWorkers: workerLimit,
             parallelBurnStrategy: mode === "parallel-workload" ? "workload" : "uniform",
+            parallelBurnMinSegmentDuration: benchmarkMinSegmentSeconds,
           },
           baseOptions,
         );
@@ -700,6 +713,11 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
         encoder: baseOptions,
+        benchmarkTuning: {
+          minSegmentDurationSeconds: benchmarkMinSegmentSeconds,
+          requestedEncoderThreads: benchmarkEncoderThreads,
+          note: "Benchmark-only overrides; production defaults and automatic strategy are unchanged.",
+        },
         workerLimits: workerCounts,
         warmupRunsPerPath: 1,
         measuredRunsPerPath: 3,
