@@ -30,7 +30,7 @@
     "start:dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json --composite false",
     "test": "vitest run",
-    "benchmark:danmu-xml": "pnpm exec tsc -p tsconfig.json && node --expose-gc benchmark/danmuXml.mjs"
+    "benchmark:danmu-xml": "pnpm --filter @biliLive-tools/types run build && pnpm exec tsc -p tsconfig.json && node --expose-gc benchmark/danmuXml.mjs"
   },
   "keywords": [],
   "dependencies": {
