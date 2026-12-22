@@ -101,19 +101,30 @@ async function runRustXmlStream(filePath: string) {
   );
 
   const counts = { danmu: 0, sc: 0, gift: 0, guard: 0 };
-  let summary: { counts?: Record<string, number>; processMemory?: Record<string, number> | null } | undefined;
+  let summary:
+    | {
+        counts?: Record<string, number>;
+        processMemory?: Record<string, number> | null;
+      }
+    | undefined;
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
 
-  child.stdin.end(JSON.stringify({
-    operation: "streamXmlEvents",
-    inputPath: filePath,
-    parseRaw: false,
-  }));
+  child.stdin.end(
+    JSON.stringify({
+      operation: "streamXmlEvents",
+      inputPath: filePath,
+      parseRaw: false,
+    }),
+  );
 
   try {
     for await (const line of lines) {
       if (!line) continue;
-      const record = JSON.parse(line) as {\n        type?: string;\n        counts?: Record<string, number>;\n        processMemory?: Record<string, number> | null;\n      };
+      const record = JSON.parse(line) as {
+        type?: string;
+        counts?: Record<string, number>;
+        processMemory?: Record<string, number> | null;
+      };
       if (record.type === "summary") {
         summary = record;
         continue;
@@ -136,13 +147,16 @@ async function runRustXmlStream(filePath: string) {
   if (!summary || JSON.stringify(summary.counts) !== JSON.stringify(counts)) {
     throw new Error(`Rust XML sidecar summary mismatch: ${JSON.stringify({ counts, summary })}`);
   }
+  if (!summary.processMemory) {
+    throw new Error("Rust XML sidecar did not report Windows process memory metrics");
+  }
 
-  if (!summary.processMemory) {\n    throw new Error("Rust XML sidecar did not report Windows process memory metrics");\n  }\n\n  const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
+  const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
   if (JSON.stringify(counts) !== JSON.stringify(expected)) {
     throw new Error(`Rust XML sidecar event count mismatch: ${JSON.stringify({ counts, expected })}`);
   }
 
-  return counts;
+  return { counts, processMemory: summary.processMemory };
 }
 
 function memorySnapshot() {
