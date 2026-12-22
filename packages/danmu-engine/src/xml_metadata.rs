@@ -138,7 +138,7 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 content_seen = true;
                 let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 if tag == "BililiveRecorderRecordInfo" {
-                    set_first(&mut result.platform, "Bilibili".to_owned());
+                    result.platform = Some("Bilibili".to_owned());
                 }
                 for (key, value) in decode_attributes(&element)? {
                     match key.as_str() {
@@ -165,7 +165,7 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                 content_seen = true;
                 let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
                 if tag == "BililiveRecorderRecordInfo" {
-                    set_first(&mut result.platform, "Bilibili".to_owned());
+                    result.platform = Some("Bilibili".to_owned());
                 }
                 for (key, value) in decode_attributes(&element)? {
                     match key.as_str() {
@@ -239,9 +239,6 @@ pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
                         active_text = Some((active_tag, value));
                     }
                 }
-                if tag == "BililiveRecorder" && result.platform.is_none() {
-                    result.platform = Some("Bilibili".to_owned());
-                }
             }
             Ok(Event::Eof) => break,
             Ok(_) => {}
@@ -311,6 +308,24 @@ mod tests {
         assert_eq!(metadata.room_id.as_deref(), Some("attr-room"));
         assert_eq!(metadata.title.as_deref(), Some("attr-title"));
         assert_eq!(metadata.username.as_deref(), Some("child-user"));
+    }
+
+    #[test]
+    fn matches_typescript_platform_detection_precedence() {
+        let recorder_version_only =
+            parse_xml_metadata(Cursor::new(b"<i><BililiveRecorder version=\"2.1.0\"/></i>"))
+                .unwrap();
+        assert_eq!(recorder_version_only.platform.as_deref(), Some("unknown"));
+
+        let recorder_info_overrides_platform_element =
+            parse_xml_metadata(Cursor::new(
+                b"<i><platform>twitch</platform><BililiveRecorderRecordInfo/></i>",
+            ))
+            .unwrap();
+        assert_eq!(
+            recorder_info_overrides_platform_element.platform.as_deref(),
+            Some("Bilibili")
+        );
     }
 
     #[test]
