@@ -555,6 +555,7 @@ async function getRunningTaskNum() {
 
 onActivated(() => {
   getTime();
+  getDashboardStreamers();
   createInterval();
   getRunningTaskNum();
 });
