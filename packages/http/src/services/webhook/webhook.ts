@@ -1,7 +1,9 @@
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import fs from "fs-extra";
 
 import { FFmpegPreset, VideoPreset, DanmuPreset } from "@biliLive-tools/shared";
+import { webhookHistoryService } from "@biliLive-tools/shared/db/index.js";
 import { DEFAULT_BILIUP_CONFIG } from "@biliLive-tools/shared/presets/videoPreset.js";
 import { biliApi } from "@biliLive-tools/shared/task/bili.js";
 import { isEmptyDanmu, convertXml2Ass } from "@biliLive-tools/shared/task/danmu.js";
@@ -120,25 +122,72 @@ export class WebhookHandler {
     });
   }
 
-  async handle(options: Options) {
-    const config = this.configManager.getConfig(options.roomId);
-
-    if (!config.open) {
-      log.info(`${options.roomId} is not open`);
-      return;
+  private recordWebhookEvent(options: Options): string | undefined {
+    if (!webhookHistoryService) return undefined;
+    const eventId = randomUUID();
+    try {
+      webhookHistoryService.add({
+        event_id: eventId,
+        event_type: options.event,
+        room_id: options.roomId,
+        platform: options.platform,
+        software: options.software,
+        file_path: options.filePath,
+        title: options.title,
+        username: options.username,
+        received_at: Date.now(),
+      });
+      return eventId;
+    } catch (error) {
+      // History persistence must never prevent the existing webhook pipeline.
+      log.error("[WebhookHistory] 保存接收记录失败", error);
+      return undefined;
     }
+  }
 
-    // 则将事件添加到缓冲区
-    if (options.event === EventType.OpenEvent || options.event === EventType.CloseEvent) {
-      this.eventBufferManager.addEvent(options);
-      return;
-    } else if (options.event === EventType.ErrorEvent) {
-      // 直接处理错误事件
-      this.handleLiveData(options, config);
-      return;
-    } else {
-      log.warn(`[WebhookHandler] 未知事件类型: ${options.event}`);
-      throw new Error(`未知事件类型: ${options.event}`);
+  private updateWebhookEvent(
+    eventId: string | undefined,
+    status: "accepted" | "ignored" | "failed",
+    error?: unknown,
+  ) {
+    if (!eventId || !webhookHistoryService) return;
+    try {
+      const message =
+        error instanceof Error ? error.message : error === undefined ? null : String(error);
+      webhookHistoryService.updateStatus(eventId, status, message);
+    } catch (updateError) {
+      log.error("[WebhookHistory] 更新事件状态失败", updateError);
+    }
+  }
+
+  async handle(options: Options) {
+    const historyId = this.recordWebhookEvent(options);
+    try {
+      const config = this.configManager.getConfig(options.roomId);
+
+      if (!config.open) {
+        log.info(`${options.roomId} is not open`);
+        this.updateWebhookEvent(historyId, "ignored");
+        return;
+      }
+
+      // Accepted means the in-memory webhook handler accepted the event.
+      // It does not claim that downstream media processing has completed.
+      if (options.event === EventType.OpenEvent || options.event === EventType.CloseEvent) {
+        this.eventBufferManager.addEvent(options);
+        this.updateWebhookEvent(historyId, "accepted");
+        return;
+      } else if (options.event === EventType.ErrorEvent) {
+        this.handleLiveData(options, config);
+        this.updateWebhookEvent(historyId, "accepted");
+        return;
+      } else {
+        log.warn(`[WebhookHandler] 未知事件类型: ${options.event}`);
+        throw new Error(`未知事件类型: ${options.event}`);
+      }
+    } catch (error) {
+      this.updateWebhookEvent(historyId, "failed", error);
+      throw error;
     }
   }
 
