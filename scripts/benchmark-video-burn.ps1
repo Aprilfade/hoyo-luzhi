@@ -246,6 +246,8 @@ try {
         if ($null -eq $group) { continue }
         foreach ($workerGroup in $group.PSObject.Properties) {
           Add-GpuTelemetryToSamples @($workerGroup.Value.samples) $gpuRows ([System.IO.Path]::GetFileName($telemetryPath)) $TelemetryIntervalMs $result.environment.gpuTelemetryBaseline.before
+          $workerRunStats = Get-BenchmarkRunTelemetryStats $workerGroup.Value.samples
+          $workerGroup.Value | Add-Member -NotePropertyName runTelemetryStats -NotePropertyValue $workerRunStats -Force
         }
       }
 
