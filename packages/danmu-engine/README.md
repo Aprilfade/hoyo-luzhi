@@ -84,6 +84,9 @@ pnpm --filter @biliLive-tools/shared run benchmark:danmu-xml
 
 The Rust number includes process startup, XML parsing, JSON serialization, and
 stdout IPC; it is an end-to-end comparison, not a parser-only microbenchmark.
+On Windows, the final NDJSON summary also reports the sidecar's current working
+set, peak working set, private bytes, and peak pagefile usage using the OS process
+memory counters. The benchmark reports the median of those per-run measurements.
 The CI smoke test uses a small fixture to validate the protocol and counts,
 not to establish a performance claim. Record Node/Rust versions, input bytes,
 median time, and memory snapshots when running the larger local profiles.

@@ -101,21 +101,32 @@ async function runRustXmlStream(filePath: string) {
   );
 
   const counts = { danmu: 0, sc: 0, gift: 0, guard: 0 };
-  let summary: Record<string, any> | undefined;
+  let summary:
+    | {
+        counts?: Record<string, number>;
+        processMemory?: Record<string, number> | null;
+      }
+    | undefined;
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
 
-  child.stdin.end(JSON.stringify({
-    operation: "streamXmlEvents",
-    inputPath: filePath,
-    parseRaw: false,
-  }));
+  child.stdin.end(
+    JSON.stringify({
+      operation: "streamXmlEvents",
+      inputPath: filePath,
+      parseRaw: false,
+    }),
+  );
 
   try {
     for await (const line of lines) {
       if (!line) continue;
-      const record = JSON.parse(line) as { type?: string; counts?: Record<string, number> };
+      const record = JSON.parse(line) as {
+        type?: string;
+        counts?: Record<string, number>;
+        processMemory?: Record<string, number> | null;
+      };
       if (record.type === "summary") {
-        summary = record.counts;
+        summary = record;
         continue;
       }
       const key = record.type === "d" ? "danmu" : record.type;
@@ -133,8 +144,11 @@ async function runRustXmlStream(filePath: string) {
   if (code !== 0) {
     throw new Error(`Rust XML sidecar exited with code ${code} (signal ${signal}): ${stderr}`);
   }
-  if (!summary || JSON.stringify(summary) !== JSON.stringify(counts)) {
+  if (!summary || JSON.stringify(summary.counts) !== JSON.stringify(counts)) {
     throw new Error(`Rust XML sidecar summary mismatch: ${JSON.stringify({ counts, summary })}`);
+  }
+  if (!summary.processMemory) {
+    throw new Error("Rust XML sidecar did not report Windows process memory metrics");
   }
 
   const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
@@ -142,7 +156,7 @@ async function runRustXmlStream(filePath: string) {
     throw new Error(`Rust XML sidecar event count mismatch: ${JSON.stringify({ counts, expected })}`);
   }
 
-  return counts;
+  return { counts, processMemory: summary.processMemory };
 }
 
 function memorySnapshot() {
@@ -155,20 +169,46 @@ function memorySnapshot() {
 
 async function measure(name: string, operation: () => unknown | Promise<unknown>) {
   const samples: number[] = [];
+  const processMemorySamples: Record<string, number>[] = [];
   for (let index = 0; index < iterations + 1; index++) {
     if (global.gc) global.gc();
     const started = performance.now();
-    await operation();
+    const result = await operation();
     const elapsed = performance.now() - started;
-    if (index > 0) samples.push(elapsed);
+    if (index > 0) {
+      samples.push(elapsed);
+      if (result && typeof result === "object" && "processMemory" in result) {
+        const memory = (result as { processMemory?: unknown }).processMemory;
+        if (memory && typeof memory === "object") {
+          processMemorySamples.push(memory as Record<string, number>);
+        }
+      }
+    }
   }
   const sorted = [...samples].sort((a, b) => a - b);
+  const processMemoryMedianMiB = processMemorySamples.length
+    ? Object.fromEntries(
+        ["workingSetBytes", "peakWorkingSetBytes", "privateBytes", "peakPagefileBytes"].map((key) => {
+          const values = processMemorySamples
+            .map((sample) => sample[key])
+            .filter((value): value is number => Number.isFinite(value))
+            .sort((a, b) => a - b);
+          return [
+            key,
+            values.length
+              ? Number((values[Math.floor(values.length / 2)] / 1024 / 1024).toFixed(1))
+              : null,
+          ];
+        }),
+      )
+    : undefined;
   return {
     name,
     samples: samples.length,
     medianMs: Number(sorted[Math.floor(sorted.length / 2)].toFixed(3)),
     minMs: Number(sorted[0].toFixed(3)),
     maxMs: Number(sorted[sorted.length - 1].toFixed(3)),
+    ...(processMemoryMedianMiB ? { processMemoryMedianMiB } : {}),
   };
 }
 
