@@ -40,7 +40,6 @@ type ProbeStream = {
   duration?: string;
   start_time?: string;
   nb_read_frames?: string;
-  start_time?: string;
 };
 
 type ProbeResult = {
