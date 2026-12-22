@@ -74,8 +74,8 @@ router.get("/streamer-leaderboard", async (ctx) => {
 
   try {
     const result = recordHistory.getStreamerLeaderboard({
-      page: parsedPage,
-      pageSize: parsedPageSize,
+      page: parsedPage ?? 1,
+      pageSize: parsedPageSize ?? 20,
       startTime: parsedStartTime,
       endTime: parsedEndTime,
       orderBy: selectedOrderBy,
