@@ -98,3 +98,19 @@
 - 运行普通测试：`pnpm exec vitest run --root packages/shared`（无需 GPU；E2E 自动跳过）。
 - 手动 E2E：见 `packages/shared/test/task/parallelBurnE2E.test.ts` 顶部环境变量说明；需要 Windows/NVIDIA 或带 NVENC 的 FFmpeg 环境。
 - 本地（Windows）的 `D:\biliLive-toools\benchmark\` 是尚未完成 README/基线收尾的实验基准套件，**未纳入本仓库**；云端不要因为它阻塞。
+
+
+## 7. XML 弹幕性能剖析进度（2026-12-22）
+
+- PR #2 已合并到 `feat/rust-danmu-engine-phase1`，合并提交：`35f55c0327e68baf9f1a4653d2955f6b9fcc40d1`。
+- 合成剖析覆盖：单行/多行 XML 读取、raw 属性清理、fast-xml-parser、parseXmlObj 递归提取、processXmlItems 分桶/过滤、generateMergedXmlContent 序列化。
+- 每个阶段预热一次并重复测量，输出中位数、最小值、最大值；记录 Node/platform、输入大小和 heap/RSS 快照。
+- GitHub Actions 在 Node 24.18.0 上通过类型检查、共享包测试、Rust 引擎测试及 XML profiler smoke test（小样本 250 条/类型、raw 16 字节）。
+- 该 CI 样本只验证测试工具能执行，不作为生产性能基线；当前没有真实录播 XML、Windows 机器或 DanmakuFactory 的实测数字。
+- 生产解析路径未改变，仍由 `fast-xml-parser` 接收完整字符串。大于 400 MiB 的路径仍是逐行读入后拼接成完整字符串，并非真正的流式 XML 解析。
+
+下一步：
+1. 在目标 Windows 机器上以 10k/50k/100k 条每类型分别运行至少 3 轮，记录中位数、Node 版本、输入大小、heap/RSS。
+2. 用脱敏真实 XML 对照解析结果，确认 metadata、raw、CDATA、实体、空元素、属性顺序和异常输入行为。
+3. 独立测量 DanmakuFactory XML→ASS 的启动与执行耗时。
+4. 再决定是否引入 SAX/流式解析器；先做兼容性差分测试，不直接替换生产实现。
