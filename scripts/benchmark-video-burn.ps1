@@ -1,0 +1,141 @@
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory = $true)]
+  [string]$FixtureRoot,
+
+  [Parameter(Mandatory = $true)]
+  [string]$FfmpegPath,
+
+  [Parameter(Mandatory = $true)]
+  [string]$FfprobePath,
+
+  [ValidateSet("normal", "dense", "both")]
+  [string]$Case = "dense",
+
+  [string]$WorkerCounts = "2,4,6,8,10",
+
+  [switch]$IncludeHotProgress,
+
+  [string]$ReportDirectory = ""
+)
+
+$ErrorActionPreference = "Stop"
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$fixtureRoot = (Resolve-Path $FixtureRoot).Path
+$FfmpegPath = (Resolve-Path $FfmpegPath).Path
+$FfprobePath = (Resolve-Path $FfprobePath).Path
+
+foreach ($required in @(
+  (Join-Path $fixtureRoot "scripts/verify_video_burn.py"),
+  (Join-Path $fixtureRoot "manifests/video-burn.json")
+)) {
+  if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+    throw "Missing fixture repository file: $required"
+  }
+}
+
+Write-Host "Verifying fixture sizes and SHA-256 against the private fixture manifest..."
+Push-Location $fixtureRoot
+try {
+  python scripts/verify_video_burn.py
+  if ($LASTEXITCODE -ne 0) { throw "Fixture verification failed." }
+} finally {
+  Pop-Location
+}
+
+foreach ($tool in @($FfmpegPath, $FfprobePath)) {
+  if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
+    throw "FFmpeg tool not found: $tool"
+  }
+}
+
+if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
+  $ReportDirectory = Join-Path $repoRoot "benchmark-results/video-burn"
+}
+New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
+$ReportDirectory = (Resolve-Path $ReportDirectory).Path
+
+$cases = if ($Case -eq "both") { @("normal", "dense") } else { @($Case) }
+$runModes = if ($IncludeHotProgress) { @("without-hot", "with-hot") } else { @("without-hot") }
+
+Push-Location (Join-Path $repoRoot "packages/shared")
+try {
+  foreach ($caseName in $cases) {
+    $video = Join-Path $fixtureRoot "video-burn/$caseName/$caseName-1080p.mp4"
+    $ass = Join-Path $fixtureRoot "video-burn/$caseName/$caseName-1080p.ass"
+    $hot = Join-Path $fixtureRoot "video-burn/$caseName/$caseName-hotprogress.mp4"
+
+    foreach ($input in @($video, $ass)) {
+      if (-not (Test-Path -LiteralPath $input -PathType Leaf)) {
+        throw "Missing $caseName benchmark input: $input"
+      }
+      $prefix = [System.Text.Encoding]::ASCII.GetString(
+        [System.IO.File]::ReadAllBytes($input)[0..([Math]::Min(39, (Get-Item $input).Length - 1))]
+      )
+      if ($prefix.StartsWith("version https://git-lfs.github.com/spec/v1")) {
+        throw "Git LFS pointer detected instead of real file: $input. Run 'git lfs pull' in the fixture repository."
+      }
+    }
+
+    foreach ($runMode in $runModes) {
+      $hotPath = ""
+      if ($runMode -eq "with-hot") {
+        if (-not (Test-Path -LiteralPath $hot -PathType Leaf)) {
+          throw "Missing hot-progress fixture: $hot"
+        }
+        $hotPath = $hot
+      }
+
+      $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+      $report = Join-Path $ReportDirectory "$caseName-$runMode-$stamp.json"
+      $env:BILI_E2E = "1"
+      $env:BILI_E2E_BENCHMARK = "1"
+      $env:BILI_E2E_VIDEO = $video
+      $env:BILI_E2E_ASS = $ass
+      $env:BILI_E2E_HOT = $hotPath
+      $env:BILI_E2E_OUTPUT = Join-Path $ReportDirectory "$caseName-$runMode-output.mp4"
+      $env:BILI_E2E_FFMPEG = $FfmpegPath
+      $env:BILI_E2E_FFPROBE = $FfprobePath
+      $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
+      $env:BILI_E2E_REPORT_PATH = $report
+
+      Write-Host ""
+      Write-Host "=== $caseName / $runMode ==="
+      Write-Host "Video: $video"
+      Write-Host "ASS: $ass"
+      Write-Host "Workers: $WorkerCounts"
+      Write-Host "Report: $report"
+
+      pnpm exec vitest run test/task/parallelBurnE2E.test.ts -t "真实 FFmpeg 压制性能对照"
+      if ($LASTEXITCODE -ne 0) {
+        throw "Burn benchmark failed for $caseName / $runMode."
+      }
+
+      if (-not (Test-Path -LiteralPath $report -PathType Leaf)) {
+        throw "Benchmark completed without producing the expected report: $report"
+      }
+
+      $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      Write-Host ("Serial median: {0:N0} ms" -f $result.serialMedianMs)
+      foreach ($worker in $result.parallel.PSObject.Properties) {
+        Write-Host ("{0} workers (actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
+          $worker.Name,
+          $worker.Value.samples[0].actualWorkerCount,
+          $worker.Value.medianMs,
+          $worker.Value.speedupVsSerial)
+      }
+    }
+  }
+} finally {
+  Remove-Item Env:BILI_E2E -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_BENCHMARK -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_VIDEO -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_ASS -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_HOT -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_OUTPUT -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_FFMPEG -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_FFPROBE -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
+  Pop-Location
+}
