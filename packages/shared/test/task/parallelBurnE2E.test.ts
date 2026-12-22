@@ -431,17 +431,26 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           const medianMs = median(samples.map((item) => item.elapsedMs));
           const referencePath = path.join(tempRoot, "serial-1.mp4");
           const candidatePath = path.join(tempRoot, `parallel-workload-${workerLimit}-1.mp4`);
+          const uniformCandidatePath = path.join(tempRoot, `parallel-${workerLimit}-1.mp4`);
           const ssim = measureSsim(referencePath, candidatePath);
+          const uniformMedianMs = median(
+            parallelByWorkers[String(workerLimit)].map((item) => item.elapsedMs),
+          );
+          const ssimVsUniform = measureSsim(uniformCandidatePath, candidatePath);
           return [
             String(workerLimit),
             {
               samples,
               medianMs,
               speedupVsSerial: serialMedianMs / medianMs,
+              speedupVsUniform: uniformMedianMs / medianMs,
+              timeSavedVsUniformMs: uniformMedianMs - medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
                 candidate: "workload-balanced iteration 1",
                 ssimAll: ssim,
+                uniformReference: "uniform iteration 1",
+                ssimVsUniformAll: ssimVsUniform,
               },
             },
           ];
