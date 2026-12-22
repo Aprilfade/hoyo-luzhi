@@ -46,6 +46,15 @@ export function useHistoryStore<T>({ limit }: { limit: number }) {
   return { state, add, undo, redo, clear, isEmpty, history };
 }
 
+/** Reset history to the loaded project's complete snapshot. */
+export function resetHistoryForProjectLoad<T>(
+  history: Pick<ReturnType<typeof useHistoryStore<T>>, "clear" | "add">,
+  loadedState: T,
+): void {
+  history.clear();
+  history.add(loadedState);
+}
+
 /** Seed the pre-import state only when a batch is the first history operation. */
 export function seedHistoryForBatch<T>(
   history: Pick<ReturnType<typeof useHistoryStore<T>>, "isEmpty" | "add">,
