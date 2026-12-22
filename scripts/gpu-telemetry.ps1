@@ -14,6 +14,9 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     try {
       $windowStart = [DateTimeOffset]::Parse($StartedAtIso).UtcDateTime
       $windowEnd = [DateTimeOffset]::Parse($FinishedAtIso).UtcDateTime
+      if ($windowEnd -lt $windowStart) {
+        throw "Finished timestamp precedes start timestamp."
+      }
     } catch {
       return [ordered]@{
         status = "invalid-window"; sampleCount = 0; invalidTimestampCount = 0
@@ -35,6 +38,7 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     status = $summaryStatus
     sampleCount = $selected.Count
     invalidTimestampCount = 0
+    invalidMetricCount = 0
     startedAtIso = $summaryStartedAt
     finishedAtIso = $summaryFinishedAt
     maxGpuUtilizationPercent = $null
@@ -63,6 +67,7 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
   )
   foreach ($metric in $metrics) {
     $values = @($selected | ForEach-Object { $_.metrics[$metric.field] } | Where-Object { $null -ne $_ })
+    $summary.invalidMetricCount += ($selected.Count - $values.Count)
     if ($values.Count -gt 0) {
       $summary[$metric.max] = ($values | Measure-Object -Maximum).Maximum
       $summary[$metric.avg] = [math]::Round(($values | Measure-Object -Average).Average, 2)
