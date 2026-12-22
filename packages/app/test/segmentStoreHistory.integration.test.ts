@@ -9,6 +9,7 @@ vi.mock("vue-router", () => ({
 }));
 import { useSegmentStore } from "../src/renderer/src/stores";
 import { useSubtitles } from "../src/renderer/src/stores/subtitles";
+import { parseBilibiliUserscriptChapters } from "../src/renderer/src/pages/Tools/pages/VideoCut/importers/bilibiliUserscriptChapters";
 
 describe("segment and subtitle store history integration", () => {
   beforeEach(() => {
@@ -145,6 +146,47 @@ describe("segment and subtitle store history integration", () => {
 
     segments.redo();
     expect(segments.rawCuts.map((item) => item.id)).toEqual(imported.map((item) => item.id));
+  });
+
+  it("imports Bilibili chapter JSON as one undoable batch and reuses generated IDs on redo", () => {
+    const segments = useSegmentStore();
+    const subtitles = useSubtitles();
+    segments.init([{ start: 0, end: 10, name: "existing", checked: true }]);
+    const existingId = segments.rawCuts[0].id;
+    subtitles.setForSegment(existingId, "existing subtitle");
+
+    const imported = parseBilibiliUserscriptChapters({
+      bvid: "BV1xx411c7mD",
+      cid: 456,
+      title: "fixture",
+      chapters: [
+        { from: 10, to: 20, title: "chapter A" },
+        { from: 20, to: 30, title: "chapter B" },
+      ],
+    }, 30);
+    const added = segments.addSegments(imported.chapters);
+    const importedIds = added.map((segment) => segment.id);
+
+    expect(segments.rawCuts.map((segment) => segment.name)).toEqual([
+      "existing",
+      "chapter A",
+      "chapter B",
+    ]);
+    expect(subtitles.getBySourceId(existingId).map((item) => item.content)).toEqual([
+      "existing subtitle",
+    ]);
+
+    segments.undo();
+    expect(segments.rawCuts.map((segment) => segment.id)).toEqual([existingId]);
+    expect(subtitles.getBySourceId(existingId).map((item) => item.content)).toEqual([
+      "existing subtitle",
+    ]);
+
+    segments.redo();
+    expect(segments.rawCuts.map((segment) => segment.id)).toEqual([existingId, ...importedIds]);
+    expect(subtitles.getBySourceId(existingId).map((item) => item.content)).toEqual([
+      "existing subtitle",
+    ]);
   });
 
   it("preserves existing segments and separates consecutive batch import undo steps", () => {
