@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
+import { analyzeAssWorkloadWindows } from "../../src/task/parallelBurn.js";
 import { ParallelFFmpegTask } from "../../src/task/parallelTask.js";
 import { mergeAssMp4, promiseTask } from "../../src/task/video.js";
 import * as utils from "../../src/utils/index.js";
@@ -207,6 +208,28 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       });
       vi.spyOn(utils, "getTempPath").mockReturnValue(tempRoot);
       const sourceMedia = probeMedia(video);
+      const assContent = await fs.promises.readFile(ass, "utf8");
+      const assWindows = analyzeAssWorkloadWindows(assContent, sourceMedia.durationSeconds, 30);
+      const assWindowSummary = {
+        windowSeconds: 30,
+        windowCount: assWindows.length,
+        peakConcurrent: Math.max(0, ...assWindows.map((item) => item.workload.maxActive)),
+        peakCharSecPerSec: Math.max(
+          0,
+          ...assWindows.map((item) => item.workload.charSecPerSec),
+        ),
+        busiestWindows: [...assWindows]
+          .sort((a, b) => b.workload.charSecPerSec - a.workload.charSecPerSec)
+          .slice(0, 10)
+          .map(({ start, end, workload }) => ({
+            start,
+            end,
+            eventCount: workload.eventCount,
+            avgActive: workload.avgActive,
+            maxActive: workload.maxActive,
+            charSecPerSec: workload.charSecPerSec,
+          })),
+      };
 
       const baseOptions = {
         encoder: "h264_nvenc" as const,
@@ -340,6 +363,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           gpu: process.env.BILI_E2E_GPU_INFO ?? null,
         },
         sourceMedia,
+        assWindowSummary,
         videoBytes: (await fs.promises.stat(video)).size,
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
