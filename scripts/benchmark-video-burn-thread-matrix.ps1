@@ -162,6 +162,7 @@ foreach ($segmentSeconds in $segmentValues) {
         $phaseSummary = Get-BenchmarkPhaseTimingSummary $worker.Value
         $workerBatchMedianMs = $phaseSummary.workerBatchMedianMs
         $concatMedianMs = $phaseSummary.concatMedianMs
+        $launchPreparationStats = Get-BenchmarkMetricStats @($samples | ForEach-Object { $_.launchPreparationElapsedMs })
         $frameSummary = Get-BenchmarkWorkerFrameSummary $samples
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
@@ -175,6 +176,7 @@ foreach ($segmentSeconds in $segmentValues) {
           actualWorkerCount = $actualWorkerCount
           measuredRuns = $samples.Count
           medianMs = $worker.Value.medianMs
+          launchPreparationMedianMs = $launchPreparationStats.median
           workerBatchMedianMs = $workerBatchMedianMs
           concatMedianMs = $concatMedianMs
           frameMetricsStatus = $frameSummary.frameMetricsStatus
@@ -211,4 +213,4 @@ Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
   Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads, hardwareDecode |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, speedupVsSerial, telemetryReliability -AutoSize
+  Format-Table minSegmentSeconds, requestedEncoderThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, launchPreparationMedianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, speedupVsSerial, telemetryReliability -AutoSize

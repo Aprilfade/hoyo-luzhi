@@ -501,6 +501,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const startedAt = Date.now();
         const startedMonotonicNs = process.hrtime.bigint();
         const startedAtIso = new Date(startedAt).toISOString();
+        const launchPreparationStartedNs = process.hrtime.bigint();
         const task = await mergeAssMp4(
           {
             videoFilePath: video,
@@ -519,6 +520,11 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           },
           baseOptions,
         );
+        // Time spent preparing and queueing the task before awaiting its completion.
+        // This includes metadata/keyframe probing and ASS workload planning for parallel paths.
+        const launchPreparationElapsedMs =
+          Number(process.hrtime.bigint() - launchPreparationStartedNs) / 1_000_000;
+        expect(launchPreparationElapsedMs).toBeGreaterThan(0);
         let actualWorkerCount: number | null = null;
         if (isParallel) {
           expect(task).toBeInstanceOf(ParallelFFmpegTask);
@@ -620,6 +626,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           actualWorkerCount,
           workerTimings,
           phaseTimings,
+          launchPreparationElapsedMs,
           workerWorkloadEstimates,
           workerTimingSummary,
           iteration,
@@ -773,6 +780,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               phaseTimingSummary: summarizeParallelPhases(samples),
+              launchPreparationTimingSummary: summarizeTiming(
+                samples.map((sample) => sample.launchPreparationElapsedMs),
+              ),
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
@@ -815,7 +825,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 7,
+        schemaVersion: 8,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
@@ -852,6 +862,10 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         serialMedianMs,
         serialTimingStability: summarizeTiming(serial.map((item) => item.elapsedMs)),
         videoOnlyTimingStability: summarizeTiming(videoOnly.map((item) => item.elapsedMs)),
+        launchPreparationTimingSummary: {
+          videoOnly: summarizeTiming(videoOnly.map((item) => item.launchPreparationElapsedMs)),
+          serial: summarizeTiming(serial.map((item) => item.launchPreparationElapsedMs)),
+        },
         estimatedSubtitleOverheadMs: Math.max(0, serialMedianMs - videoOnlyMedianMs),
         estimatedSubtitleOverheadPercent:
           serialMedianMs > 0
