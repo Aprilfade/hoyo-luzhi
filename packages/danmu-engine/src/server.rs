@@ -3,7 +3,49 @@ use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 
+
 const MAX_REQUEST_BYTES: usize = 8 * 1024 * 1024;
+
+/// Read one NDJSON line without ever buffering more than the protocol limit.
+/// Oversized lines are drained through their newline so the next request can
+/// still be handled safely.
+fn read_request_line<R: BufRead>(
+    reader: &mut R,
+    line: &mut Vec<u8>,
+) -> io::Result<Option<bool>> {
+    let mut oversized = false;
+
+    loop {
+        let (consumed, found_newline, chunk) = {
+            let available = reader.fill_buf()?;
+            if available.is_empty() {
+                if line.is_empty() && !oversized {
+                    return Ok(None);
+                }
+                return Ok(Some(oversized));
+            }
+
+            let newline = available.iter().position(|byte| *byte == b'\\n');
+            let consumed = newline.map_or(available.len(), |index| index + 1);
+            let chunk = if !oversized && line.len() + consumed <= MAX_REQUEST_BYTES {
+                Some(available[..consumed].to_vec())
+            } else {
+                oversized = true;
+                None
+            };
+            (consumed, newline.is_some(), chunk)
+        };
+
+        if let Some(chunk) = chunk {
+            line.extend_from_slice(&chunk);
+        }
+        reader.consume(consumed);
+
+        if found_newline {
+            return Ok(Some(oversized));
+        }
+    }
+}
 
 fn write_record(writer: &mut impl Write, value: &Value) -> io::Result<()> {
     serde_json::to_writer(&mut *writer, value)
@@ -129,19 +171,14 @@ pub fn run_server() -> io::Result<()> {
     let stdout = io::stdout();
     let mut input = stdin.lock();
     let mut output = BufWriter::new(stdout.lock());
-    let mut line = String::new();
+    let mut line = Vec::with_capacity(8 * 1024);
 
     loop {
         line.clear();
-        let bytes = input.read_line(&mut line)?;
-        if bytes == 0 {
+        let Some(oversized) = read_request_line(&mut input, &mut line)? else {
             break;
-        }
-        if line.trim().is_empty() {
-            continue;
-        }
-
-        if bytes > MAX_REQUEST_BYTES {
+        };
+        if oversized {
             write_record(&mut output, &json!({
                 "requestId": null,
                 "type": "error",
@@ -150,7 +187,11 @@ pub fn run_server() -> io::Result<()> {
             continue;
         }
 
-        let mut request: Value = match serde_json::from_str(&line) {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+
+        let mut request: Value = match serde_json::from_slice(&line) {
             Ok(value) => value,
             Err(error) => {
                 write_record(&mut output, &json!({
