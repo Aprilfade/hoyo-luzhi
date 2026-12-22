@@ -1,0 +1,244 @@
+use quick_xml::events::Event;
+use quick_xml::Reader;
+use serde_json::{json, Value};
+use std::io::BufRead;
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct XmlMetadata {
+    pub start_timestamp: Option<i64>,
+    pub room_id: Option<String>,
+    pub title: Option<String>,
+    pub username: Option<String>,
+    pub platform: Option<String>,
+    pub bililive_recorder_version: Option<String>,
+}
+
+impl XmlMetadata {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "startTimestamp": self.start_timestamp,
+            "roomId": self.room_id,
+            "title": self.title,
+            "username": self.username,
+            "platform": self.platform,
+            "BililiveRecorderVersion": self.bililive_recorder_version
+        })
+    }
+}
+
+fn parse_timestamp(value: &str) -> Option<i64> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    if value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return value.parse::<i64>().ok().map(|milliseconds| milliseconds / 1000);
+    }
+    chrono::DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|timestamp| timestamp.timestamp())
+}
+
+fn set_first(target: &mut Option<String>, value: String) {
+    if target.is_none() && !value.is_empty() {
+        *target = Some(value);
+    }
+}
+
+fn set_first_timestamp(target: &mut Option<i64>, value: String) {
+    if target.is_none() {
+        *target = parse_timestamp(&value);
+    }
+}
+
+fn decode_attributes(
+    element: &quick_xml::events::BytesStart<'_>,
+) -> Result<Vec<(String, String)>, String> {
+    element.attributes().map(|attribute| {
+        let attribute = attribute.map_err(|error| format!("invalid XML attribute: {error}"))?;
+        let key = String::from_utf8_lossy(attribute.key.as_ref()).into_owned();
+        let value = attribute.unescape_value()
+            .map_err(|error| format!("invalid XML attribute value: {error}"))?
+            .into_owned();
+        Ok((key, value))
+    }).collect()
+}
+
+/// Extract recorder metadata without materializing the XML document.
+///
+/// Field aliases and timestamp precedence mirror the existing TypeScript
+/// matchers: start_time / record_start_time / video_start_time, roomid /
+/// room_id / channel, title / room_title, and name / user_name.
+pub fn parse_xml_metadata<R: BufRead>(input: R) -> Result<XmlMetadata, String> {
+    let mut reader = Reader::from_reader(input);
+    reader.config_mut().trim_text(false);
+    let mut buffer = Vec::with_capacity(8 * 1024);
+    let mut result = XmlMetadata::default();
+    let mut content_seen = false;
+    let mut platform_seen = false;
+    let mut active_text: Option<(String, String)> = None;
+
+    loop {
+        match reader.read_event_into(&mut buffer) {
+            Ok(Event::Start(element)) => {
+                content_seen = true;
+                let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
+                if tag == "BililiveRecorderRecordInfo" {
+                    set_first(&mut result.platform, "Bilibili".to_owned());
+                }
+                for (key, value) in decode_attributes(&element)? {
+                    match key.as_str() {
+                        "start_time" => set_first_timestamp(&mut result.start_timestamp, value),
+                        "roomid" => set_first(&mut result.room_id, value),
+                        "title" => set_first(&mut result.title, value),
+                        "name" => set_first(&mut result.username, value),
+                        "version" if tag == "BililiveRecorder" => {
+                            set_first(&mut result.bililive_recorder_version, value)
+                        }
+                        _ => {}
+                    }
+                }
+                if tag == "BililiveRecorder" && result.bililive_recorder_version.is_none() {
+                    // Some recorder versions are represented as a child <version>.
+                    active_text = Some((tag, String::new()));
+                } else if ["record_start_time", "video_start_time", "room_id", "room_title",
+                    "user_name", "platform", "BililiveRecorderVersion", "version"]
+                    .contains(&tag.as_str()) {
+                    active_text = Some((tag, String::new()));
+                }
+            }
+            Ok(Event::Empty(element)) => {
+                content_seen = true;
+                let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
+                if tag == "BililiveRecorderRecordInfo" {
+                    set_first(&mut result.platform, "Bilibili".to_owned());
+                }
+                for (key, value) in decode_attributes(&element)? {
+                    match key.as_str() {
+                        "start_time" => set_first_timestamp(&mut result.start_timestamp, value),
+                        "roomid" => set_first(&mut result.room_id, value),
+                        "title" => set_first(&mut result.title, value),
+                        "name" => set_first(&mut result.username, value),
+                        "version" if tag == "BililiveRecorder" => {
+                            set_first(&mut result.bililive_recorder_version, value)
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            Ok(Event::Text(text)) => {
+                let decoded = text.unescape()
+                    .map_err(|error| format!("invalid XML text: {error}"))?;
+                let value = decoded.trim();
+                if !value.is_empty() {
+                    content_seen = true;
+                    if let Some((_, accumulated)) = active_text.as_mut() {
+                        if !accumulated.is_empty() {
+                            accumulated.push(' ');
+                        }
+                        accumulated.push_str(value);
+                    }
+                }
+            }
+            Ok(Event::CData(text)) => {
+                let decoded = text.decode()
+                    .map_err(|error| format!("invalid XML CDATA: {error}"))?;
+                let value = decoded.trim();
+                if !value.is_empty() {
+                    content_seen = true;
+                    if let Some((_, accumulated)) = active_text.as_mut() {
+                        if !accumulated.is_empty() {
+                            accumulated.push(' ');
+                        }
+                        accumulated.push_str(value);
+                    }
+                }
+            }
+            Ok(Event::End(element)) => {
+                let tag = String::from_utf8_lossy(element.name().as_ref()).into_owned();
+                if let Some((active_tag, value)) = active_text.take() {
+                    if active_tag == tag {
+                        match tag.as_str() {
+                            "record_start_time" | "video_start_time" => {
+                                set_first_timestamp(&mut result.start_timestamp, value)
+                            }
+                            "room_id" => set_first(&mut result.room_id, value),
+                            "room_title" => set_first(&mut result.title, value),
+                            "user_name" => set_first(&mut result.username, value),
+                            "platform" => {
+                                if result.platform.is_none() {
+                                    result.platform = Some(value.to_lowercase());
+                                    platform_seen = true;
+                                }
+                            }
+                            "BililiveRecorderVersion" | "version" => {
+                                set_first(&mut result.bililive_recorder_version, value)
+                            }
+                            "BililiveRecorder" => {
+                                if let Some(version) = value.split_whitespace().next() {
+                                    set_first(&mut result.bililive_recorder_version, version.to_owned());
+                                }
+                            }
+                            _ => {}
+                        }
+                    } else {
+                        active_text = Some((active_tag, value));
+                    }
+                }
+                if tag == "BililiveRecorder" && result.platform.is_none() {
+                    result.platform = Some("Bilibili".to_owned());
+                }
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(error) => return Err(format!("invalid XML: {error}")),
+        }
+        buffer.clear();
+    }
+
+    if result.platform.is_none() && content_seen {
+        result.platform = Some(if platform_seen { String::new() } else { "unknown".to_owned() });
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn reads_bililive_recorder_attributes_and_rfc3339_timestamp() {
+        let xml = br#"<i><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="123" title="Live &amp; fun" name="主播"/><BililiveRecorder version="2.1.0"/></i>"#;
+        let metadata = parse_xml_metadata(Cursor::new(xml)).unwrap();
+        assert_eq!(metadata.start_timestamp, Some(1724118487));
+        assert_eq!(metadata.room_id.as_deref(), Some("123"));
+        assert_eq!(metadata.title.as_deref(), Some("Live & fun"));
+        assert_eq!(metadata.username.as_deref(), Some("主播"));
+        assert_eq!(metadata.platform.as_deref(), Some("Bilibili"));
+        assert_eq!(metadata.bililive_recorder_version.as_deref(), Some("2.1.0"));
+    }
+
+    #[test]
+    fn reads_blrec_child_elements_and_numeric_millisecond_timestamp() {
+        let xml = br#"<i><metadata><record_start_time>1730000000123</record_start_time><room_id>456</room_id><room_title>Test title</room_title><user_name>streamer</user_name><platform>TWITCH</platform></metadata></i>"#;
+        let metadata = parse_xml_metadata(Cursor::new(xml)).unwrap();
+        assert_eq!(metadata.start_timestamp, Some(1730000000));
+        assert_eq!(metadata.room_id.as_deref(), Some("456"));
+        assert_eq!(metadata.title.as_deref(), Some("Test title"));
+        assert_eq!(metadata.username.as_deref(), Some("streamer"));
+        assert_eq!(metadata.platform.as_deref(), Some("twitch"));
+    }
+
+    #[test]
+    fn empty_document_metadata_matches_unknown_platform_fallback() {
+        let metadata = parse_xml_metadata(Cursor::new(b"<i></i>")).unwrap();
+        assert_eq!(metadata.platform.as_deref(), Some("unknown"));
+        assert_eq!(metadata.room_id, None);
+    }
+
+    #[test]
+    fn malformed_xml_is_rejected() {
+        assert!(parse_xml_metadata(Cursor::new(b"<i><room_id>broken</i>")).is_err());
+    }
+}
