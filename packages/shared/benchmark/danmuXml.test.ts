@@ -256,6 +256,10 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
     ["legacy readline accumulation (multi-line)", () => readByLegacyLineAccumulation(multiLinePath)],
     ["fast-xml-parser parse only", () => parser.parse(xml)],
     ["parseXmlObj parser + recursive extraction", () => parseXmlObj(xml)],
+    ["TypeScript end-to-end (legacy file read + raw stripping + parseXmlObj)", async () => {
+      const source = await readByLegacyLineAccumulation(singleLinePath);
+      return parseXmlObj(source);
+    }],
     ["processXmlItems default bucketing", () => processXmlItems(events, "")],
     ["processXmlItems custom filter", () => processXmlItems(events, eventFilter)],
     ["generateMergedXmlContent serialization", () => {
