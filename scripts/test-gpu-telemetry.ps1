@@ -194,7 +194,8 @@ Assert-Equal $runStats.elapsedMs.standardDeviation 1840.29 "Repeated run elapsed
 Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median excludes low coverage"
 Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
 Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
-$singleRunStats = Get-BenchmarkRunTelemetryStats @($runStatsSample = [pscustomobject]@{ elapsedMs = 100; gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }; gpuTelemetry = @{} })
+$singleRunSample = [pscustomobject]@{ elapsedMs = 100; gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }; gpuTelemetry = @{} }
+$singleRunStats = Get-BenchmarkRunTelemetryStats @($singleRunSample)
 Assert-Equal $singleRunStats.runCountStatus "insufficient-runs" "Single run is flagged as insufficient"
 
 $uniformComparisonStats = [ordered]@{
