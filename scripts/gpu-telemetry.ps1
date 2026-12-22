@@ -1,6 +1,9 @@
 function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
+  $minimumRecommendedRunCount = 3
   $uniformReliable = $UniformStats.reliabilityStatus -eq "reliable"
   $workloadReliable = $WorkloadStats.reliabilityStatus -eq "reliable"
+  $uniformHasEnoughRuns = $UniformStats.runCount -ge $minimumRecommendedRunCount -and $UniformStats.telemetryAcceptedRunCount -ge $minimumRecommendedRunCount
+  $workloadHasEnoughRuns = $WorkloadStats.runCount -ge $minimumRecommendedRunCount -and $WorkloadStats.telemetryAcceptedRunCount -ge $minimumRecommendedRunCount
   $uniformWorkerCountConsistent = $UniformStats.actualWorkerCount.count -gt 0 -and $UniformStats.actualWorkerCount.min -eq $UniformStats.actualWorkerCount.max
   $workloadWorkerCountConsistent = $WorkloadStats.actualWorkerCount.count -gt 0 -and $WorkloadStats.actualWorkerCount.min -eq $WorkloadStats.actualWorkerCount.max
   $workerCountsMatch = $uniformWorkerCountConsistent -and $workloadWorkerCountConsistent -and $UniformStats.actualWorkerCount.median -eq $WorkloadStats.actualWorkerCount.median
@@ -25,7 +28,12 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
     $vramDelta = [math]::Round(($WorkloadStats.gpuPeakVramMiB.median - $UniformStats.gpuPeakVramMiB.median), 3)
   }
   return [ordered]@{
-    status = if (-not $uniformReliable -or -not $workloadReliable) { "insufficient-telemetry" } elseif (-not $workerCountsMatch) { "worker-count-mismatch" } else { "comparable" }
+    status = if (-not $uniformReliable -or -not $workloadReliable) { "insufficient-telemetry" } elseif (-not $uniformHasEnoughRuns -or -not $workloadHasEnoughRuns) { "insufficient-runs" } elseif (-not $workerCountsMatch) { "worker-count-mismatch" } else { "comparable" }
+    minimumRecommendedRunCount = $minimumRecommendedRunCount
+    uniformRunCount = $UniformStats.runCount
+    workloadRunCount = $WorkloadStats.runCount
+    uniformAcceptedTelemetryRunCount = $UniformStats.telemetryAcceptedRunCount
+    workloadAcceptedTelemetryRunCount = $WorkloadStats.telemetryAcceptedRunCount
     workerCountMatch = $workerCountsMatch
     uniformActualWorkerCount = $UniformStats.actualWorkerCount.median
     workloadActualWorkerCount = $WorkloadStats.actualWorkerCount.median
@@ -77,6 +85,8 @@ function Get-BenchmarkRunTelemetryStats($Samples) {
     telemetryAcceptedRunCount = $acceptedItems.Count
     telemetryRejectedRunCount = $rejectedCount
     telemetryMinimumCoveragePercent = 80
+    minimumRecommendedRunCount = 3
+    runCountStatus = if ($items.Count -ge 3) { "sufficient-runs" } else { "insufficient-runs" }
     reliabilityStatus = $reliabilityStatus
     elapsedMs = Get-BenchmarkMetricStats @($items | ForEach-Object { $_.elapsedMs })
     gpuAveragePowerW = Get-BenchmarkMetricStats @($acceptedItems | ForEach-Object { $_.gpuTelemetry.averagePowerDrawW })
