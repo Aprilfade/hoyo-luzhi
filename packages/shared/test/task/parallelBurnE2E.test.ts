@@ -542,6 +542,26 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             expect(Date.parse(worker.finishedAtIso)).toBeGreaterThanOrEqual(Date.parse(worker.startedAtIso));
           }
         }
+        const workerWorkloadEstimates = workerTimings.map((worker) => {
+          const estimatedCharacterSeconds = alignedAssWindows.reduce((sum, window) => {
+            const overlap = Math.max(
+              0,
+              Math.min(
+                worker.sourceStartSeconds + worker.sourceDurationSeconds,
+                window.end,
+              ) - Math.max(worker.sourceStartSeconds, window.start),
+            );
+            return sum + overlap * window.workload.charSecPerSec;
+          }, 0);
+          return {
+            workerIndex: worker.workerIndex,
+            estimatedCharacterSeconds,
+            estimatedCharSecPerSec:
+              worker.sourceDurationSeconds > 0
+                ? estimatedCharacterSeconds / worker.sourceDurationSeconds
+                : 0,
+          };
+        });
         const workerElapsed = workerTimings.map((worker) => worker.elapsedMs);
         const workerElapsedMeanMs =
           workerElapsed.length > 0
@@ -582,6 +602,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
           workerTimings,
+          workerWorkloadEstimates,
           workerTimingSummary,
           iteration,
           startedAtIso,
@@ -736,7 +757,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 5,
+        schemaVersion: 6,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
