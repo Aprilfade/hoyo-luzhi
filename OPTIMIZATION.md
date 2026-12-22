@@ -176,3 +176,19 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - 私有差分报告仅输出 fixture ID、比较字段和通过状态，避免把真实主播名、房间号或元数据值写入 Actions 日志/Artifact。
 
 这项重构的目的不是扩大真实格式覆盖声明，而是消除测试端重复实现 matcher 的漂移风险。
+
+
+## OneLiveRec XML 注释元数据回退修正
+
+真实素材差分扩展到合成 XML 包裹注释时，发现旧 TypeScript 回退规则 `channel: (.+)` 会把同一行末尾的 `</comment></i>` 一并捕获，导致房间号污染。Rust visitor 从 XML 文本节点提取的值则是干净的。
+
+已修正纯 matcher 模块 `videoMetadata.ts`：OneLiveRec 的录制时间、标题、用户名、房间号回退模式现在不会跨越换行或 XML 标签起始符。新增单元回归测试，验证 `parseMeta` 使用的 matcher 输入中带有 XML closing tags 时仍返回干净值。
+
+私有差分 runner 已升级为 v3：
+- 真实素材事件对象：10 次比较通过（5 份 × 2 种 raw 模式）。
+- 真实素材元数据：5 次比较通过。
+- 合成 d/SC/gift/guard 事件：2 次比较通过，覆盖真实语料中缺少的 guard。
+- 合成格式/优先级元数据：6 次比较通过。
+- runner 直接导入实际 `videoMetadata.ts` matcher；报告不写出真实元数据值。
+
+合成格式探针不计入真实素材数量；当前仍没有真实 guard、BililiveRecorder 或 BLREC 专属素材。完整 `parseMeta` / Electron 容器集成、真实 ASS 转换和 DanmakuFactory 端到端验证仍未完成。
