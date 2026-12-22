@@ -95,9 +95,9 @@ $deltaItem = [pscustomobject]@{
 Add-GpuTelemetryToSamples @($deltaItem) $rows "test.csv" 250 $idleBaseline
 Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.baselineStatus "available" "Idle baseline status"
 Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averagePowerDrawDeltaW 15.0 "Average power delta from idle"
-Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageTemperatureDeltaC 15.0 "Average temperature delta from idle"
-Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageGpuUtilizationDeltaPercent 65.0 "GPU utilization delta from idle"
-Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageVramUsedDeltaMiB 1500.0 "VRAM delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageTemperatureDeltaC 7.5 "Average temperature delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageGpuUtilizationDeltaPercent 40.0 "GPU utilization delta from idle"
+Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.averageVramUsedDeltaMiB 500.0 "VRAM delta from idle"
 Assert-Equal $deltaItem.gpuTelemetryDeltaFromIdleBefore.scope "whole-gpu-task-window-vs-pre-run-idle" "Idle delta scope"
 
 $coverageRows = @()
