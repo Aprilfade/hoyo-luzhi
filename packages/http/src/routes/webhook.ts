@@ -4,7 +4,6 @@ import Router from "@koa/router";
 import { Client } from "@renmu/bili-api";
 
 import { handler, appConfig } from "../index.js";
-import { webhookHistoryService } from "@biliLive-tools/shared/db/index.js";
 import log from "@biliLive-tools/shared/utils/log.js";
 import recorderService from "../services/recorder.js";
 import { parseMeta } from "@biliLive-tools/shared/task/video.js";
