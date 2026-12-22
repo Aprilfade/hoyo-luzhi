@@ -495,6 +495,9 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           logicalCpuCount: os.cpus().length,
           totalMemoryBytes: os.totalmem(),
           gpu: process.env.BILI_E2E_GPU_INFO ?? null,
+          system: process.env.BILI_E2E_SYSTEM_INFO
+            ? JSON.parse(process.env.BILI_E2E_SYSTEM_INFO)
+            : null,
         },
         sourceMedia,
         assWindowSummary,
