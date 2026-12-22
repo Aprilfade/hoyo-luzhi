@@ -20,6 +20,8 @@ param(
   [ValidateRange(1, 16)]
   [int]$EncoderThreads = 6,
 
+  [switch]$HardwareDecode,
+
   [switch]$IncludeHotProgress,
 
   [string]$ReportDirectory = "",
@@ -127,6 +129,7 @@ try {
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
       $env:BILI_E2E_MIN_SEGMENT_SECONDS = [string]$MinSegmentSeconds
       $env:BILI_E2E_ENCODER_THREADS = [string]$EncoderThreads
+      $env:BILI_E2E_HARDWARE_DECODE = if ($HardwareDecode) { "1" } else { "0" }
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
@@ -160,6 +163,7 @@ try {
       Write-Host "Workers: $WorkerCounts"
       Write-Host "Minimum segment: $MinSegmentSeconds seconds"
       Write-Host "Encoder threads: $EncoderThreads"
+      Write-Host "Hardware decode (NVDEC): $([bool]$HardwareDecode)"
       Write-Host "Report: $report"
 
       try {
@@ -213,11 +217,13 @@ try {
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
       if ($null -eq $result.benchmarkTuning -or
           [int]$result.benchmarkTuning.minSegmentDurationSeconds -ne $MinSegmentSeconds -or
-          [int]$result.benchmarkTuning.requestedEncoderThreads -ne $EncoderThreads) {
+          [int]$result.benchmarkTuning.requestedEncoderThreads -ne $EncoderThreads -or
+          [bool]$result.benchmarkTuning.hardwareDecode -ne [bool]$HardwareDecode) {
         throw "Benchmark report tuning values do not match the requested harness configuration."
       }
-      if ([int]$result.encoder.encoderThreads -ne $EncoderThreads) {
-        throw "Benchmark report encoderThreads does not match the requested harness configuration."
+      if ([int]$result.encoder.encoderThreads -ne $EncoderThreads -or
+          [bool]$result.encoder.decode -ne [bool]$HardwareDecode) {
+        throw "Benchmark report encoder settings do not match the requested harness configuration."
       }
       [void](Assert-BenchmarkReportCompleteness $result 3 @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() }))
       $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
@@ -227,6 +233,7 @@ try {
         configuredWorkerLimits = @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() })
         minSegmentDurationSeconds = $MinSegmentSeconds
         requestedEncoderThreads = $EncoderThreads
+        hardwareDecode = [bool]$HardwareDecode
         plannerSaturationProbeLimit = 10
         note = "Worker limit 10 is a planner saturation probe and is not eligible for a default recommendation."
       }) -Force
@@ -394,6 +401,7 @@ try {
   Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_MIN_SEGMENT_SECONDS -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_ENCODER_THREADS -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_HARDWARE_DECODE -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_GPU_INFO -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_SYSTEM_INFO -ErrorAction SilentlyContinue
