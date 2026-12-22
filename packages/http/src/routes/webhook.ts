@@ -4,6 +4,7 @@ import Router from "@koa/router";
 import { Client } from "@renmu/bili-api";
 
 import { handler, appConfig } from "../index.js";
+import { webhookHistoryService } from "@biliLive-tools/shared/db/index.js";
 import log from "@biliLive-tools/shared/utils/log.js";
 import recorderService from "../services/recorder.js";
 import { parseMeta } from "@biliLive-tools/shared/task/video.js";
@@ -17,6 +18,74 @@ const router = new Router();
 router.get("/webhook", async (ctx) => {
   ctx.body = "webhook 服务器已启动";
 });
+router.get("/webhook/history", async (ctx) => {
+  if (!webhookHistoryService) {
+    ctx.status = 503;
+    ctx.body = { code: 503, message: "Webhook 历史记录服务尚未初始化" };
+    return;
+  }
+
+  const parseInteger = (value: unknown): number | undefined => {
+    if (value === undefined || value === "") return undefined;
+    if (typeof value !== "string" || !/^\\d+$/.test(value)) return Number.NaN;
+    const parsed = Number(value);
+    return Number.isSafeInteger(parsed) ? parsed : Number.NaN;
+  };
+
+  const page = parseInteger(ctx.query.page) ?? 1;
+  const pageSize = parseInteger(ctx.query.pageSize) ?? 20;
+  const startTime = parseInteger(ctx.query.startTime);
+  const endTime = parseInteger(ctx.query.endTime);
+  const status = ctx.query.status;
+  const eventType = ctx.query.eventType;
+  const roomId = ctx.query.roomId;
+  const allowedStatuses = ["received", "accepted", "ignored", "failed", "processing", "processed", "skipped"];
+  const validStatus = status === undefined || (typeof status === "string" && allowedStatuses.includes(status));
+
+  if (
+    !Number.isInteger(page) ||
+    page < 1 ||
+    !Number.isInteger(pageSize) ||
+    pageSize < 1 ||
+    pageSize > 100 ||
+    (startTime !== undefined && (!Number.isSafeInteger(startTime) || startTime < 0)) ||
+    (endTime !== undefined && (!Number.isSafeInteger(endTime) || endTime < 0)) ||
+    (startTime !== undefined && endTime !== undefined && endTime <= startTime) ||
+    !validStatus ||
+    (eventType !== undefined && typeof eventType !== "string") ||
+    (roomId !== undefined && typeof roomId !== "string")
+  ) {
+    ctx.status = 400;
+    ctx.body = { code: 400, message: "Webhook 历史查询参数无效" };
+    return;
+  }
+
+  try {
+    const result = webhookHistoryService.paginate({
+      page,
+      pageSize,
+      startTime,
+      endTime,
+      status: status as any,
+      eventType: eventType as string | undefined,
+      roomId: roomId as string | undefined,
+    });
+    ctx.body = {
+      code: 200,
+      data: result.data,
+      pagination: {
+        total: result.total,
+        page: result.page,
+        pageSize: result.pageSize,
+      },
+    };
+  } catch (error) {
+    log.error("查询 Webhook 历史记录失败", error);
+    ctx.status = 500;
+    ctx.body = { code: 500, message: "查询 Webhook 历史记录失败" };
+  }
+});
+
 
 router.post("/webhook/bililiverecorder", async (ctx) => {
   const config = appConfig.getAll();
