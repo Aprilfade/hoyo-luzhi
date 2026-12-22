@@ -4,7 +4,7 @@ import { useAppConfig, useSegmentStore, useSubtitles } from "@renderer/stores";
 import { storeToRefs } from "pinia";
 import { showSaveDialog } from "@renderer/utils/fileSystem";
 import { commonApi } from "@renderer/apis";
-import { restoreProjectSubtitles, serializeProjectSubtitles } from "./projectSubtitleMapping";
+import { restoreProjectSubtitles, serializeProjectSubtitles, validateProjectData } from "./projectSubtitleMapping";
 
 /**
  * 项目管理 Hook
@@ -41,26 +41,22 @@ export function useProjectManager(
   const loadProjectFile = async (filePath: string) => {
     const project = files.value;
     try {
-      const projectData = await readProjectFile(filePath);
+      const projectData = validateProjectData(await readProjectFile(filePath));
       if (files.value !== project) return;
 
-      // 更新项目路径
-      projectFilePath.value = filePath;
-
-      // 初始化切片数据
-      const segments = projectData.cutSegments.map((item: any) => ({
+      // Validate the complete payload before mutating the currently open project.
+      const segments = projectData.cutSegments.map((item) => ({
         ...item,
         checked: true,
       }));
-      segmentStore.init(segments);
 
-      // 加载字幕数据（如果有）
+      // Commit the new project only after parsing and validation have succeeded.
+      segmentStore.init(segments);
       subtitleStore.clear();
-      if (projectData.subtitles && Array.isArray(projectData.subtitles)) {
-        restoreProjectSubtitles(projectData.subtitles, segmentStore.cuts).forEach((subtitle) => {
-          subtitleStore.add(subtitle);
-        });
-      }
+      restoreProjectSubtitles(projectData.subtitles, segmentStore.cuts).forEach((subtitle) => {
+        subtitleStore.add(subtitle);
+      });
+      projectFilePath.value = filePath;
     } catch (error) {
       notice.error({
         title: "项目文件解析失败，请确认文件有效",
