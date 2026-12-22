@@ -69,6 +69,7 @@ export class DanmuTask extends AbstractTask {
     super();
     this.danmu = danmu;
     this.input = options.input;
+    this.extra = { inputFiles: [this.input] };
     this.options = options.options;
     this.output = options.output;
     this.progress = 0;
@@ -142,6 +143,7 @@ export class FFmpegTask extends AbstractTask {
       output: string;
       name: string;
       limitTime?: [] | [string, string];
+      inputFiles?: string[];
     },
     callback: {
       onStart?: () => void;
@@ -153,6 +155,9 @@ export class FFmpegTask extends AbstractTask {
     super();
     this.command = command;
     this.output = options.output;
+    this.extra = options.inputFiles?.length
+      ? { inputFiles: options.inputFiles.filter((file) => typeof file === "string" && file.length > 0) }
+      : undefined;
     this.progress = 0;
     this.action = ["kill", "pause", "interrupt"];
     this.limitTime = options.limitTime;
@@ -1288,6 +1293,7 @@ export class SyncTask extends AbstractTask {
     super();
     this.instance = instance;
     this.input = options.input;
+    this.extra = { inputFiles: [this.input] };
     this.options = options.options;
     this.output = options.output;
     this.progress = 0;
@@ -1423,6 +1429,7 @@ export class FlvRepairTask extends AbstractTask {
     super();
     this.instance = instance;
     this.input = options.input;
+    this.extra = { inputFiles: [this.input] };
     this.progress = 0;
     if (options.name) {
       this.name = options.name;
