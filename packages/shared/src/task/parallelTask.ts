@@ -76,6 +76,7 @@ export class ParallelFFmpegTask extends AbstractTask {
   private readonly activeChildren = new Set<ReturnType<typeof spawn>>();
   private cancelling = false;
   private cancelMessage = "";
+  private workerFailure?: Error;
   private finalized = false;
 
   constructor(
@@ -193,8 +194,10 @@ export class ParallelFFmpegTask extends AbstractTask {
         stderrTail = (stderrTail + chunk).slice(-8000);
       });
       child.on("error", (error) => {
+        // 保留最先触发的 worker 原始错误，避免被随后终止的兄弟进程覆盖。
+        this.workerFailure ??= error instanceof Error ? error : new Error(String(error));
         this.killActiveChildren();
-        settle(error instanceof Error ? error : new Error(String(error)));
+        settle(this.workerFailure);
       });
       child.on("close", (code) => {
         if (code === 0) {
@@ -202,12 +205,13 @@ export class ParallelFFmpegTask extends AbstractTask {
           this.refreshProgress();
           settle();
         } else {
-          this.killActiveChildren();
-          settle(
-            new Error(
-              `并行压制分片 ${worker.index + 1}/${this.workers.length} 失败 (exit ${code}): ${stderrTail.trim().slice(-1600)}`,
-            ),
+          // 其他 worker 可能因首个失败而被 SIGKILL，exit=null 且没有 stderr。
+          // 此时所有被连带终止的 worker 都返回首个真实失败原因。
+          this.workerFailure ??= new Error(
+            `并行压制分片 ${worker.index + 1}/${this.workers.length} 失败 (exit ${code}): ${stderrTail.trim().slice(-1600)}`,
           );
+          this.killActiveChildren();
+          settle(this.workerFailure);
         }
       });
     });

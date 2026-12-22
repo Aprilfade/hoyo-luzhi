@@ -1,11 +1,15 @@
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
+import { buildConcatFileList, parseMeta } from "../../src/task/video.js";
 import {
-  buildConcatFileList,
   matchDanmaTimestamp,
+  matchPlatform,
   matchRoomId,
   matchTitle,
   matchUser,
-} from "../../src/task/video.js";
+} from "../../src/task/videoMetadata.js";
 
 describe("buildConcatFileList", () => {
   it("转义目录名和文件名中的所有单引号，保留 Windows 路径分隔符", () => {
@@ -138,5 +142,70 @@ describe("matchUser", () => {
     const str = "no user here";
     const result = matchUser(str);
     expect(result).toBeNull();
+  });
+});
+
+
+describe("matchPlatform", () => {
+  it("识别 BililiveRecorder 录制信息标记", () => {
+    expect(matchPlatform("<BililiveRecorderRecordInfo/>")).toBe("Bilibili");
+  });
+
+  it("将平台标签统一转换为小写", () => {
+    expect(matchPlatform("<platform>TWITCH</platform>")).toBe("twitch");
+  });
+
+  it("缺少平台标记时返回 unknown", () => {
+    expect(matchPlatform("<i></i>")).toBe("unknown");
+  });
+});
+
+
+describe("metadata fallback values inside XML comments", () => {
+  it("does not include closing XML tags in OneLiveRec fallback values", () => {
+    const content = [
+      "<i><comment>",
+      "录制时间: 2024-11-06T15:14:02.000Z",
+      "直播标题: Fixture title",
+      "主播名: fixture-host",
+      "channel: 987</comment></i>",
+    ].join("\n");
+
+    expect(matchDanmaTimestamp(content)).toBe(1730906042);
+    expect(matchTitle(content)).toBe("Fixture title");
+    expect(matchUser(content)).toBe("fixture-host");
+    expect(matchRoomId(content)).toBe("987");
+  });
+});
+
+
+describe("parseMeta file integration", () => {
+  it("extracts clean OneLiveRec values from XML-wrapped comment metadata", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "biliLive-parse-meta-"));
+    const danmaFilePath = join(directory, "metadata.xml");
+    try {
+      await writeFile(
+        danmaFilePath,
+        [
+          "<i><comment>",
+          "录制时间: 2024-11-06T15:14:02.000Z",
+          "直播标题: Fixture title",
+          "主播名: fixture-host",
+          "channel: 987</comment></i>",
+        ].join("\n"),
+        "utf8",
+      );
+
+      await expect(parseMeta({ danmaFilePath })).resolves.toMatchObject({
+        startTimestamp: 1730906042,
+        roomId: "987",
+        title: "Fixture title",
+        username: "fixture-host",
+        platform: "unknown",
+        duration: 0,
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

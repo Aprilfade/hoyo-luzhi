@@ -1,5 +1,6 @@
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -28,6 +29,80 @@ let multiLinePath = "";
 let xml = "";
 let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
 let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
+const profileResults: Record<string, unknown>[] = [];
+let memoryBeforeMeasurements: ReturnType<typeof memorySnapshot> | null = null;
+const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;
+
+async function runRustStreamingSidecar() {
+  if (!rustEnginePath) throw new Error("DANMU_RUST_ENGINE_PATH is required for Rust profiling");
+  const child = spawn(rustEnginePath, [], {
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+    if (stderr.length > 16 * 1024) stderr = stderr.slice(-16 * 1024);
+  });
+
+  const exitPromise = new Promise<number>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => resolve(code ?? -1));
+  });
+  const lines = createInterface({ input: child.stdout });
+  const counts = { danmu: 0, sc: 0, gift: 0, guard: 0 };
+  let processMemory: Record<string, number> | null = null;
+  let summaryCounts: typeof counts | null = null;
+  let summarySeen = false;
+
+  child.stdin.end(JSON.stringify({
+    operation: "streamXmlEvents",
+    inputPath: singleLinePath,
+    parseRaw: false,
+  }));
+
+  try {
+    for await (const line of lines) {
+      if (!line.trim()) continue;
+      const item = JSON.parse(line) as {
+        type?: string;
+        counts?: typeof counts;
+        processMemory?: Record<string, number> | null;
+      };
+      if (item.type === "summary") {
+        summarySeen = true;
+        summaryCounts = item.counts ?? null;
+        processMemory = item.processMemory ?? null;
+      } else if (item.type === "d") {
+        counts.danmu += 1;
+      } else if (item.type === "sc" || item.type === "gift" || item.type === "guard") {
+        counts[item.type] += 1;
+      }
+    }
+  } finally {
+    lines.close();
+  }
+
+  const exitCode = await exitPromise;
+  if (exitCode !== 0) {
+    throw new Error(`Rust sidecar exited with code ${exitCode}: ${stderr}`);
+  }
+  const expected = { danmu: itemCount, sc: itemCount, gift: itemCount, guard: itemCount };
+  if (!summarySeen || JSON.stringify(summaryCounts) !== JSON.stringify(expected)) {
+    throw new Error(`Rust summary counts mismatch: ${JSON.stringify({ summaryCounts, expected })}`);
+  }
+  if (process.platform === "win32") {
+    const memoryKeys = ["workingSetBytes", "peakWorkingSetBytes", "privateBytes", "peakPagefileBytes"];
+    if (!processMemory || memoryKeys.some((key) => !Number.isFinite(processMemory?.[key]) || (processMemory?.[key] ?? 0) <= 0)) {
+      throw new Error(`Rust Windows process memory counters missing or invalid: ${JSON.stringify(processMemory)}`);
+    }
+  }
+  if (JSON.stringify(counts) !== JSON.stringify(expected)) {
+    throw new Error(`Rust event counts mismatch: ${JSON.stringify({ counts, expected })}`);
+  }
+  return { counts, processMemory };
+}
 
 const writeChunk = async (stream: ReturnType<typeof createWriteStream>, chunk: string) => {
   if (!stream.write(chunk)) await once(stream, "drain");
@@ -126,6 +201,7 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
       ...parsed.guard.map((item) => ({ sourceType: "guard" as const, item })),
       ...parsed.gift.map((item) => ({ sourceType: "gift" as const, item })),
     ];
+    memoryBeforeMeasurements = memorySnapshot();
     console.info("[danmu-xml-profile] environment", {
       node: process.version,
       platform: process.platform,
@@ -147,6 +223,27 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
   });
 
   afterAll(async () => {
+    const reportPath = process.env.DANMU_XML_BENCH_REPORT_PATH;
+    if (reportPath) {
+      await writeFile(reportPath, JSON.stringify({
+        environment: {
+          node: process.version,
+          platform: process.platform,
+          arch: process.arch,
+          itemCountPerType: itemCount,
+          rawPayloadBytesPerRecord: rawPayloadBytes,
+          iterations,
+          singleLineFileBytes: singleLinePath ? (await stat(singleLinePath)).size : 0,
+          multiLineFileBytes: multiLinePath ? (await stat(multiLinePath)).size : 0,
+        },
+        memory: {
+          afterFixtureParse: memoryBeforeMeasurements,
+          afterMeasurements: memorySnapshot(),
+        },
+        profiles: profileResults,
+      }, null, 2), "utf8");
+      console.info("[danmu-xml-profile] report written", reportPath);
+    }
     if (workspace) await rm(workspace, { recursive: true, force: true });
   });
 
@@ -159,6 +256,10 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
     ["legacy readline accumulation (multi-line)", () => readByLegacyLineAccumulation(multiLinePath)],
     ["fast-xml-parser parse only", () => parser.parse(xml)],
     ["parseXmlObj parser + recursive extraction", () => parseXmlObj(xml)],
+    ["TypeScript end-to-end (legacy file read + raw stripping + parseXmlObj)", async () => {
+      const source = await readByLegacyLineAccumulation(singleLinePath);
+      return parseXmlObj(source);
+    }],
     ["processXmlItems default bucketing", () => processXmlItems(events, "")],
     ["processXmlItems custom filter", () => processXmlItems(events, eventFilter)],
     ["generateMergedXmlContent serialization", () => {
@@ -176,8 +277,38 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
   for (const [name, operation] of cases) {
     it(`profiles: ${name}`, async () => {
       const result = await measure(name, operation);
+      profileResults.push(result);
       console.info("[danmu-xml-profile] result", result);
-    });
+    }, 60_000);
+  }
+
+  if (rustEnginePath) {
+    it("profiles Rust streaming sidecar end-to-end (startup + XML + NDJSON IPC)", async () => {
+      const runs: Awaited<ReturnType<typeof runRustStreamingSidecar>>[] = [];
+      const result = await measure("Rust streamXmlEvents end-to-end", async () => {
+        runs.push(await runRustStreamingSidecar());
+      });
+      const measuredRuns = runs.slice(1);
+      const memoryFields = ["workingSetBytes", "peakWorkingSetBytes", "privateBytes", "peakPagefileBytes"] as const;
+      const memoryMedian: Record<string, number | null> = {};
+      for (const field of memoryFields) {
+        const values = measuredRuns
+          .map((run) => run.processMemory?.[field])
+          .filter((value): value is number => typeof value === "number")
+          .sort((a, b) => a - b);
+        memoryMedian[field] = values.length ? values[Math.floor(values.length / 2)] : null;
+      }
+      const profile = {
+        ...result,
+        counts: measuredRuns[0]?.counts,
+        processMemoryMedianBytes: memoryMedian,
+        measuredRuns: measuredRuns.length,
+      };
+      profileResults.push(profile);
+      console.info("[danmu-xml-profile] Rust sidecar result", profile);
+    }, 60_000);
+  } else {
+    it.skip("profiles Rust streaming sidecar (set DANMU_RUST_ENGINE_PATH)", () => {});
   }
 
   it("reports final memory snapshot", () => {

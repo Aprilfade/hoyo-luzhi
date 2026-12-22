@@ -98,3 +98,141 @@
 - 运行普通测试：`pnpm exec vitest run --root packages/shared`（无需 GPU；E2E 自动跳过）。
 - 手动 E2E：见 `packages/shared/test/task/parallelBurnE2E.test.ts` 顶部环境变量说明；需要 Windows/NVIDIA 或带 NVENC 的 FFmpeg 环境。
 - 本地（Windows）的 `D:\biliLive-toools\benchmark\` 是尚未完成 README/基线收尾的实验基准套件，**未纳入本仓库**；云端不要因为它阻塞。
+
+
+## 7. XML 弹幕性能剖析进度（2026-12-22）
+
+- PR #2 已合并到 `feat/rust-danmu-engine-phase1`，合并提交：`35f55c0327e68baf9f1a4653d2955f6b9fcc40d1`。
+- 合成剖析覆盖：单行/多行 XML 读取、raw 属性清理、fast-xml-parser、parseXmlObj 递归提取、processXmlItems 分桶/过滤、generateMergedXmlContent 序列化。
+- 每个阶段预热一次并重复测量，输出中位数、最小值、最大值；记录 Node/platform、输入大小和 heap/RSS 快照。
+- GitHub Actions 在 Node 24.18.0 上通过类型检查、共享包测试、Rust 引擎测试及 XML profiler smoke test（小样本 250 条/类型、raw 16 字节）。
+- 该 CI 样本只验证测试工具能执行，不作为生产性能基线；当前没有真实录播 XML、Windows 机器或 DanmakuFactory 的实测数字。
+- 生产解析路径未改变，仍由 `fast-xml-parser` 接收完整字符串。大于 400 MiB 的路径仍是逐行读入后拼接成完整字符串，并非真正的流式 XML 解析。
+
+下一步：
+1. 在目标 Windows 机器上以 10k/50k/100k 条每类型分别运行至少 3 轮，记录中位数、Node 版本、输入大小、heap/RSS。
+2. 用脱敏真实 XML 对照解析结果，确认 metadata、raw、CDATA、实体、空元素、属性顺序和异常输入行为。
+3. 独立测量 DanmakuFactory XML→ASS 的启动与执行耗时。
+4. 再决定是否引入 SAX/流式解析器；先做兼容性差分测试，不直接替换生产实现。
+
+
+## Windows x64 Rust XML 合成性能基线（2026-12-22，GitHub Actions）
+
+环境：Windows x64、Node v24.18.0、每类记录分别 10k / 50k / 100k，raw 属性 16 字节，预热 1 次、正式测量 3 次。输入均为合成 XML，每档含 d/sc/gift/guard 四类事件。
+
+| 每类记录数 | XML 输入（单行） | TS 旧路径端到端中位数 | Rust Sidecar 端到端中位数 | Rust/TS 时间比 | Rust working set 中位数 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 3.60 MB | 157.162 ms | 90.158 ms | 0.57x（约 1.74x 吞吐） | 3.87 MiB |
+| 50,000 | 18.35 MB | 769.152 ms | 409.638 ms | 0.53x（约 1.88x 吞吐） | 3.88 MiB |
+| 100,000 | 36.74 MB | 1,516.367 ms | 788.870 ms | 0.52x（约 1.92x 吞吐） | 3.87 MiB |
+
+Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行的 working set 相同。所有 Rust 样本的四类事件计数均与预期完全一致。完整原始 JSON 报告来自 workflow run `50995150838`，artifact `rust-xml-benchmark-50995150838`。
+
+解释边界：
+
+- 这里的 TS 数字是旧路径端到端（逐行累积、raw 清理、fast-xml-parser、递归提取）；Rust 数字是 Sidecar 端到端（新进程启动、文件读取、quick-xml visitor、NDJSON JSON 序列化和 stdout IPC）。它们是可集成路径的对照，不是纯 parser 微基准。
+- 在这组**合成输入**上，Rust Sidecar 端到端约为 TS 旧路径的 52%–57% 用时；不能外推成真实录播 XML 的固定加速比，也不能据此切换生产路径。
+- Node benchmark harness 的 RSS 在测量结束时分别为约 592.5 / 1059.8 / 1698.2 MiB，heapUsed 为约 422.8 / 643.2 / 409.0 MiB。这是整个 Vitest 进程在保留已解析对象和执行全部基准后的快照，**不是单次 TS 解析的峰值内存**，不得与 Rust 子进程 working set 直接比较。
+- 单行与多行文件的大小差距较小，但多行 readline 累积中位数明显更高（10k：16.125ms；50k：117.562ms；100k：224.515ms），表明换行布局会影响旧读取路径成本。
+- `generateMergedXmlContent` 中位数从 10k 的 69.514ms 增至 100k 的 692.528ms；Rust 当前只做事件 visitor/NDJSON 输出，尚未实现与现有 XML 合并序列化完全等价的产品功能，不能把该阶段计入 Rust 已完成的迁移范围。
+
+结论：性能原型已取得可重复的合成基线，Rust 流式 visitor 展示出较低的独立进程内存占用和更短的端到端耗时；下一关是脱敏真实录播素材差分、XML→ASS 实测和取消/异常恢复验证。在这些工作完成前，TypeScript 继续作为唯一生产路径。
+
+
+## 私有真实录播 XML 差分基线（2026-12-22）
+
+使用独立私有素材库中的 5 份真实 Bilibili `RecorderXmlStyle` XML，在 Windows x64 GitHub Runner 上构建当前 Rust Release sidecar，并与项目当前使用的 `fast-xml-parser@5.9.3` 事件对象输出进行比较。
+
+- 样本覆盖：最大样本、SC/礼物较丰富样本、中大型混合样本、小型非空样本、空事件样本。
+- 总规模：2,662,076 bytes；manifest 登记 16,379 个事件（d=16,187、sc=46、gift=146、guard=0）。
+- 对每份素材分别执行 `parseRaw=false` 与 `parseRaw=true`，逐事件对比完整 JSON payload：**10/10 比较通过**。
+- 对每份素材比较旧 TypeScript 元数据 matcher 与 Rust metadata visitor 的 startTimestamp、roomId、title、username、platform：**5/5 比较通过**。
+- Windows x64 Release sidecar 构建通过；workflow 使用 Git LFS checkout，并在解析前验证全部素材大小与 SHA-256。
+- 完整机器报告作为私有仓库 GitHub Actions artifact 保存 30 天；素材本身不复制进公开项目仓库。
+
+**覆盖边界必须保留：**
+
+- 这 5 份样本均为通用 `RecorderXmlStyle`；录制器来源无法从 XML 专属标记确认，不能标记为 BililiveRecorder 或 BLREC。
+- 样本中没有 `guard` 事件；因此不能据此声称 guard payload 已被真实素材验证。
+- 该语料未覆盖嵌套事件子元素、所有 XML 编码/异常输入及不同录制器版本。
+- 本轮验证的是 XML 事件对象和所列元数据字段，不包含完整 XML→ASS、DanmakuFactory 执行、Electron Sidecar 生命周期或生产任务管线。
+- 真实 XML 含昵称、UID、房间信息及弹幕正文，必须继续留在私有素材库；公开项目只记录统计和测试结论。
+
+
+比较口径补充：私有素材 runner 使用与应用 `parseXmlObj` 相同的 `fast-xml-parser` 版本和配置，并复刻其事件遍历/分桶方式；它没有 import 完整应用模块执行 `parseXmlFile`，因此不覆盖应用容器、文件读取和 `parseMeta` 的完整运行时集成。元数据比较则按当前 TypeScript 正则 matcher 的规则独立实现。后续需要在应用依赖环境中增加真实入口集成测试。
+
+结论：Rust visitor 已在当前 5 份真实通用录播样本上通过 TypeScript payload parity；这足以进入下一轮边界扩展与转换链验证，但**不构成生产切换批准**。生产默认路径继续保持 TypeScript。
+
+
+## 应用元数据 matcher 的真实调用差分扩展
+
+本轮将 `matchDanmaTimestamp`、`matchRoomId`、`matchTitle`、`matchUser`、`matchPlatform` 与 `matchTimestamp` 提取到无依赖的 `packages/shared/src/task/videoMetadata.ts`。
+
+- `video.ts` 继续导入并 re-export 原有 matcher 名称，保持既有调用方 API。
+- 既有 `video.test.ts` 改为直接测试纯 matcher 模块，并新增平台识别测试。
+- 私有差分 runner 直接从当前功能分支导入这份实际 TypeScript matcher 源码，不再复制 matcher 正则。
+- 保持 `parseMeta` 原先读取 XML 前 30 行的输入窗口；完整 `parseMeta` / Electron 容器仍未在私有 runner 中直接调用。
+- 另有 6 个合成格式探针用于 BililiveRecorder、BLREC、Douyu、OneLiveRec、字段优先级及零时间戳回退；这些探针不计入真实素材样本数。
+- 私有差分报告仅输出 fixture ID、比较字段和通过状态，避免把真实主播名、房间号或元数据值写入 Actions 日志/Artifact。
+
+这项重构的目的不是扩大真实格式覆盖声明，而是消除测试端重复实现 matcher 的漂移风险。
+
+
+## OneLiveRec XML 注释元数据回退修正
+
+真实素材差分扩展到合成 XML 包裹注释时，发现旧 TypeScript 回退规则 `channel: (.+)` 会把同一行末尾的 `</comment></i>` 一并捕获，导致房间号污染。Rust visitor 从 XML 文本节点提取的值则是干净的。
+
+已修正纯 matcher 模块 `videoMetadata.ts`：OneLiveRec 的录制时间、标题、用户名、房间号回退模式现在不会跨越换行或 XML 标签起始符。新增单元回归测试，验证 `parseMeta` 使用的 matcher 输入中带有 XML closing tags 时仍返回干净值。
+
+私有差分 runner 已升级为 v3：
+- 真实素材事件对象：10 次比较通过（5 份 × 2 种 raw 模式）。
+- 真实素材元数据：5 次比较通过。
+- 合成 d/SC/gift/guard 事件：2 次比较通过，覆盖真实语料中缺少的 guard。
+- 合成格式/优先级元数据：6 次比较通过。
+- runner 直接导入实际 `videoMetadata.ts` matcher；报告不写出真实元数据值。
+
+合成格式探针不计入真实素材数量；当前仍没有真实 guard、BililiveRecorder 或 BLREC 专属素材。完整 `parseMeta` / Electron 容器集成、真实 ASS 转换和 DanmakuFactory 端到端验证仍未完成。
+
+
+## parseMeta 文件读取入口回归测试
+
+新增 `video.test.ts` 集成用例：创建临时 OneLiveRec 风格 XML 文件，直接调用应用的 `parseMeta({ danmaFilePath })`，验证前 30 行读取、时间戳解析、房间号/标题/用户名提取和 platform fallback。测试结束后会清理临时目录。
+
+这覆盖了不带视频文件时的完整弹幕文件元数据路径；视频 ffprobe 注释合并、完整 Electron 容器生命周期仍不在此用例范围内。
+
+
+## 私有真实 XML 性能剖析接入
+
+`biliLive-test-fixtures` 的 Windows x64 私有差分 runner 现对每份真实录播 XML 增加性能剖析，并将汇总写入受限 artifact：
+
+- 每种实现 1 次预热 + 3 次正式测量，报告每次耗时与中位数。
+- TypeScript：文件读取 + fast-xml-parser + 事件对象遍历。
+- Rust：sidecar 进程启动 + 文件流读取 + quick-xml + NDJSON 序列化/IPC + Node 侧收集。
+- 固定 `parseRaw=false`，同时记录文件大小与事件总数。
+- 这是完整调用路径的端到端比较，不是纯 parser benchmark；Rust 端包含进程启动成本。报告只含 fixture ID、字节数、计数和耗时，不含真实 XML 内容或元数据字段值。
+
+性能结果只用于趋势分析；在真实格式覆盖、异常/取消行为和 Electron 安装包集成完成前，不切换生产默认实现。
+
+
+## 首轮私有真实 XML 性能结果（Windows x64）
+
+差分 runner：`biliLive-test-fixtures` Actions run [51004894142](https://github.com/Aprilfade/biliLive-test-fixtures/actions/runs/51004894142)，执行成功。5 份私有真实 XML 的事件 payload 与元数据差分全部通过；另有 6 个合成元数据探针和 2 次合成事件差分通过。
+
+每份素材均预热 1 次、测量 3 次，以下为各自中位数（毫秒）。TypeScript 计入文件读取、fast-xml-parser 和事件对象遍历；Rust 计入 sidecar 启动、文件读取、quick-xml、NDJSON 序列化/IPC 和 Node 收集。该口径反映当前可调用端到端路径，不是纯 parser 微基准。
+
+| 私有素材（仅 ID） | 文件大小 | 事件数 | TypeScript | Rust sidecar |
+| --- | ---: | ---: | ---: | ---: |
+| bili-large-9120d | 1,469,342 B | 9,195 | 138.756 ms | 77.280 ms |
+| bili-recorded-rich-sc-gift | 589,225 B | 3,659 | 38.740 ms | 41.963 ms |
+| bili-recorded-medium-mixed | 593,397 B | 3,513 | 31.010 ms | 40.555 ms |
+| bili-recorded-tiny-12d | 6,048 B | 12 | 1.638 ms | 17.336 ms |
+| bili-recorded-empty | 4,064 B | 0 | 1.992 ms | 21.471 ms |
+
+初步结论：
+- 当前最大样本上，Rust sidecar 端到端约快 1.80 倍。
+- 两份约 0.6 MB 的中型样本中，Rust 端到端略慢（约 8% / 31%）。
+- 极小/空文件明显受独立进程启动成本影响，Rust 慢约 9–11 倍。
+- 因此不能全局替换：未来适配层必须设置文件大小/事件量阈值，或采用长驻 sidecar/批量请求来摊薄启动成本；是否值得采用仍需更多真实大文件和长驻进程测量。
+- 当前仅有 5 份真实样本，且素材分布有限；数据来自单次 GitHub Windows runner 环境，每份 3 次测量，不代表所有用户机器。
+
+该轮没有修改生产默认解析路径，也没有将性能结果写成“Rust 全面更快”的结论。
