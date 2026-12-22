@@ -367,6 +367,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           expect(task).not.toBeInstanceOf(ParallelFFmpegTask);
         }
         await promiseTask(task);
+        const workerTimings =
+          task instanceof ParallelFFmpegTask ? task.getWorkerTimings() : [];
         const finishedAt = Date.now();
         const finishedAtIso = new Date(finishedAt).toISOString();
         const elapsedMs = finishedAt - startedAt;
@@ -378,6 +380,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           mode,
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
+          workerTimings,
           iteration,
           startedAtIso,
           finishedAtIso,
@@ -485,7 +488,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 4,
+        schemaVersion: 5,
         generatedAt: new Date().toISOString(),
         environment: {
           platform: process.platform,
