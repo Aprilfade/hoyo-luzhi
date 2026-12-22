@@ -351,6 +351,12 @@ $completeReport = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 Assert-Equal (Assert-BenchmarkReportCompleteness $completeReport 3 @(4)) $true "Complete report accepted"
+$schemaV6Report = [pscustomobject]@{
+  schemaVersion = 6
+  parallel = [pscustomobject]@{ "4" = $completeTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
+}
+Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV6Report 3 @(4)) $true "Schema v6 report accepted"
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
 $missingSsimReport = [pscustomobject]@{
