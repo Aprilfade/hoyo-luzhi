@@ -343,7 +343,8 @@ function analyzeAssWorkloadWindowsFromEvents(
     eventCount: 0,
     activeSeconds: 0,
     characterSeconds: 0,
-    sweep: [] as { time: number; delta: number }[],
+    starts: [] as number[],
+    ends: [] as number[],
   }));
 
   for (const event of events) {
@@ -364,16 +365,33 @@ function analyzeAssWorkloadWindowsFromEvents(
       bucket.eventCount += 1;
       bucket.activeSeconds += end - start;
       bucket.characterSeconds += (end - start) * event.characters;
-      bucket.sweep.push({ time: start, delta: 1 }, { time: end, delta: -1 });
+      bucket.starts.push(start);
+      bucket.ends.push(end);
     }
   }
 
   return buckets.map((bucket) => {
-    bucket.sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
+    // Sort primitive timestamps separately to avoid allocating two event
+    // objects per event/window overlap. Merge them with end timestamps first
+    // on ties, preserving the half-open interval concurrency semantics.
+    bucket.starts.sort((a, b) => a - b);
+    bucket.ends.sort((a, b) => a - b);
+    let startIndex = 0;
+    let endIndex = 0;
     let active = 0;
     let maxActive = 0;
-    for (const point of bucket.sweep) {
-      active += point.delta;
+    while (startIndex < bucket.starts.length || endIndex < bucket.ends.length) {
+      if (
+        endIndex < bucket.ends.length &&
+        (startIndex >= bucket.starts.length ||
+          bucket.ends[endIndex] <= bucket.starts[startIndex])
+      ) {
+        active -= 1;
+        endIndex += 1;
+      } else {
+        active += 1;
+        startIndex += 1;
+      }
       if (active > maxActive) maxActive = active;
     }
 
