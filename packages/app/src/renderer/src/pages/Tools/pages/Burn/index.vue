@@ -31,6 +31,12 @@
           input-placeholder="输入内容将会被用为文件名"
           area-placeholder="请选择视频文件，可同时选择对应的弹幕文件"
         />
+        <n-alert v-if="outputConflicts.length > 0" type="error" :show-icon="true">
+          <template #header>检测到批量输出文件冲突，已阻止提交</template>
+          <ul class="conflict-list">
+            <li v-for="conflict in outputConflicts" :key="conflict">{{ conflict }}</li>
+          </ul>
+        </n-alert>
         <n-text depth="3" class="file-hint">
           {{ isWeb ? "可一次选择多个视频及弹幕文件" : "可点击选择或拖入多个视频及弹幕文件" }}
         </n-text>
@@ -161,6 +167,7 @@ import { useConfirm } from "@renderer/hooks";
 import { ffmpegPresetApi, taskApi, danmuPresetApi } from "@renderer/apis";
 import { useAppConfig, useFfmpegPreset, useDanmuPreset } from "@renderer/stores";
 import FileSelect from "./components/FileSelect.vue";
+import { findBatchOutputConflicts } from "./outputConflicts";
 import { showDirectoryDialog } from "@renderer/utils/fileSystem";
 import { supportedVideoExtensions } from "@renderer/utils";
 
@@ -201,10 +208,14 @@ const options = toReactive(
   }),
 );
 
+const outputConflicts = computed(() =>
+  findBatchOutputConflicts(fileList.value, options.saveRadio, options.savePath, window.path),
+);
 const canConvert = computed(
   () =>
     !submitting.value &&
     fileList.value.length > 0 &&
+    outputConflicts.value.length === 0 &&
     !!options.ffmpegPresetId &&
     !!options.danmuPresetId &&
     (options.saveRadio !== 2 || options.savePath.trim().length > 0),
@@ -272,17 +283,19 @@ const convert = async () => {
       notice.error({ title: "未选择弹幕文件，无法使用高能进度条" });
       return;
     }
-    if (taskOptions.saveRadio === 1) {
-      const conflict = files.find(
-        (item) => window.path.basename(item.videoPath) === `${item.title}.mp4`,
-      );
-      if (conflict) {
-        notice.error({
-          title: `输入文件与输出文件名相同：${window.path.basename(conflict.videoPath)}，请修改保存路径或文件名`,
-          duration: 3000,
-        });
-        return;
-      }
+    const conflicts = findBatchOutputConflicts(
+      files,
+      taskOptions.saveRadio,
+      taskOptions.savePath,
+      window.path,
+    );
+    if (conflicts.length > 0) {
+      notice.error({
+        title: "批量输出文件名冲突",
+        content: conflicts.join("\n"),
+        duration: 8000,
+      });
+      return;
     }
 
     if (ffmpegConfigOptions.encoder !== "copy") {
@@ -368,5 +381,11 @@ const openQueue = () => router.push({ name: "Queue" });
 .setting-section .n-cascader,
 .setting-section .n-select {
   width: 100%;
+}
+
+.conflict-list {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
 }
 </style>
