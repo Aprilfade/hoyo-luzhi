@@ -14,7 +14,7 @@ interface IdentifiedSegment {
 
 
 export interface ValidatedProjectData {
-  cutSegments: Array<Record<string, unknown>>;
+  cutSegments: Array<Record<string, any>>;
   subtitles: ProjectSubtitle[];
 }
 
