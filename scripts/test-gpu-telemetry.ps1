@@ -147,4 +147,38 @@ Assert-Equal $processNoOutput.status "missing-output" "Missing telemetry CSV"
 $processNoSamples = Get-GpuTelemetryProcessStatus $true $false 0 $true 0
 Assert-Equal $processNoSamples.status "no-valid-samples" "Empty telemetry CSV"
 
+$metricStats = Get-BenchmarkMetricStats @(100, 200, 300, $null)
+Assert-Equal $metricStats.count 3 "Metric stats ignore null values"
+Assert-Equal $metricStats.mean 200.0 "Metric stats mean"
+Assert-Equal $metricStats.median 200.0 "Metric stats median"
+Assert-Equal $metricStats.standardDeviation 81.65 "Metric stats population standard deviation"
+Assert-Equal $metricStats.min 100.0 "Metric stats minimum"
+Assert-Equal $metricStats.max 300.0 "Metric stats maximum"
+
+$evenMetricStats = Get-BenchmarkMetricStats @(10, 20, 30, 40)
+Assert-Equal $evenMetricStats.median 25.0 "Even metric stats median"
+$emptyMetricStats = Get-BenchmarkMetricStats @($null, $null)
+Assert-Equal $emptyMetricStats.count 0 "Empty metric stats count"
+Assert-Equal $emptyMetricStats.median $null "Empty metric stats median"
+
+$runStats = Get-BenchmarkRunTelemetryStats @(
+  [pscustomobject]@{
+    elapsedMs = 1000
+    gpuTelemetry = @{ averagePowerDrawW = 60; maxPowerDrawW = 90; averageTemperatureC = 65; maxTemperatureC = 75; averageVramUsedMiB = 4000; maxVramUsedMiB = 4500 }
+    gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 20 }
+    gpuTelemetryCoverage = @{ coveragePercent = 100 }
+  },
+  [pscustomobject]@{
+    elapsedMs = 1200
+    gpuTelemetry = @{ averagePowerDrawW = 80; maxPowerDrawW = 110; averageTemperatureC = 70; maxTemperatureC = 80; averageVramUsedMiB = 5000; maxVramUsedMiB = 5500 }
+    gpuTelemetryDeltaFromIdleBefore = @{ averagePowerDrawDeltaW = 40 }
+    gpuTelemetryCoverage = @{ coveragePercent = 80 }
+  }
+)
+Assert-Equal $runStats.runCount 2 "Repeated run stats count"
+Assert-Equal $runStats.elapsedMs.median 1100.0 "Repeated run elapsed median"
+Assert-Equal $runStats.elapsedMs.standardDeviation 100.0 "Repeated run elapsed deviation"
+Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median"
+Assert-Equal $runStats.gpuCoveragePercent.min 80.0 "Repeated run minimum GPU coverage"
+
 Write-Host "GPU telemetry helper tests passed."
