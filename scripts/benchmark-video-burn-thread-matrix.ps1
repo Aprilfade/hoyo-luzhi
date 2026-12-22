@@ -176,10 +176,10 @@ foreach ($segmentSeconds in $segmentValues) {
           frameMetricsStatus = $frameSummary.frameMetricsStatus
           frameSampleCount = $frameSummary.frameSampleCount
           medianEncodedFramesPerRun = $frameSummary.medianEncodedFramesPerRun
-          medianWorkerFramesPerSecond = $frameSummary.medianWorkerFramesPerSecond
-          minWorkerFramesPerSecond = $frameSummary.minWorkerFramesPerSecond
-          maxWorkerFramesPerSecond = $frameSummary.maxWorkerFramesPerSecond
-          workerFramesPerSecondRange = $frameSummary.workerFramesPerSecondRange
+          medianWorkerEncodeFps = $frameSummary.medianWorkerEncodeFps
+          minWorkerEncodeFps = $frameSummary.minWorkerEncodeFps
+          maxWorkerEncodeFps = $frameSummary.maxWorkerEncodeFps
+          workerEncodeFpsRange = $frameSummary.workerEncodeFpsRange
           speedupVsSerial = $worker.Value.speedupVsSerial
           ssimAll = $worker.Value.qualityComparison.ssimAll
           telemetryReliability = $telemetryReliability
@@ -207,4 +207,4 @@ Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
   Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, medianWorkerFramesPerSecond, workerFramesPerSecondRange, speedupVsSerial, telemetryReliability -AutoSize
+  Format-Table minSegmentSeconds, requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, speedupVsSerial, telemetryReliability -AutoSize
