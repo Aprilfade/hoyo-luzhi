@@ -44,6 +44,24 @@ describe("Rust recorder metadata shared compatibility fixture", () => {
     }).toEqual(fixture.expected);
   });
 
+  it("documents legacy source priority regardless of XML element order", () => {
+    const xml = [
+      "<i><metadata>",
+      "<record_start_time>1730000000123</record_start_time>",
+      "<room_id>child-room</room_id>",
+      "<room_title>child-title</room_title>",
+      "<user_name>child-user</user_name>",
+      "</metadata>",
+      '<BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="attr-room" title="attr-title" name="attr-user"/>',
+      "</i>",
+    ].join("");
+
+    expect(matchDanmaTimestamp(xml)).toBe(1724118487);
+    expect(matchRoomId(xml)).toBe("attr-room");
+    expect(matchTitle(xml)).toBe("attr-title");
+    expect(matchUser(xml)).toBe("child-user");
+  });
+
   it("preserves the legacy plain-text video comment aliases", () => {
     const content = [
       "录制时间: 2024-11-06T15:14:02.000Z",
