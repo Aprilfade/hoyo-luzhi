@@ -679,9 +679,11 @@ export function planParallelSegmentsByWorkload(
   if (!result.feasible || result.finalIndex < 0) return uniformPlan;
   const selectedBoundaries = [result.finalIndex];
   let currentIndex = result.finalIndex;
-  for (let layer = segmentCount - 1; layer >= 1; layer--) {
+  // The initial candidate (index 0) is the fixed timeline origin, not an
+  // additional cut. Reconstruct only the segment boundaries after it.
+  for (let layer = segmentCount - 1; layer >= 2; layer--) {
     currentIndex = result.predecessorLayers[layer - 1][currentIndex];
-    if (currentIndex < 0) return uniformPlan;
+    if (currentIndex <= 0) return uniformPlan;
     selectedBoundaries.push(currentIndex);
   }
   selectedBoundaries.reverse();
