@@ -464,6 +464,52 @@ $outOfWindowReport = [pscustomobject]@{
 $outOfWindowRejected = $false
 try { [void](Assert-BenchmarkReportCompleteness $outOfWindowReport 3 @(4)) } catch { $outOfWindowRejected = $true }
 Assert-Equal $outOfWindowRejected $true "Schema v7 report with phase outside sample window is rejected"
+$overlappingPhaseSamples = @(
+  $schemaV7Samples[0],
+  $schemaV7Samples[1],
+  [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @(
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 1500 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05Z"; finishedAtIso = "2026-12-23T09:00:05.800Z"; elapsedMs = 800 }
+    )
+  }
+)
+$overlappingPhaseTier = [pscustomobject]@{
+  samples = $overlappingPhaseSamples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$overlappingPhaseReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $overlappingPhaseTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$overlappingPhaseRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $overlappingPhaseReport 3 @(4)) } catch { $overlappingPhaseRejected = $true }
+Assert-Equal $overlappingPhaseRejected $true "Schema v7 report with overlapping phases is rejected"
+
+$reversedSampleTier = [pscustomobject]@{
+  samples = @(
+    $schemaV7Samples[0],
+    $schemaV7Samples[1],
+    [pscustomobject]@{
+      startedAtIso = "2026-12-23T09:00:06Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+      phaseTimings = $phaseTimings
+    }
+  )
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$reversedSampleReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $reversedSampleTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$reversedSampleRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $reversedSampleReport 3 @(4)) } catch { $reversedSampleRejected = $true }
+Assert-Equal $reversedSampleRejected $true "Schema v7 report with reversed sample timestamps is rejected"
+
 
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
