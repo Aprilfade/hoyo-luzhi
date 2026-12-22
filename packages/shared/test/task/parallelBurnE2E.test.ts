@@ -9,6 +9,7 @@ import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
 import {
   analyzeAssWorkloadWindows,
+  parseKeyframeTimes,
   planParallelSegments,
   planParallelSegmentsByWorkload,
 } from "../../src/task/parallelBurn.js";
@@ -96,10 +97,7 @@ function probeKeyframes(filePath: string): number[] {
     ],
     { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 },
   );
-  return raw
-    .split(/\r?\n/)
-    .map((value) => Number(value.trim()))
-    .filter((value) => Number.isFinite(value));
+  return parseKeyframeTimes(raw);
 }
 
 function summarizeSegmentWork(
