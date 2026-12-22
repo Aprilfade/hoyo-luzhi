@@ -974,21 +974,29 @@ async function prepareParallelBurn(
   const videoAbs = path.resolve(files.videoFilePath);
   const assAbs = path.resolve(assFile);
   const hotAbs = files.hotProgressFilePath ? path.resolve(files.hotProgressFilePath) : undefined;
-  const existence = {
-    video: await fs.pathExists(videoAbs),
-    ass: await fs.pathExists(assAbs),
-    hot: hotAbs ? await fs.pathExists(hotAbs) : undefined,
-  };
-  if (!existence.video || !existence.ass) return null;
-  if (hotAbs && !existence.hot) return null;
+  const [videoExists, assExists, hotExists] = await Promise.all([
+    fs.pathExists(videoAbs),
+    fs.pathExists(assAbs),
+    hotAbs ? fs.pathExists(hotAbs) : Promise.resolve(undefined),
+  ]);
+  if (!videoExists || !assExists) return null;
+  if (hotAbs && !hotExists) return null;
 
-  let videoMeta: Awaited<ReturnType<typeof readVideoMeta>>;
-  try {
-    videoMeta = await readVideoMeta(videoAbs);
-  } catch (error) {
-    log.debug("prepareParallelBurn readVideoMeta failed", error);
-    return null;
-  }
+  const { ffmpegPath, ffprobePath } = getBinPath();
+
+  // These reads are independent. Start metadata probing, keyframe scanning and ASS
+  // loading together so launch preparation is bounded by the slowest operation,
+  // rather than paying for three sequential disk/process round trips.
+  const [videoMeta, keyframeTimes, assContent] = await Promise.all([
+    readVideoMeta(videoAbs).catch((error) => {
+      log.debug("prepareParallelBurn readVideoMeta failed", error);
+      return null;
+    }),
+    probeVideoKeyframes(ffprobePath, videoAbs),
+    fs.readFile(assAbs, "utf8").catch(() => null),
+  ]);
+  if (!videoMeta || assContent === null) return null;
+
   const duration = Number(videoMeta.format?.duration);
   if (!Number.isFinite(duration) || duration < 20) return null;
   const videoStream = videoMeta.streams.find((stream) => stream.codec_type === "video");
@@ -997,17 +1005,8 @@ async function prepareParallelBurn(
   const startTime = Number(videoStream.start_time ?? 0) || 0;
   const audioStart = Number(audioStream?.start_time ?? 0) || 0;
 
-  const { ffmpegPath, ffprobePath } = getBinPath();
-  let keyframeTimes = await probeVideoKeyframes(ffprobePath, videoAbs);
   if (keyframeTimes.length < 2) {
     log.debug("prepareParallelBurn skip: not enough keyframes", keyframeTimes.length);
-    return null;
-  }
-
-  let assContent: string;
-  try {
-    assContent = await fs.readFile(assAbs, "utf8");
-  } catch {
     return null;
   }
   const workloadAnalysis =
