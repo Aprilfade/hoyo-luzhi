@@ -10,7 +10,7 @@ fn parse_fixture(parse_raw: bool) -> BTreeMap<String, Vec<Value>> {
     let xml = fixture["xml"].as_str().unwrap();
     let mut events = BTreeMap::<String, Vec<Value>>::new();
     visit_xml_events(Cursor::new(xml.as_bytes()), parse_raw, |tag, item| {
-        events.entry(tag.to_owned()).or_default().push(item);
+        let key = if tag == "d" { "danmu" } else { tag };\n        events.entry(key.to_owned()).or_default().push(item);
         Ok(())
     }).unwrap();
     events
