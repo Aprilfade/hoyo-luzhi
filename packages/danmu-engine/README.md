@@ -149,3 +149,28 @@ TypeScript parity tests. Both `parseRaw=false` and `parseRaw=true` compare all
 four event collections against the shared expected objects. This validates the
 cross-language contract for the covered fixture; representative real recorder
 files are still required before production cutover.
+
+
+## Persistent Windows sidecar protocol (experimental)
+
+The executable now has an opt-in `--server` mode. It stays alive and accepts one JSON request per stdin line; every output record is newline-delimited JSON and carries the matching `requestId`.
+
+Supported operations in server mode:
+
+- `genDanmuArgs`
+- `processDanmuOffset`
+- `parseXmlMetadata`
+- `parseXmlStream`
+- `streamXmlEvents` (emits `type: "event"` records followed by a `type: "summary"` record)
+- `shutdown`
+
+Recoverable request failures are returned as `type: "error"` records and do not terminate the process. Malformed JSON is also reported and the server continues. Requests are processed sequentially in arrival order; this first version does not support cancellation or parallel execution. Each request line is limited to 8 MiB.
+
+Example:
+
+```powershell
+'{"requestId":"one","operation":"genDanmuArgs","resolution":[1920,1080]}' |
+  .\\danmu-engine.exe --server
+```
+
+This is a protocol/lifecycle prototype, not yet the production Electron adapter. The caller must keep stdin/stdout pipes alive, correlate records by `requestId`, apply timeouts, and shut down the process. Production routing remains TypeScript until the Node client, cancellation policy, crash recovery, Windows resources packaging, and installer tests are complete.
