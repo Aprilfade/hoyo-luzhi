@@ -72,6 +72,9 @@ jobs:
       - name: Run batch output conflict regression tests
         working-directory: packages/app
         run: pnpm exec vitest run --config vitest.batch.config.ts test/batchOutputConflicts.test.ts
+      - name: Run Bilibili userscript chapter import tests
+        working-directory: packages/app
+        run: pnpm exec vitest run --config vitest.batch.config.ts test/bilibiliUserscriptChapters.test.ts
 
       - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
