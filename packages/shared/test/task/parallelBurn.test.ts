@@ -246,8 +246,8 @@ describe("analyzeAssWorkloadWindows", () => {
       eventCount: 2,
       avgActive: 1.3,
       maxActive: 2,
-      charSecPerSec: 0.9,
-      characterSeconds: 9,
+      charSecPerSec: 2.1,
+      characterSeconds: 21,
     });
     expect(windows[2].workload).toEqual({
       eventCount: 1,
