@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { PersistentDanmuSidecar, RestartingDanmuSidecar } from "../../src/task/danmuEngineSidecar.js";
+import { PersistentDanmuSidecar, RestartingDanmuSidecar, SidecarProcessExitError } from "../../src/task/danmuEngineSidecar.js";
 
 const enginePath = process.env.DANMU_RUST_ENGINE_PATH;
 const integrationTest = enginePath ? it : it.skip;
@@ -86,4 +86,45 @@ integrationTest("sidecar validates protocol limits and manager reuses a healthy 
     await sidecar.close();
     await manager.close();
   }
+});
+
+
+it("does not restart an in-flight request after manager shutdown begins", async () => {
+  const manager = new RestartingDanmuSidecar("unused-sidecar.exe");
+  let rejectFirst!: (error: Error) => void;
+  let requestCalls = 0;
+  let clientLookups = 0;
+  const simulatedExit = new SidecarProcessExitError("simulated process exit");
+  const fakeClient = {
+    request: () => {
+      requestCalls += 1;
+      if (requestCalls === 1) {
+        return new Promise<never>((_resolve, reject) => {
+          rejectFirst = reject;
+        });
+      }
+      return Promise.reject(simulatedExit);
+    },
+    close: async () => {},
+  };
+  const internals = manager as unknown as {
+    client?: typeof fakeClient;
+    getClient: () => typeof fakeClient;
+  };
+  internals.client = fakeClient;
+  internals.getClient = () => {
+    clientLookups += 1;
+    return fakeClient;
+  };
+
+  const pending = manager.request(
+    { operation: "genDanmuArgs" },
+    { retryOnCrash: true },
+  );
+  await manager.close();
+  rejectFirst(simulatedExit);
+
+  await expect(pending).rejects.toThrow("simulated process exit");
+  expect(requestCalls).toBe(1);
+  expect(clientLookups).toBe(0);
 });
