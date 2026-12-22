@@ -330,7 +330,7 @@
               {{ item.totalDanmaNum.toLocaleString() }} 条
             </strong>
             <strong v-else>
-              {{ item.totalInteractNum.toLocaleString() }}
+              {{ item.totalInteractNum.toLocaleString() }} 人
             </strong>
             <span>{{ item.clipCount }} 个录制片段</span>
           </div>
