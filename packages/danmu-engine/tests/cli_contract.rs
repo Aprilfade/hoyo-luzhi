@@ -131,3 +131,42 @@ fn executable_streams_xml_events_as_ndjson_and_finishes_with_summary() {
         assert!(lines[4]["processMemory"]["peakPagefileBytes"].as_u64().unwrap() > 0);
     }
 }
+
+
+#[test]
+fn executable_extracts_recorder_metadata_from_xml_file() {
+    let path = std::env::temp_dir().join(format!(
+        "bililive-danmu-metadata-{}.xml",
+        std::process::id()
+    ));
+    std::fs::write(
+        &path,
+        br#"<i><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="123" title="Live &amp; fun" name="主播"/><BililiveRecorder version="2.1.0"/></i>"#,
+    )
+    .expect("write metadata fixture");
+
+    let request = serde_json::json!({
+        "operation": "parseXmlMetadata",
+        "inputPath": path
+    });
+    let mut child = Command::new(env!("CARGO_BIN_EXE_danmu-engine"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("start danmu-engine");
+
+    child.stdin.as_mut().unwrap()
+        .write_all(request.to_string().as_bytes())
+        .unwrap();
+
+    let output = child.wait_with_output().expect("wait for danmu-engine");
+    let _ = std::fs::remove_file(&path);
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["startTimestamp"], 1724118487);
+    assert_eq!(value["roomId"], "123");
+    assert_eq!(value["title"], "Live & fun");
+    assert_eq!(value["username"], "主播");
+    assert_eq!(value["platform"], "Bilibili");
+    assert_eq!(value["BililiveRecorderVersion"], "2.1.0");
+}
