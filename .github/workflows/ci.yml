@@ -88,7 +88,8 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       github.ref == 'refs/heads/feat/rust-danmu-engine-phase1' &&
-      startsWith(github.event.head_commit.message, 'ci(benchmark):')
+      (startsWith(github.event.head_commit.message, 'ci(benchmark):') ||
+       startsWith(github.event.head_commit.message, 'fix(benchmark):'))
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
