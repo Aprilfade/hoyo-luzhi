@@ -115,7 +115,7 @@ function Get-GpuTelemetryCoverage($Rows, [string]$StartedAtIso, [string]$Finishe
   $maxGap = $null
   if ($gaps.Count -gt 0) {
     $orderedGaps = @($gaps | Sort-Object)
-    $middle = [math]]::Floor($orderedGaps.Count / 2)
+    $middle = [math]::Floor($orderedGaps.Count / 2)
     if (($orderedGaps.Count % 2) -eq 1) { $medianGap = $orderedGaps[$middle] }
     else { $medianGap = ($orderedGaps[$middle - 1] + $orderedGaps[$middle]) / 2 }
     $medianGap = [math]::Round($medianGap, 2)
