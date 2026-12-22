@@ -361,7 +361,7 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 ```
 
 - 每个线程配置独立运行完整的预热 + 三次测量，避免不同线程设置共用输出文件。
-- 汇总输出 `encoder-thread-matrix-summary.csv/json`，原始 JSON 和 GPU CSV 保留在各自的 `threads-N` 子目录。
+- 每次启动都会在报告根目录下创建独立时间戳/随机 ID 子目录，避免重复运行时混入旧报告；汇总输出 `encoder-thread-matrix-summary.csv/json`，原始 JSON 和 GPU CSV 保留在各自的 `threads-N` 子目录。
 - 允许的线程值为 1–16，拒绝非法值和重复值；单次配置失败时立即停止，不生成“完整矩阵”结论。
 - 矩阵脚本和底层脚本均通过 Windows PowerShell 5.1 语法解析后，才能视为 CI 验收通过。
 - 这只是让真实机器实验可重复、易比较的工具，不会改变生产线程策略，也不会自动推荐某个配置。云端 CI 没有目标 GPU，不能替代 RTX 4060 实测。
