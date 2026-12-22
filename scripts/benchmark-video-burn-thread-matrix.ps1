@@ -37,6 +37,12 @@ if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
 New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
 $ReportDirectory = (Resolve-Path $ReportDirectory).Path
 
+# Every invocation gets a fresh run directory. Re-running the same matrix must
+# never ingest stale reports from an earlier case, FFmpeg build, or GPU session.
+$runStamp = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), ([guid]::NewGuid().ToString("N").Substring(0, 8))
+$ReportDirectory = Join-Path $ReportDirectory $runStamp
+New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
+
 $threadValues = @()
 $seenThreads = @{}
 foreach ($rawValue in $EncoderThreadMatrix.Split(",")) {
