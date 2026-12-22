@@ -25,7 +25,7 @@ fn read_request_line<R: BufRead>(
                 return Ok(Some(oversized));
             }
 
-            let newline = available.iter().position(|byte| *byte == b'\\n');
+            let newline = available.iter().position(|byte| *byte == b'\n');
             let consumed = newline.map_or(available.len(), |index| index + 1);
             let chunk = if !oversized && line.len() + consumed <= MAX_REQUEST_BYTES {
                 Some(available[..consumed].to_vec())
