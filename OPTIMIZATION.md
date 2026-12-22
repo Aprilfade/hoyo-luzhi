@@ -331,3 +331,8 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 
 
 性能报告 schemaVersion 7：在 schemaVersion 6 的 Worker 与阶段计时基础上，为每个实际 Worker 增加 `workerWorkload`，将其源视频时间范围与 30 秒 ASS 负载窗口求交，记录估算字符·秒、平均字符密度和该 Worker 的实测耗时。该字段用于分析代理负载与实际耗时的相关性，不是 FFmpeg/libass 的真实 CPU 工作量；消费者应按 schemaVersion 7 解析此字段。
+
+
+### NVDEC + libass 软件滤镜实验（schemaVersion 8）
+
+真实 GPU 基准增加一个独立的 CUDA 解码对照：在指定 Worker 上限（`BILI_E2E_CUDA_DECODE_WORKER_LIMIT`，默认 8，必须包含于 `BILI_E2E_WORKER_COUNTS`）下，以 `decode: true` 运行额外预热 1 次和正式测量 3 次。对于包含 libass 软件滤镜的 NVENC 任务，FFmpeg 只加 `-hwaccel cuda`，不加 `-hwaccel_output_format cuda`，使解码帧下载到系统内存后再交给 libass；这样对照的是 NVDEC 解码 + CPU/libass 滤镜 + NVENC 编码，而不是错误地把 CUDA 硬件帧直接送进不支持 CUDA 帧的字幕滤镜。并行 Worker 的每条命令均断言包含 CUDA 解码参数。报告新增 `cudaDecode`，比较其与同 Worker 上限 uniform 软件解码基线的中位耗时、相对串行加速比和 SSIM。该模式仅为显式基准实验，不改变任何默认生产设置；真实 RTX 4060 测量前不预设其更快。
