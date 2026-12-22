@@ -33,6 +33,7 @@ import { commonHandlers } from "./common";
 import { configHandlers, ffmpegHandlers } from "./handlers";
 // import icon from "../../resources/icon.png?asset";
 import { __dirname2, getConfigPath } from "./appConstant";
+import { closeDanmuEngineSidecar } from "./danmuEngine";
 
 import type { OpenDialogOptions } from "../types";
 import type { IpcMainInvokeEvent, IpcMain, SaveDialogOptions } from "electron";
@@ -631,6 +632,7 @@ export const relaunch = async () => {
     );
 
     WindowState.set("winBounds", windowConfig); // saves window's properties using electron-store
+    await closeDanmuEngineSidecar();
     app.relaunch();
     app.exit(0);
   }
@@ -650,6 +652,28 @@ export const setOpenAtLogin = (_event: IpcMainInvokeEvent, openAtLogin: boolean)
     args: ["--hidden"],
   });
 };
+
+let sidecarShutdownStarted = false;
+let sidecarShutdownComplete = false;
+
+// app.quit() can be requested from several existing paths. Keep the event
+// alive until the lazily-created Rust worker has had a bounded graceful close.
+app.on("before-quit", (event) => {
+  if (sidecarShutdownComplete) return;
+
+  event.preventDefault();
+  if (sidecarShutdownStarted) return;
+
+  sidecarShutdownStarted = true;
+  void closeDanmuEngineSidecar()
+    .catch((error) => {
+      log.error("Failed to close Rust danmaku sidecar during shutdown:", error);
+    })
+    .finally(() => {
+      sidecarShutdownComplete = true;
+      app.quit();
+    });
+});
 
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
