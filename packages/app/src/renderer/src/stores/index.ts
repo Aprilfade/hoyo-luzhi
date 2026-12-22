@@ -15,7 +15,7 @@ import {
 } from "@renderer/apis";
 import { deepRaw } from "@renderer/utils";
 import { useSubtitles } from "./subtitles";
-import { useHistoryStore, reconcileSelectedSegmentId, seedHistoryForBatch } from "./segmentHistory";
+import { useHistoryStore, reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch } from "./segmentHistory";
 
 import type { Task } from "@renderer/types";
 
@@ -485,13 +485,29 @@ export const useSegmentStore = defineStore("segment", () => {
   };
 
   const init = (segments: Omit<Segment, "id" | "index" | "loading">[]) => {
-    rawCuts.value = [];
-    index.value = 0; // 初始化 index
-    selectCutId.value = null;
-    segments.forEach((segment) => {
-      if (!segment.start) segment.start = 0;
-      addSegment(segment);
+    const loadedSegments: Segment[] = segments.map((segment) => ({
+      id: uuid(),
+      ...segment,
+      start: segment.start ?? 0,
+      index: 0,
+      loading: false,
+    }));
+
+    loadedSegments.forEach((segment, segmentIndex) => {
+      segment.index = segmentIndex;
     });
+
+    rawCuts.value = loadedSegments;
+    index.value = loadedSegments.length;
+    selectCutId.value = loadedSegments[loadedSegments.length - 1]?.id ?? null;
+
+    // Project loading is a replacement, not a sequence of user edits.
+    // Keep one complete baseline so the next batch import can undo back to
+    // the loaded project rather than to a partially initialized snapshot.
+    resetHistoryForProjectLoad(historyStore, rawCuts.value);
+
+    emit("clear");
+    loadedSegments.forEach((segment) => emit("add", { segment }));
   };
   const addSegment = (cut: Omit<Segment, "id" | "index" | "loading">) => {
     const data = {
