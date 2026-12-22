@@ -40,6 +40,37 @@ export interface QueryRecordsResponse {
   };
 }
 
+export interface StreamerLeaderboardItem {
+  streamerId: number;
+  name: string;
+  platform: string;
+  roomId: string;
+  sessionCount: number;
+  clipCount: number;
+  totalDuration: number;
+  totalDanmaNum: number;
+  totalInteractNum: number;
+  lastRecordTime: number | null;
+}
+
+export interface StreamerLeaderboardParams {
+  page?: number;
+  pageSize?: number;
+  startTime?: number;
+  endTime?: number;
+  orderBy?: "sessionCount" | "totalDuration" | "totalDanmaNum" | "totalInteractNum";
+}
+
+export interface StreamerLeaderboardResponse {
+  code: number;
+  data: StreamerLeaderboardItem[];
+  pagination: {
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+}
+
 export interface RecentRecordClipItem {
   id: number;
   title: string;
@@ -57,6 +88,11 @@ export interface RecentRecordClipItem {
 export interface QueryRecentClipsResponse {
   code: number;
   data: RecentRecordClipItem[];
+}
+
+export async function getStreamerLeaderboard(params: StreamerLeaderboardParams = {}) {
+  const res = await request.get("/record-history/streamer-leaderboard", { params });
+  return res.data as StreamerLeaderboardResponse;
 }
 
 /**
@@ -122,6 +158,7 @@ export async function downloadFile(id: number): Promise<string> {
 export default {
   queryRecords,
   queryRecentClips,
+  getStreamerLeaderboard,
   removeRecord,
   downloadFile,
   getFileInfo,
