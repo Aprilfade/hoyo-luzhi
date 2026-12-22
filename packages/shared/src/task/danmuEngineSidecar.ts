@@ -15,6 +15,15 @@ export interface DanmuSidecarEvent {
 export interface DanmuSidecarRequestOptions {
   timeoutMs?: number;
   onEvent?: (event: DanmuSidecarEvent) => void;
+  /** Retry once after an unexpected process exit when the operation is replay-safe. */
+  retryOnCrash?: boolean;
+}
+
+export class SidecarProcessExitError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SidecarProcessExitError";
+  }
 }
 
 interface PendingRequest {
@@ -70,14 +79,17 @@ export class PersistentDanmuSidecar {
     this.child.stderr.on("data", (chunk: Buffer | string) => {
       this.options.onStderr?.(String(chunk));
     });
-    this.child.stdin.on("error", (error) => this.failAll(error));
+    this.child.stdin.on("error", (error) => {
+      this.closed = true;
+      this.failAll(new SidecarProcessExitError(`Rust sidecar stdin failed: ${error.message}`));
+    });
     this.child.on("error", (error) => {
       this.closed = true;
-      this.failAll(error);
+      this.failAll(new SidecarProcessExitError(`Rust sidecar failed to start: ${error.message}`));
     });
     this.child.on("exit", (code, signal) => {
       this.closed = true;
-      const reason = this.protocolFailure ?? new Error(
+      const reason = this.protocolFailure ?? new SidecarProcessExitError(
         `Rust sidecar exited (code=${code ?? "null"}, signal=${signal ?? "null"})`,
       );
       this.failAll(reason);
@@ -89,7 +101,7 @@ export class PersistentDanmuSidecar {
     requestOptions: DanmuSidecarRequestOptions = {},
   ): Promise<T> {
     if (this.closed) {
-      return Promise.reject(new Error("Rust sidecar is not running"));
+      return Promise.reject(new SidecarProcessExitError("Rust sidecar is not running"));
     }
     if (!request || typeof request.operation !== "string" || !request.operation) {
       return Promise.reject(new TypeError("A sidecar operation is required"));
@@ -97,6 +109,13 @@ export class PersistentDanmuSidecar {
 
     const requestId = randomUUID();
     const timeoutMs = requestOptions.timeoutMs ?? this.options.defaultTimeoutMs ?? 60_000;
+    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+      return Promise.reject(new RangeError("timeoutMs must be a positive finite number"));
+    }
+    const line = `${JSON.stringify({ ...request, requestId })}\\n`;
+    if (Buffer.byteLength(line, "utf8") > 8 * 1024 * 1024) {
+      return Promise.reject(new RangeError("sidecar request exceeds the 8 MiB protocol limit"));
+    }
 
     return new Promise<T>((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -212,5 +231,81 @@ export class PersistentDanmuSidecar {
       pending.reject(error);
       this.pending.delete(requestId);
     }
+  }
+}
+
+
+const REPLAY_SAFE_OPERATIONS = new Set([
+  "genDanmuArgs",
+  "processDanmuOffset",
+  "parseXmlMetadata",
+  "parseXmlStream",
+  "streamXmlEvents",
+]);
+
+/**
+ * Lazily creates a sidecar and can recover once from an unexpected process
+ * exit. Only pure/replay-safe operations are eligible. Streaming requests are
+ * retried only when no event was already delivered to the caller, preventing
+ * duplicate partial event delivery.
+ */
+export class RestartingDanmuSidecar {
+  private client?: PersistentDanmuSidecar;
+  private closed = false;
+
+  constructor(
+    private readonly executablePath: string,
+    private readonly options: {
+      onStderr?: (chunk: string) => void;
+      defaultTimeoutMs?: number;
+    } = {},
+  ) {}
+
+  async request<T = unknown>(
+    request: DanmuSidecarRequest,
+    requestOptions: DanmuSidecarRequestOptions = {},
+  ): Promise<T> {
+    if (this.closed) throw new SidecarProcessExitError("Rust sidecar manager is closed");
+
+    const canRetry = requestOptions.retryOnCrash === true &&
+      REPLAY_SAFE_OPERATIONS.has(request.operation);
+    let retriesRemaining = canRetry ? 1 : 0;
+
+    for (;;) {
+      const client = this.getClient();
+      let deliveredEvent = false;
+      try {
+        return await client.request<T>(request, {
+          ...requestOptions,
+          onEvent: (event) => {
+            deliveredEvent = true;
+            requestOptions.onEvent?.(event);
+          },
+        });
+      } catch (error) {
+        const processExited = error instanceof SidecarProcessExitError;
+        if (!processExited || retriesRemaining === 0 || deliveredEvent) {
+          if (this.client === client && processExited) this.client = undefined;
+          throw error;
+        }
+        retriesRemaining -= 1;
+        if (this.client === client) this.client = undefined;
+      }
+    }
+  }
+
+  async close(timeoutMs = 3_000): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    const client = this.client;
+    this.client = undefined;
+    await client?.close(timeoutMs);
+  }
+
+  private getClient(): PersistentDanmuSidecar {
+    if (!this.client) {
+      this.client = new PersistentDanmuSidecar(this.executablePath, this.options);
+    }
+    return this.client;
   }
 }
