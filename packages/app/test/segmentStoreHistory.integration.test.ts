@@ -10,6 +10,7 @@ vi.mock("vue-router", () => ({
 import { useSegmentStore } from "../src/renderer/src/stores";
 import { useSubtitles } from "../src/renderer/src/stores/subtitles";
 import { parseBilibiliUserscriptChapters } from "../src/renderer/src/pages/Tools/pages/VideoCut/importers/bilibiliUserscriptChapters";
+import { validateProjectData } from "../src/renderer/src/pages/Tools/pages/VideoCut/hooks/projectSubtitleMapping";
 
 describe("segment and subtitle store history integration", () => {
   beforeEach(() => {
@@ -207,6 +208,29 @@ describe("segment and subtitle store history integration", () => {
     expect(segments.rawCuts.map((item) => item.id)).toEqual([existingId, firstBatchId]);
     segments.redo();
     expect(segments.rawCuts.map((item) => item.name)).toEqual(["existing", "chapter A", "chapter B"]);
+  });
+
+  it("preserves LLC segment tags through validation, store loading, and save projection", () => {
+    const segments = useSegmentStore();
+    const tags = ["highlight", "chapter", { source: "legacy-llc", color: "gold" }];
+    const validated = validateProjectData({
+      version: 1,
+      cutSegments: [{ start: 5, end: 15, name: "tagged legacy segment", tags }],
+      subtitles: [],
+    });
+
+    segments.init(validated.cutSegments.map((item) => ({ ...item, checked: true })));
+
+    expect(segments.rawCuts[0].tags).toEqual(tags);
+    const savedCutSegments = segments.rawCuts.map(({ start, end, name, tags: segmentTags }) => ({
+      start,
+      end,
+      name,
+      tags: segmentTags,
+    }));
+    expect(savedCutSegments).toEqual([
+      { start: 5, end: 15, name: "tagged legacy segment", tags },
+    ]);
   });
 
   it("does not restore the previous project's segment or subtitle history after loading another project", () => {
