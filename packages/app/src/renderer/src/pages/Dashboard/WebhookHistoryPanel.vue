@@ -272,7 +272,7 @@ onMounted(() => {
 }
 
 .history-error-message {
-  color: var(--error-color);
+  color: var(--color-error);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
