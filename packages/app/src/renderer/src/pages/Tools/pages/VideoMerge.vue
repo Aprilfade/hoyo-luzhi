@@ -60,6 +60,13 @@
         </div>
 
         <div class="setting-section">
+          <n-checkbox v-model:checked="reencode">重新编码为 H.264 + AAC</n-checkbox>
+          <n-text depth="3" class="setting-hint">
+            适用于需要统一输出编码的场景；使用 CPU 编码，耗时会明显增加。输入视频仍需满足 concat 合并的流结构要求。
+          </n-text>
+        </div>
+
+        <div class="setting-section">
           <div class="setting-title">保存位置</div>
           <n-checkbox v-model:checked="options.saveOriginPath">保存到首个视频所在文件夹</n-checkbox>
           <n-text depth="3" class="setting-hint">
@@ -135,6 +142,7 @@ const fileList = ref<
 >([]);
 const fileSelect = ref<InstanceType<typeof FileSelect> | null>(null);
 const submitting = ref(false);
+const reencode = ref(false);
 const submissionResult = ref<{
   videoSubmitted: boolean;
   videoError?: string;
@@ -239,7 +247,7 @@ const convert = async () => {
 
     await taskApi.mergeVideos(
       files.map((item) => item.videoPath),
-      { output: videoOutput, ...taskOptions },
+      { output: videoOutput, ...taskOptions, reencode: reencode.value },
     );
     fileList.value = fileList.value.filter((item) => !files.some((file) => file.id === item.id));
     submissionResult.value = { videoSubmitted: true };
