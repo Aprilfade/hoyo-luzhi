@@ -300,7 +300,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
 
 ### 均匀分片与负载均衡分片的真实压制对照
 
-性能基准现在会在同一组 MP4/ASS、编码器参数和 Worker 上限下，分别执行 `uniform` 与显式 opt-in 的 `workload` 分片策略；两者均执行一次预热和三次正式测量，并分别报告耗时中位数、相对单进程加速比，以及与单进程参考输出的 SSIM。结果写入 `workloadBalanced` 字段，报告 schemaVersion 升至 3。`parallelBurnStrategy` 默认不设置时仍使用原有均匀关键帧分片；负载均衡策略目前仅用于实验和基准验证，不改变生产默认行为。
+性能基准现在会在同一组 MP4/ASS、编码器参数和 Worker 上限下，分别执行 `uniform` 与显式 opt-in 的 `workload` 分片策略；两者均执行一次预热和三次正式测量，并分别报告耗时中位数、相对单进程加速比，以及与单进程参考输出的 SSIM。结果写入 `workloadBalanced` 字段，报告 schemaVersion 升至 4；每个正式样本同时记录 startedAtIso / finishedAtIso，以便将 GPU 每秒遥测 CSV 与具体 worker 策略、迭代样本对齐。`parallelBurnStrategy` 默认不设置时仍使用原有均匀关键帧分片；负载均衡策略目前仅用于实验和基准验证，不改变生产默认行为。
 
 
 ### 目标硬件范围：NVIDIA GeForce RTX 4060 Laptop GPU（8GB）
@@ -318,3 +318,8 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 - 15 分钟 dense 1080p30、无 hot-progress 的已测中位数：video-only 35.923 s；serial ASS 167.563 s；2 workers 100.553 s；4 workers 68.568 s；6 workers 54.229 s；8 workers 49.198 s。worker limit 10 仍只规划 8 个实际分片，中位数 45.662 s，较 limit 8 的 49.198 s 快约 7.2%；由于两组各仅 3 次测量且分片边界/运行波动尚需复核，保留 10 作为饱和探针，不把它解释成 10 路并发收益。
 - 上述数据仅是已有版本/旧实验的基线，不代表新 workload-balanced 策略结果。normal 和 hot-progress 组合仍未完成实测。
 - 默认对照矩阵为 2/4/6/8/10（10 为饱和探针）；每轮应固定 Turbo/接电状态、远程显示连接状态、FFmpeg 二进制和编码参数。PowerShell 5.1 脚本保持 ASCII/UTF-8 兼容；若加入中文文本，需保存 UTF-8 BOM。
+
+
+#### GPU 遥测与单次样本时间关联
+
+性能报告 schemaVersion 4 为每条 video-only、serial、uniform parallel 和 workload-balanced 样本记录 UTC 开始/结束时间（`startedAtIso` / `finishedAtIso`）。与同轮生成的 `*-gpu.csv` 时间序列配合，可以将整体 GPU 监测切分到单次样本窗口，分析不同 worker limit / strategy 的功耗、显存、利用率和温度，而不再只看整轮平均值。CSV 时间戳由 nvidia-smi 提供，分析时需统一时区后再关联。
