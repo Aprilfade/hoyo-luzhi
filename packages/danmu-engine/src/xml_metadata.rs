@@ -324,6 +324,19 @@ mod tests {
     }
 
     #[test]
+    fn reads_legacy_video_comment_fallbacks_from_cdata() {
+        let xml = "<i><comment><![CDATA[录制时间: 2024-11-06T15:14:02.000Z
+直播标题: CDATA stream
+主播名: cdata-user
+channel: 987]]></comment></i>";
+        let metadata = parse_xml_metadata(Cursor::new(xml.as_bytes())).unwrap();
+        assert_eq!(metadata.start_timestamp, Some(1730906042));
+        assert_eq!(metadata.title.as_deref(), Some("CDATA stream"));
+        assert_eq!(metadata.username.as_deref(), Some("cdata-user"));
+        assert_eq!(metadata.room_id.as_deref(), Some("987"));
+    }
+
+    #[test]
     fn empty_document_metadata_matches_unknown_platform_fallback() {
         let metadata = parse_xml_metadata(Cursor::new(b"<i></i>")).unwrap();
         assert_eq!(metadata.platform.as_deref(), Some("unknown"));
