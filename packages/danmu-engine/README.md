@@ -100,6 +100,17 @@ snapshots, and Rust process-memory medians. This synthetic profile is a
 baseline only; real recorder files are still required before enabling Rust in
 the production conversion path.
 
+Metadata parsing is exposed as a separate operation:
+
+```json
+{
+  "operation": "parseXmlMetadata",
+  "inputPath": "C:\\\\recordings\\\\danmu.xml"
+}
+```
+
+It returns nullable start timestamp, room ID, title, username, platform, and BililiveRecorder version fields. This first pass covers common BililiveRecorder attributes, BLREC-style metadata elements, RFC3339 timestamps, and numeric millisecond timestamps. Legacy plain-text comment fallbacks and real-world fixture parity remain open.
+
 The next stages are:
 
 1. expand golden parity fixtures from the existing DanmuConfig defaults and
