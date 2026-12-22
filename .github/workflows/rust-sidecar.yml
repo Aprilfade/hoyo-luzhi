@@ -34,6 +34,9 @@ jobs:
         with:
           workspaces: packages/danmu-engine
 
+      - name: Run Windows Rust tests
+        run: cargo test --manifest-path packages/danmu-engine/Cargo.toml
+
       - name: Build release sidecar
         run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
 
