@@ -32,6 +32,9 @@ jobs:
         run: |
           $script = Get-Content -LiteralPath scripts/benchmark-video-burn.ps1 -Raw
           [void][scriptblock]::Create($script)
+          $helpers = Get-Content -LiteralPath scripts/gpu-telemetry.ps1 -Raw
+          [void][scriptblock]::Create($helpers)
+          & (Join-Path $PWD "scripts/test-gpu-telemetry.ps1")
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
