@@ -41,6 +41,13 @@ jobs:
         working-directory: packages/shared
         run: node ../../node_modules/vitest/vitest.mjs run
 
+      - name: Smoke-test danmaku XML benchmark harness
+        working-directory: packages/shared
+        env:
+          DANMU_XML_BENCH_COUNT: "250"
+          DANMU_XML_BENCH_RAW_BYTES: "16"
+        run: pnpm run benchmark:danmu-xml
+
       # Manual GPU E2E test (packages/shared/test/task/parallelBurnE2E.test.ts) is skipped by default.
       # Hosted runners have no NVIDIA GPU / NVENC; run it on a self-hosted Windows GPU runner or
       # a Windows GPU cloud host (see CLOUD_DEV.md and OPTIMIZATION.md).
