@@ -458,6 +458,22 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         const sorted = [...values].sort((a, b) => a - b);
         return sorted[Math.floor(sorted.length / 2)];
       };
+      const summarizeTiming = (values: number[]) => {
+        const meanMs = values.reduce((sum, value) => sum + value, 0) / values.length;
+        const variance =
+          values.reduce((sum, value) => sum + (value - meanMs) ** 2, 0) / values.length;
+        const standardDeviationMs = Math.sqrt(variance);
+        return {
+          sampleCount: values.length,
+          minMs: Math.min(...values),
+          maxMs: Math.max(...values),
+          rangeMs: Math.max(...values) - Math.min(...values),
+          meanMs,
+          standardDeviationMs,
+          coefficientOfVariationPercent:
+            meanMs > 0 ? (standardDeviationMs / meanMs) * 100 : null,
+        };
+      };
       const videoOnlyMedianMs = median(videoOnly.map((item) => item.elapsedMs));
       const serialMedianMs = median(serial.map((item) => item.elapsedMs));
       const workloadBalancedResults = Object.fromEntries(
@@ -477,6 +493,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             {
               samples,
               medianMs,
+              timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
               timeSavedVsUniformMs: uniformMedianMs - medianMs,
@@ -504,6 +521,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             {
               samples,
               medianMs,
+              timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
@@ -544,6 +562,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         videoOnlyMedianMs,
         serial,
         serialMedianMs,
+        serialTimingStability: summarizeTiming(serial.map((item) => item.elapsedMs)),
+        videoOnlyTimingStability: summarizeTiming(videoOnly.map((item) => item.elapsedMs)),
         estimatedSubtitleOverheadMs: Math.max(0, serialMedianMs - videoOnlyMedianMs),
         estimatedSubtitleOverheadPercent:
           serialMedianMs > 0
