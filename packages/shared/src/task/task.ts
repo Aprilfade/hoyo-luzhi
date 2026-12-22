@@ -1293,6 +1293,7 @@ export class SyncTask extends AbstractTask {
     super();
     this.instance = instance;
     this.input = options.input;
+    this.extra = { inputFiles: [this.input] };
     this.options = options.options;
     this.output = options.output;
     this.progress = 0;
@@ -1428,6 +1429,7 @@ export class FlvRepairTask extends AbstractTask {
     super();
     this.instance = instance;
     this.input = options.input;
+    this.extra = { inputFiles: [this.input] };
     this.progress = 0;
     if (options.name) {
       this.name = options.name;
