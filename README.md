@@ -2,7 +2,7 @@
 
 > **个人云端开发副本说明**
 >
-> 本仓库是 `Aprilfade/biliLive-tools`（private），基于上游 [`renmu123/biliLive-tools`](https://github.com/renmu123/biliLive-tools) 的 `master`（快照 `6ad6f6c`，GPL-3.0-only）建立，用于持续开发“弹幕压制并行化”等改进，并配置为可全程在云端开发。
+> 本仓库是 `Aprilfade/biliLive-tools`（public），基于上游 [`renmu123/biliLive-tools`](https://github.com/renmu123/biliLive-tools) 的 `master`（快照 `6ad6f6c`，GPL-3.0-only）建立，用于持续开发“弹幕压制并行化”等改进，并配置为可全程在云端开发。
 > 当前进度、实测数据与已知限制见 [OPTIMIZATION.md](./OPTIMIZATION.md)；云端开发 / ChatGPT / Codespaces 工作流见 [CLOUD_DEV.md](./CLOUD_DEV.md)。
 > 上游版权与 GPL-3.0-only 许可证保持不变；本副本不是上游官方发布，也未向 B 站或用户收集任何数据。
 

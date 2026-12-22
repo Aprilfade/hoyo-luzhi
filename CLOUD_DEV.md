@@ -7,7 +7,7 @@
 
 这个仓库已经为云端开发准备好：
 
-- 私有仓库：`https://github.com/Aprilfade/biliLive-tools`（可从仓库 Settings 改为 public）；
+- 公开仓库：`https://github.com/Aprilfade/biliLive-tools`；
 - `.devcontainer/`：一键云端开发环境（Node 24 + pnpm 11.5 + FFmpeg + 中文字体）；
 - `.github/workflows/ci.yml`：每次 push / PR 自动运行类型检查和共享包测试（不需要 GPU）；
 - `OPTIMIZATION.md`：当前性能优化进度、实测数据、限制与下一步；
@@ -15,7 +15,7 @@
 
 ## 方式一：ChatGPT 的 GitHub 集成 / Codex 云端（推荐给“全程不碰本地”）
 
-1. 在 ChatGPT 的“连接器/集成”或 Codex 云端中连接 GitHub，授权访问 `Aprilfade/biliLive-tools`（私有仓库需要显式授权该仓库）。
+1. 在 ChatGPT 的“连接器/集成”或 Codex 云端中连接 GitHub，授权访问 `Aprilfade/biliLive-tools`（公开仓库通常可直接读取；连接器仍需要完成账号授权）。
 2. 在 ChatGPT 里直接给它 GitHub 仓库链接和任务，例如：
    > 在 Aprilfade/biliLive-tools 的 main 上，先读 AGENTS.md、CLOUD_DEV.md、OPTIMIZATION.md。继续完成弹幕压制性能优化：先跑共享包测试，再在长视频上评估并行分片；改动走分支和 Draft PR，不要提交密钥。由AI发布。
 3. 让它开分支/提交 PR；每个 PR 会触发 GitHub Actions 的 `CI`（类型检查 + 测试），结果在 PR 页面可见。
@@ -25,7 +25,7 @@
 
 - ChatGPT 网页版“能读 GitHub / 写补丁”的能力取决于你账号当前开放的 GitHub 连接器/云端执行产品；如果只有聊天窗口，它可以审阅和给补丁，但**实际运行命令仍要靠 GitHub Actions / Codespaces**。
 - 不要把 GitHub PAT、剪映/平台 cookie、`appConfig.json` 粘贴进聊天或提交到仓库；需要凭据时只配置在 GitHub Secrets。
-- 私有仓库第一次 push 后，确认 Actions 已启用（Settings → Actions → General）。
+- 仓库第一次 push 后，确认 Actions 已启用（Settings → Actions → General）。
 
 ## 方式二：GitHub Codespaces（浏览器里的完整 VS Code）
 
