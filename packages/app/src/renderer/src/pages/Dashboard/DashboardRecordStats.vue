@@ -48,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { watch, ref } from "vue";
+import { onBeforeUnmount, watch, ref } from "vue";
 import { recordHistoryApi } from "@renderer/apis";
 
 type Stats = {
@@ -105,6 +105,11 @@ const loadStats = async () => {
 };
 
 watch(range, loadStats, { immediate: true });
+
+onBeforeUnmount(() => {
+  // Prevent a late response from updating a component after it leaves the Dashboard.
+  requestId += 1;
+});
 
 const formatNumber = (value: number) => new Intl.NumberFormat().format(value || 0);
 
