@@ -491,7 +491,7 @@ export const useSegmentStore = defineStore("segment", () => {
     const snapshot = historyStore.state.value;
     if (!snapshot) return;
     rawCuts.value = snapshot.segments;
-    subtitleStore.replaceAll(snapshot.subtitles);
+    withSuppressedSubtitleHistory(() => subtitleStore.replaceAll(snapshot.subtitles));
     index.value = reconcileNextSegmentIndex(index.value, rawCuts.value);
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
@@ -718,8 +718,8 @@ export const useSegmentStore = defineStore("segment", () => {
     index.value = 0; // 清空时初始化 index
     selectCutId.value = null; // 重置选中状态
 
-    // 清空所有字幕
-    subtitleStore.clear();
+    // 清空所有字幕 as part of the same segment history operation.
+    withSuppressedSubtitleHistory(() => subtitleStore.clear());
 
     recordHistory();
     emit("clear");
