@@ -1,3 +1,17 @@
+function ConvertTo-GpuTimestampUtc([string]$Value) {
+  if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
+  $parsed = [DateTimeOffset]::MinValue
+  if ([DateTimeOffset]::TryParse(
+    $Value.Trim(),
+    [Globalization.CultureInfo]::InvariantCulture,
+    [Globalization.DateTimeStyles]::AssumeLocal,
+    [ref]$parsed
+  )) {
+    return $parsed.UtcDateTime
+  }
+  return $null
+}
+
 function ConvertTo-GpuNumber([string]$Value) {
   if ([string]::IsNullOrWhiteSpace($Value)) { return $null }
   $parsed = 0.0
