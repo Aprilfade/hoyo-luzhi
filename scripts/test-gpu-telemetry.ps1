@@ -94,7 +94,8 @@ $nonFiniteRows = @(
 $nonFiniteSummary = Get-GpuTelemetrySummary $nonFiniteRows "non-finite.csv"
 Assert-Equal $nonFiniteSummary.metricSampleCounts.gpuUtilizationPercent 1 "NaN GPU utilization must be excluded"
 Assert-Equal $nonFiniteSummary.metricSampleCounts.powerDrawW 1 "Infinite power must be excluded"
-Assert-Equal $nonFiniteSummary.invalidMetricCount 2 "Non-finite GPU metrics must count as invalid"
+# Six metrics are tracked per row; two are non-finite and the remaining eight are absent.
+Assert-Equal $nonFiniteSummary.invalidMetricCount 10 "Non-finite and missing GPU metrics must count as invalid"
 
 $nvidiaTimestamp = ConvertTo-GpuTimestampUtc "2026/12/23 17:00:00.250"
 Assert-Equal ($null -ne $nvidiaTimestamp) $true "NVIDIA millisecond timestamp parsing"
