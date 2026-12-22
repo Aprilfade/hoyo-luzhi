@@ -169,6 +169,130 @@
         "--fontsize 47"
       ],
       "effectiveFontsize": 47
+    },
+    {
+      "name": "platform-independent-full-default-config",
+      "config": {
+        "resolution": [
+          1920,
+          1080
+        ],
+        "scrolltime": 12,
+        "fixtime": 5,
+        "density": 0,
+        "customDensity": 50,
+        "fontname": "Noto Sans SC",
+        "fontsize": 40,
+        "opacity100": 100,
+        "outline": 1,
+        "outline-blur": 0,
+        "outline-opacity-percentage": 100,
+        "shadow": 0,
+        "displayarea": 1,
+        "scrollarea": 0.7,
+        "bold": false,
+        "showusernames": false,
+        "saveblocked": true,
+        "showmsgbox": false,
+        "msgboxsize": [
+          500,
+          1080
+        ],
+        "msgboxpos": [
+          20,
+          0
+        ],
+        "msgboxfontsize": 38,
+        "msgboxduration": 10,
+        "giftminprice": 10,
+        "blockmode": [],
+        "statmode": [],
+        "resolutionResponsive": false,
+        "blacklist": "",
+        "filterFunction": "",
+        "blacklist-regex": false,
+        "line-spacing": 0,
+        "top-margin": 0,
+        "bottom-margin": 0,
+        "timeshift": 0,
+        "fontSizeResponsiveParams": [
+          [
+            1080,
+            40
+          ],
+          [
+            1620,
+            56
+          ]
+        ],
+        "fontSizeResponsive": false
+      },
+      "expected": [
+        "--resolution 1920x1080",
+        "--scrolltime 12",
+        "--fixtime 5",
+        "--density 0",
+        "--fontname \"Noto Sans SC\"",
+        "--fontsize 40",
+        "--opacity 255",
+        "--outline 1",
+        "--outline-blur 0",
+        "--outline-opacity 255",
+        "--shadow 0",
+        "--displayarea 1",
+        "--scrollarea 0.7",
+        "--bold false",
+        "--showusernames false",
+        "--saveblocked true",
+        "--showmsgbox false",
+        "--msgboxsize 500x1080",
+        "--msgboxpos 20x0",
+        "--msgboxfontsize 38",
+        "--msgboxduration 10",
+        "--giftminprice 10",
+        "--blockmode null",
+        "--blacklist-regex false",
+        "--line-spacing 0",
+        "--top-margin 0",
+        "--bottom-margin 0",
+        "--timeshift 0"
+      ]
+    },
+    {
+      "name": "responsive-font-size-sorts-config-in-place",
+      "config": {
+        "resolution": [
+          1920,
+          1440
+        ],
+        "fontSizeResponsive": true,
+        "fontSizeResponsiveParams": [
+          [
+            1620,
+            56
+          ],
+          [
+            1080,
+            40
+          ]
+        ],
+        "fontsize": 38
+      },
+      "expected": [
+        "--resolution 1920x1440",
+        "--fontsize 47"
+      ],
+      "effectiveFontsize": 47,
+      "effectiveFontSizeResponsiveParams": [
+        [
+          1080,
+          40
+        ],
+        [
+          1620,
+          56
+        ]
+      ]
     }
   ],
   "offset": [
