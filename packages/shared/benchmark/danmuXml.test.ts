@@ -279,7 +279,7 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
       const result = await measure(name, operation);
       profileResults.push(result);
       console.info("[danmu-xml-profile] result", result);
-    });
+    }, 60_000);
   }
 
   if (rustEnginePath) {
@@ -306,7 +306,7 @@ describe("Danmu XML profiling (synthetic; no production behavior changes)", () =
       };
       profileResults.push(profile);
       console.info("[danmu-xml-profile] Rust sidecar result", profile);
-    });
+    }, 60_000);
   } else {
     it.skip("profiles Rust streaming sidecar (set DANMU_RUST_ENGINE_PATH)", () => {});
   }
