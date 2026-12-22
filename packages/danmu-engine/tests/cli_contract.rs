@@ -165,7 +165,8 @@ fn executable_extracts_recorder_metadata_from_xml_file() {
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(value["startTimestamp"], 1724118487);
     assert_eq!(value["roomId"], "123");
-    assert_eq!(value["title"], "Live & fun");
+    // Match the legacy TypeScript regex contract, which preserves XML entity references.
+    assert_eq!(value["title"], "Live &amp; fun");
     assert_eq!(value["username"], "主播");
     assert_eq!(value["platform"], "Bilibili");
     assert_eq!(value["BililiveRecorderVersion"], "2.1.0");
