@@ -33,24 +33,27 @@ jobs:
       - name: Install dependencies (Windows CI)
         run: pnpm install --no-frozen-lockfile --ignore-scripts
 
+      - name: Install stable Rust for sidecar integration tests
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust sidecar build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/danmu-engine
+
+      - name: Build Rust sidecar for integration tests
+        run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
+
       - name: Typecheck shared package
         working-directory: packages/shared
         run: pnpm run typecheck
 
       - name: Run shared package tests
         working-directory: packages/shared
+        env:
+          DANMU_RUST_ENGINE_PATH: ../../packages/danmu-engine/target/release/danmu-engine.exe
         run: node ../../node_modules/vitest/vitest.mjs run
 
-      - name: Install stable Rust for XML benchmark
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust XML benchmark build
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: packages/danmu-engine
-
-      - name: Build Rust XML benchmark sidecar
-        run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
 
       - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
