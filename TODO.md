@@ -92,3 +92,11 @@ ffmpeg支持8.0
 - 单个 runner 顺序执行 10k、50k、100k 条/类型，避免跨 runner 硬件差异。
 - 每档预热 1 次、正式测量 3 次；Rust 指标含 OS working set/peak/private memory。
 - 每档生成独立 JSON 报告并上传 30 天。该流程只用于合成素材基线，不能代替真实录播素材差分。
+
+
+## XML visitor fail-closed guard（2026-12-22）
+
+- Rust XML visitor 现在启用 quick-xml closing-tag 名称校验，避免错误闭合被误认为合法事件结束。
+- 弹幕事件内部若出现嵌套普通元素或空元素，visitor 明确返回 unsupported nested markup，不再把子元素文本扁平拼接成 `#text`，避免与 fast-xml-parser 的对象结构产生静默差异。
+- 新增单元测试覆盖普通嵌套元素、空嵌套元素和错误闭合标签。
+- 这是保守的 fail-closed 行为；生产 TypeScript 路径不变。若真实录播样本出现此结构，需先补齐对象结构 parity，再考虑支持。
