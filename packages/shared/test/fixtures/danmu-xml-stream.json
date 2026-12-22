@@ -1,0 +1,74 @@
+{
+  "name": "recorder-events-with-entities-cdata-empty-elements-and-raw",
+  "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><i><d p=\"1.250,1,25\" user=\"alice\" raw=\"{&quot;coin_type&quot;:&quot;gold&quot;}\">A &amp; B</d><sc ts=\"2.500\" user=\"bob\" price=\"30\"><![CDATA[paid <3]]></sc><gift ts=\"3.000\" user=\"carol\" giftname=\"rose\" giftcount=\"2\" raw=\"{&quot;source&quot;:&quot;gift&quot;}\"/><guard ts=\"4.000\" user=\"dave\" giftname=\"captain\" giftcount=\"1\"> joined </guard></i>",
+  "expected": {
+    "danmu": [
+      {
+        "@_p": "1.250,1,25",
+        "@_user": "alice",
+        "#text": "A & B"
+      }
+    ],
+    "sc": [
+      {
+        "@_ts": "2.500",
+        "@_user": "bob",
+        "@_price": "30",
+        "#text": "paid <3"
+      }
+    ],
+    "gift": [
+      {
+        "@_ts": "3.000",
+        "@_user": "carol",
+        "@_giftname": "rose",
+        "@_giftcount": "2"
+      }
+    ],
+    "guard": [
+      {
+        "@_ts": "4.000",
+        "@_user": "dave",
+        "@_giftname": "captain",
+        "@_giftcount": "1",
+        "#text": "joined"
+      }
+    ]
+  },
+  "expectedWithRaw": {
+    "danmu": [
+      {
+        "@_p": "1.250,1,25",
+        "@_user": "alice",
+        "@_raw": "{\"coin_type\":\"gold\"}",
+        "#text": "A & B"
+      }
+    ],
+    "sc": [
+      {
+        "@_ts": "2.500",
+        "@_user": "bob",
+        "@_price": "30",
+        "#text": "paid <3"
+      }
+    ],
+    "gift": [
+      {
+        "@_ts": "3.000",
+        "@_user": "carol",
+        "@_giftname": "rose",
+        "@_giftcount": "2",
+        "@_raw": "{\"source\":\"gift\"}"
+      }
+    ],
+    "guard": [
+      {
+        "@_ts": "4.000",
+        "@_user": "dave",
+        "@_giftname": "captain",
+        "@_giftcount": "1",
+        "#text": "joined"
+      }
+    ]
+  }
+}
