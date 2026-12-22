@@ -1,5 +1,8 @@
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
-import { buildConcatFileList } from "../../src/task/video.js";
+import { buildConcatFileList, parseMeta } from "../../src/task/video.js";
 import {
   matchDanmaTimestamp,
   matchPlatform,
@@ -172,5 +175,37 @@ describe("metadata fallback values inside XML comments", () => {
     expect(matchTitle(content)).toBe("Fixture title");
     expect(matchUser(content)).toBe("fixture-host");
     expect(matchRoomId(content)).toBe("987");
+  });
+});
+
+
+describe("parseMeta file integration", () => {
+  it("extracts clean OneLiveRec values from XML-wrapped comment metadata", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "biliLive-parse-meta-"));
+    const danmaFilePath = join(directory, "metadata.xml");
+    try {
+      await writeFile(
+        danmaFilePath,
+        [
+          "<i><comment>",
+          "录制时间: 2024-11-06T15:14:02.000Z",
+          "直播标题: Fixture title",
+          "主播名: fixture-host",
+          "channel: 987</comment></i>",
+        ].join("\n"),
+        "utf8",
+      );
+
+      await expect(parseMeta({ danmaFilePath })).resolves.toMatchObject({
+        startTimestamp: 1730906042,
+        roomId: "987",
+        title: "Fixture title",
+        username: "fixture-host",
+        platform: "unknown",
+        duration: 0,
+      });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
