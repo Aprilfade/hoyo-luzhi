@@ -252,6 +252,26 @@ router.post("/readLLC", async (ctx) => {
   }
   ctx.body = content;
 });
+router.post("/readJson", async (ctx) => {
+  const { filepath } = ctx.request.body as { filepath: string };
+  if (typeof filepath !== "string" || !filepath.toLowerCase().endsWith(".json")) {
+    ctx.status = 400;
+    ctx.body = "仅允许读取 JSON 文件";
+    return;
+  }
+  if (!(await fs.pathExists(filepath))) {
+    ctx.status = 400;
+    ctx.body = "文件不存在";
+    return;
+  }
+  const stat = await fs.stat(filepath);
+  if (!stat.isFile()) {
+    ctx.status = 400;
+    ctx.body = "目标不是文件";
+    return;
+  }
+  ctx.body = await fs.readFile(filepath, "utf-8");
+});
 router.post("/writeLLC", async (ctx) => {
   const { filepath, content } = ctx.request.body as {
     filepath: string;
