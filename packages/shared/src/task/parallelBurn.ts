@@ -262,50 +262,61 @@ export function analyzeAssWorkloadWindows(
     return [];
   }
 
-  const events = parseAssDialogues(assContent);
-  const windows: AssWorkloadWindow[] = [];
-  for (let start = 0; start < duration; start += windowSeconds) {
-    const end = Math.min(duration, start + windowSeconds);
-    const sweep: { time: number; delta: number }[] = [];
-    let eventCount = 0;
-    let activeSeconds = 0;
-    let characterSeconds = 0;
+  const windowCount = Math.ceil(duration / windowSeconds);
+  const buckets = Array.from({ length: windowCount }, (_, index) => ({
+    start: index * windowSeconds,
+    end: Math.min(duration, (index + 1) * windowSeconds),
+    eventCount: 0,
+    activeSeconds: 0,
+    characterSeconds: 0,
+    sweep: [] as { time: number; delta: number }[],
+  }));
 
-    for (const event of events) {
-      const clippedStart = Math.max(start, event.start);
-      const clippedEnd = Math.min(end, event.end);
-      if (clippedEnd <= clippedStart) continue;
-      eventCount += 1;
-      activeSeconds += clippedEnd - clippedStart;
-      characterSeconds += (clippedEnd - clippedStart) * event.characters;
-      sweep.push(
-        { time: clippedStart, delta: 1 },
-        { time: clippedEnd, delta: -1 },
-      );
+  // 将每个事件只分发到它实际覆盖的窗口，避免逐窗口重复扫描整份 ASS。
+  for (const event of parseAssDialogues(assContent)) {
+    const clippedStart = Math.max(0, event.start);
+    const clippedEnd = Math.min(duration, event.end);
+    if (clippedEnd <= clippedStart) continue;
+
+    const firstIndex = Math.floor(clippedStart / windowSeconds);
+    const lastIndex = Math.min(
+      windowCount - 1,
+      Math.ceil(clippedEnd / windowSeconds) - 1,
+    );
+    for (let index = firstIndex; index <= lastIndex; index++) {
+      const bucket = buckets[index];
+      const start = Math.max(clippedStart, bucket.start);
+      const end = Math.min(clippedEnd, bucket.end);
+      if (end <= start) continue;
+      bucket.eventCount += 1;
+      bucket.activeSeconds += end - start;
+      bucket.characterSeconds += (end - start) * event.characters;
+      bucket.sweep.push({ time: start, delta: 1 }, { time: end, delta: -1 });
     }
+  }
 
-    sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
+  return buckets.map((bucket) => {
+    bucket.sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
     let active = 0;
     let maxActive = 0;
-    for (const point of sweep) {
+    for (const point of bucket.sweep) {
       active += point.delta;
       if (active > maxActive) maxActive = active;
     }
 
-    const windowDuration = end - start;
-    windows.push({
-      start,
-      end,
+    const windowDuration = bucket.end - bucket.start;
+    return {
+      start: bucket.start,
+      end: bucket.end,
       workload: {
-        eventCount,
-        avgActive: activeSeconds / windowDuration,
+        eventCount: bucket.eventCount,
+        avgActive: bucket.activeSeconds / windowDuration,
         maxActive,
-        charSecPerSec: characterSeconds / windowDuration,
-        characterSeconds,
+        charSecPerSec: bucket.characterSeconds / windowDuration,
+        characterSeconds: bucket.characterSeconds,
       },
-    });
-  }
-  return windows;
+    };
+  });
 }
 
 /**
