@@ -270,6 +270,8 @@
       </div>
     </n-card>
 
+    <WebhookHistoryPanel />
+
     <!-- 操作按钮区域 -->
     <n-card title="快捷操作" class="action-card">
       <div class="action-buttons">
@@ -381,6 +383,7 @@ import { useConfirm } from "@renderer/hooks";
 import { useRouter } from "vue-router";
 import { useQueueStore } from "@renderer/stores";
 import DashboardRecordStats from "./DashboardRecordStats.vue";
+import WebhookHistoryPanel from "./WebhookHistoryPanel.vue";
 
 defineOptions({
   name: "Dashboard",
