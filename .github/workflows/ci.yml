@@ -82,3 +82,69 @@ jobs:
 
       - name: Run Rust unit and CLI contract tests
         run: cargo test --manifest-path packages/danmu-engine/Cargo.toml
+
+  rust-xml-performance-profile:
+    name: Windows 10k / 50k / 100k XML performance profile
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/feat/rust-danmu-engine-phase1' &&
+      startsWith(github.event.head_commit.message, 'ci(benchmark):')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24.18.0"
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile --ignore-scripts
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/danmu-engine
+
+      - name: Build Windows x64 Rust sidecar
+        run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
+
+      - name: Run repeatable 10k / 50k / 100k profiles
+        working-directory: packages/shared
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          DANMU_RUST_ENGINE_PATH: ../../packages/danmu-engine/target/release/danmu-engine.exe
+          DANMU_XML_BENCH_ITERATIONS: "3"
+          DANMU_XML_BENCH_RAW_BYTES: "16"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($count in @(10000, 50000, 100000)) {
+            Write-Host "Starting XML profile: $count events per type"
+            $env:DANMU_XML_BENCH_COUNT = "$count"
+            $env:DANMU_XML_BENCH_REPORT_PATH = "danmu-xml-benchmark-$count.json"
+            pnpm run benchmark:danmu-xml
+            if ($LASTEXITCODE -ne 0) {
+              exit $LASTEXITCODE
+            }
+          }
+
+      - name: Upload benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-xml-benchmark-${{ github.run_id }}
+          path: packages/shared/danmu-xml-benchmark-*.json
+          if-no-files-found: warn
+          retention-days: 30
