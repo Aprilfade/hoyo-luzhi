@@ -201,31 +201,7 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-      if ($result.schemaVersion -ne 4) {
-        throw "Unsupported benchmark report schemaVersion '$($result.schemaVersion)'; expected 4."
-      }
-      foreach ($groupName in @("parallel", "workloadBalanced")) {
-        $tierGroup = $result.$groupName
-        if ($null -eq $tierGroup) {
-          throw "Benchmark report is missing required strategy group '$groupName'."
-        }
-        foreach ($tier in $tierGroup.PSObject.Properties) {
-          $samples = @($tier.Value.samples)
-          if ($samples.Count -ne 3) {
-            throw "Benchmark report $groupName/$($tier.Name) has $($samples.Count) measured runs; expected exactly 3."
-          }
-          foreach ($sample in $samples) {
-            if ([string]::IsNullOrWhiteSpace([string]$sample.startedAtIso) -or
-                [string]::IsNullOrWhiteSpace([string]$sample.finishedAtIso) -or
-                $null -eq $sample.elapsedMs -or $sample.elapsedMs -le 0) {
-              throw "Benchmark report $groupName/$($tier.Name) contains a sample without a valid timed window."
-            }
-          }
-          if ($null -eq $tier.Value.qualityComparison -or $null -eq $tier.Value.qualityComparison.ssimAll) {
-            throw "Benchmark report $groupName/$($tier.Name) is missing its SSIM quality comparison."
-          }
-        }
-      }
+      [void](Assert-BenchmarkReportCompleteness $result 3)
       $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
         case = $caseName
         runMode = $runMode
