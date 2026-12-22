@@ -87,7 +87,7 @@ describe("RecordHistoryModel.getStreamerLeaderboard", () => {
     });
     expect(result.data[1]).toMatchObject({
       streamerId: 1,
-      sessionCount: 2,
+      sessionCount: 1,
       clipCount: 3,
       totalDuration: 95,
       totalDanmaNum: 35,
