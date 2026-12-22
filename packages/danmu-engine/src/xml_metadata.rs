@@ -232,8 +232,8 @@ mod tests {
 
     #[test]
     fn reads_bililive_recorder_attributes_and_rfc3339_timestamp() {
-        let xml = br#"<i><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="123" title="Live &amp; fun" name="主播"/><BililiveRecorder version="2.1.0"/></i>"#;
-        let metadata = parse_xml_metadata(Cursor::new(xml)).unwrap();
+        let xml = r#"<i><BililiveRecorderRecordInfo start_time="2024-08-20T09:48:07.7164935+08:00" roomid="123" title="Live &amp; fun" name="主播"/><BililiveRecorder version="2.1.0"/></i>"#;
+        let metadata = parse_xml_metadata(Cursor::new(xml.as_bytes())).unwrap();
         assert_eq!(metadata.start_timestamp, Some(1724118487));
         assert_eq!(metadata.room_id.as_deref(), Some("123"));
         assert_eq!(metadata.title.as_deref(), Some("Live &amp; fun"));
