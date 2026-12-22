@@ -1,0 +1,12 @@
+{
+  "name": "recorder-metadata-aliases-and-platforms",
+  "xml": "<?xml version=\"1.0\" encoding=\"utf-8\"?><i><BililiveRecorderRecordInfo start_time=\"2024-08-20T09:48:07.7164935+08:00\" roomid=\"123\" title=\"Live &amp; fun\" name=\"主播\"/><BililiveRecorder version=\"2.1.0\"/></i>",
+  "expected": {
+    "startTimestamp": 1724118487,
+    "roomId": "123",
+    "title": "Live & fun",
+    "username": "主播",
+    "platform": "Bilibili",
+    "BililiveRecorderVersion": "2.1.0"
+  }
+}
