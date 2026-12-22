@@ -98,6 +98,11 @@ try {
       $env:BILI_E2E_FFPROBE = $FfprobePath
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
       $env:BILI_E2E_REPORT_PATH = $report
+      $gpuInfo = $null
+      if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+        $gpuInfo = (& nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader 2>$null) -join "; "
+      }
+      $env:BILI_E2E_GPU_INFO = $gpuInfo
 
       Write-Host ""
       Write-Host "=== $caseName / $runMode ==="
@@ -137,5 +142,6 @@ try {
   Remove-Item Env:BILI_E2E_FFPROBE -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_WORKER_COUNTS -ErrorAction SilentlyContinue
   Remove-Item Env:BILI_E2E_REPORT_PATH -ErrorAction SilentlyContinue
+  Remove-Item Env:BILI_E2E_GPU_INFO -ErrorAction SilentlyContinue
   Pop-Location
 }
