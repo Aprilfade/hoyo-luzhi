@@ -15,7 +15,7 @@ import {
 } from "@renderer/apis";
 import { deepRaw } from "@renderer/utils";
 import { useSubtitles } from "./subtitles";
-import { useHistoryStore, reconcileSelectedSegmentId } from "./segmentHistory";
+import { useHistoryStore, reconcileSelectedSegmentId, seedHistoryForBatch } from "./segmentHistory";
 
 import type { Task } from "@renderer/types";
 
@@ -510,7 +510,7 @@ export const useSegmentStore = defineStore("segment", () => {
   const addSegments = (cutsToAdd: Omit<Segment, "id" | "index" | "loading">[]) => {
     if (cutsToAdd.length === 0) return [];
     // Seed the undo stack so importing into an empty project is undoable too.
-    if (historyStore.isEmpty()) recordHistory();
+    seedHistoryForBatch(historyStore, rawCuts.value);
 
     const added = cutsToAdd.map((cut) => ({
       id: uuid(),
