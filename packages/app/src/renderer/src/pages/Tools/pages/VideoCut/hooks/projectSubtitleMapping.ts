@@ -12,9 +12,16 @@ interface IdentifiedSegment {
   id: string;
 }
 
+interface ValidatedProjectSegment {
+  start: number;
+  end?: number;
+  name: string;
+  tags?: unknown;
+}
+
 
 export interface ValidatedProjectData {
-  cutSegments: Array<Record<string, any>>;
+  cutSegments: ValidatedProjectSegment[];
   subtitles: ProjectSubtitle[];
 }
 
@@ -35,13 +42,21 @@ export function validateProjectData(value: unknown): ValidatedProjectData {
     }
 
     const item = segment as Record<string, unknown>;
-    for (const key of ["start", "end"] as const) {
-      const time = item[key];
-      if (time !== undefined && (typeof time !== "number" || !Number.isFinite(time))) {
-        throw new Error(`Invalid LLC segment ${key}`);
-      }
+    if (typeof item.start !== "number" || !Number.isFinite(item.start)) {
+      throw new Error("Invalid LLC segment start");
     }
-    return item;
+    if (item.end !== undefined && (typeof item.end !== "number" || !Number.isFinite(item.end))) {
+      throw new Error("Invalid LLC segment end");
+    }
+    if (typeof item.name !== "string") {
+      throw new Error("Invalid LLC segment name");
+    }
+    return {
+      start: item.start,
+      ...(typeof item.end === "number" ? { end: item.end } : {}),
+      name: item.name,
+      ...(item.tags !== undefined ? { tags: item.tags } : {}),
+    };
   });
 
   const rawSubtitles = project.subtitles ?? [];
@@ -76,8 +91,8 @@ export function validateProjectData(value: unknown): ValidatedProjectData {
 
 /** Convert runtime subtitle links into stable LLC segment positions. */
 export function serializeProjectSubtitles<T extends IdentifiedSegment>(
-  subtitles: SegmentSubtitle[],
-  segments: T[],
+  subtitles: readonly SegmentSubtitle[],
+  segments: readonly T[],
 ): ProjectSubtitle[] {
   return subtitles.map(({ sourceId, content }) => {
     const index = sourceId === null ? -1 : segments.findIndex((segment) => segment.id === sourceId);
@@ -87,8 +102,8 @@ export function serializeProjectSubtitles<T extends IdentifiedSegment>(
 
 /** Restore LLC subtitle positions as runtime segment ID links. */
 export function restoreProjectSubtitles<T extends IdentifiedSegment>(
-  subtitles: ProjectSubtitle[],
-  segments: T[],
+  subtitles: readonly ProjectSubtitle[],
+  segments: readonly T[],
 ): SegmentSubtitle[] {
   return subtitles.map(({ index, content }) => {
     const segment = index !== null && Number.isInteger(index) && index >= 0 ? segments[index] : undefined;
