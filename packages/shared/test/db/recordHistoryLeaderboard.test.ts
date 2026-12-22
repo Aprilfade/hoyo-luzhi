@@ -99,6 +99,7 @@ describe("RecordHistoryModel.getStreamerLeaderboard", () => {
   it("uses a half-open time range and supports metric ordering and pagination", () => {
     insertRecord({ streamerId: 1, liveId: "before", start: 999, duration: 500, danma: 500 });
     insertRecord({ streamerId: 1, liveId: "inside", start: 1_000, duration: 10, danma: 10 });
+    insertRecord({ streamerId: 2, liveId: "inside-b", start: 1_500, duration: 20, danma: 30 });
     insertRecord({ streamerId: 2, liveId: "at-end", start: 2_000, duration: 100, danma: 100 });
 
     const result = model.getStreamerLeaderboard({
@@ -109,12 +110,24 @@ describe("RecordHistoryModel.getStreamerLeaderboard", () => {
       orderBy: "totalDanmaNum",
     });
 
-    expect(result.total).toBe(1);
+    expect(result.total).toBe(2);
     expect(result.data).toHaveLength(1);
     expect(result.data[0]).toMatchObject({
-      streamerId: 1,
+      streamerId: 2,
       sessionCount: 1,
       clipCount: 1,
+      totalDanmaNum: 30,
+    });
+
+    const secondPage = model.getStreamerLeaderboard({
+      page: 2,
+      pageSize: 1,
+      startTime: 1_000,
+      endTime: 2_000,
+      orderBy: "totalDanmaNum",
+    });
+    expect(secondPage.data[0]).toMatchObject({
+      streamerId: 1,
       totalDanmaNum: 10,
     });
   });
