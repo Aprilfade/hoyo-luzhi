@@ -64,6 +64,20 @@ Assert-Equal (ConvertTo-GpuTimestampUtc "") $null "Empty NVIDIA timestamp parsin
 $item = [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z" }
 Add-GpuTelemetryToSamples @($item) $rows "test.csv"
 Assert-Equal $item.gpuTelemetry.sampleCount 2 "Sample telemetry attachment"
+Assert-Equal $item.gpuTelemetryAttribution.scope "whole-gpu-task-window" "GPU telemetry attribution scope"
+Assert-Equal $item.gpuTelemetryAttribution.sharedAcrossWorkers $false "Serial task GPU attribution"
+Assert-Equal $item.gpuTelemetryAttribution.perWorkerGpuAttributionAvailable $false "No false per-worker GPU attribution"
+
+$parallelItem = [pscustomobject]@{
+  startedAtIso = "2026-12-23T09:00:00Z"
+  finishedAtIso = "2026-12-23T09:00:01Z"
+  actualWorkerCount = 4
+  workerLimit = 4
+}
+Add-GpuTelemetryToSamples @($parallelItem) $rows "test.csv" 250
+Assert-Equal $parallelItem.gpuTelemetryAttribution.sharedAcrossWorkers $true "Parallel workers share whole-GPU telemetry"
+Assert-Equal $parallelItem.gpuTelemetryAttribution.actualWorkerCount 4 "Actual worker count attribution metadata"
+Assert-Equal $parallelItem.gpuTelemetryAttribution.perWorkerGpuAttributionAvailable $false "Parallel GPU data is not per-worker"
 
 $coverageRows = @()
 foreach ($ms in @(0, 250, 500, 750, 1000)) {
