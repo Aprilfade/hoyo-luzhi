@@ -17,7 +17,8 @@ const itemCount = Math.max(100, Number(process.env.DANMU_XML_BENCH_COUNT ?? 10_0
 const rawPayloadBytes = Math.max(0, Number(process.env.DANMU_XML_BENCH_RAW_BYTES ?? 128));
 const iterations = Math.max(1, Number(process.env.DANMU_XML_BENCH_ITERATIONS ?? 5));
 const rawPayload = "x".repeat(rawPayloadBytes);
-const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;\nconst reportPath = process.env.DANMU_XML_BENCH_REPORT_PATH;
+const rustEnginePath = process.env.DANMU_RUST_ENGINE_PATH;
+const reportPath = process.env.DANMU_XML_BENCH_REPORT_PATH;
 const parser = new XMLParser({
   ignoreAttributes: ["raw"],
   parseTagValue: false,
@@ -29,7 +30,8 @@ let singleLinePath = "";
 let multiLinePath = "";
 let xml = "";
 let parsed: Awaited<ReturnType<typeof parseXmlObj>>;
-let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];\nlet benchmarkEnvironment: Record<string, unknown> = {};\nconst benchmarkResults: Record<string, unknown>[] = [];\nlet finalMemory: ReturnType<typeof memorySnapshot> | undefined;
+let events: { sourceType: "danmu" | "sc" | "guard" | "gift"; item: Record<string, any> }[] = [];
+let benchmarkEnvironment: Record<string, unknown> = {};\nconst benchmarkResults: Record<string, unknown>[] = [];\nlet finalMemory: ReturnType<typeof memorySnapshot> | undefined;
 
 const writeChunk = async (stream: ReturnType<typeof createWriteStream>, chunk: string) => {
   if (!stream.write(chunk)) await once(stream, "drain");
@@ -299,12 +301,15 @@ describe.skipIf(!process.argv.some((arg) => arg.endsWith("danmuXml.test.ts")) )(
 
     for (const [name, operation] of cases) {
       it(`profiles: ${name}`, async () => {
-        const result = await measure(name, operation);\n        benchmarkResults.push(result);\n        console.info("[danmu-xml-profile] result", result);
+        const result = await measure(name, operation);
+        benchmarkResults.push(result);
+        console.info("[danmu-xml-profile] result", result);
       });
     }
 
     it("reports final memory snapshot", () => {
-      finalMemory = memorySnapshot();\n      console.info("[danmu-xml-profile] memory after measurements", finalMemory);
+      finalMemory = memorySnapshot();
+      console.info("[danmu-xml-profile] memory after measurements", finalMemory);
     });
   },
 );
