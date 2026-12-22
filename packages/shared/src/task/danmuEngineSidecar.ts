@@ -285,7 +285,9 @@ export class RestartingDanmuSidecar {
         });
       } catch (error) {
         const processExited = error instanceof SidecarProcessExitError;
-        if (!processExited || retriesRemaining === 0 || deliveredEvent) {
+        // Closing the manager is terminal: never resurrect a child process for
+        // requests that were still in flight when close() began.
+        if (this.closed || !processExited || retriesRemaining === 0 || deliveredEvent) {
           if (this.client === client && processExited) this.client = undefined;
           throw error;
         }
