@@ -233,7 +233,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         throw new Error("BILI_E2E benchmark requires video, ASS, output, FFmpeg and FFprobe paths");
       }
 
-      const configuredWorkerCounts = (process.env.BILI_E2E_WORKER_COUNTS ?? "2,3,4,6")
+      const configuredWorkerCounts = (process.env.BILI_E2E_WORKER_COUNTS ?? "2,4,6,8")
         .split(",")
         .map((value) => Number(value.trim()))
         .filter((value) => Number.isInteger(value) && value >= 2 && value <= 32);
