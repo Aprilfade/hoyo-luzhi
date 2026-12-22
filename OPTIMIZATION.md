@@ -305,7 +305,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
 
 ### 目标硬件范围：NVIDIA GeForce RTX 4060 Laptop GPU（8GB）
 
-本项目当前弹幕压制性能优化只针对 NVIDIA GeForce RTX 4060 Laptop GPU、8GB 显存，不扩展 AMD/Intel GPU 或其他 NVIDIA 型号的调优矩阵。基准脚本会通过 `nvidia-smi` 校验 GPU 型号及约 8GB 显存，避免在不匹配的设备上生成误导性数据；报告同时记录驱动、显存总量/占用、GPU 利用率和功耗快照；基准运行期间每秒采样 GPU 利用率、显存占用、功耗、核心频率和温度，并将汇总写入报告、原始采样保留为 CSV。
+本项目当前弹幕压制性能优化只针对 NVIDIA GeForce RTX 4060 Laptop GPU、8GB 显存，不扩展 AMD/Intel GPU 或其他 NVIDIA 型号的调优矩阵。基准脚本会通过 `nvidia-smi` 校验 GPU 型号及约 8GB 显存，避免在不匹配的设备上生成误导性数据；报告同时记录驱动、显存总量/占用、GPU 利用率和功耗快照；基准运行期间每秒采样 GPU 利用率、显存占用、功耗、核心频率和温度，并将汇总写入报告、原始采样保留为 CSV；同时记录 WMI 识别到的电脑型号、BIOS、活动电源计划和显示适配器/分辨率，便于识别 Turbo/电源计划变化及 Parsec 等虚拟显示环境。
 
 Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是已观察到的实际并行分片上限；10 是规划器饱和探针，用于检查提高 worker limit 是否改变分片边界/调度结果，不代表预期会启动 10 个 Worker。2/4/6 路用于观察扩展曲线和资源争用，不预设 Worker 越多越快。所有策略仍使用同一编码参数和素材进行对照。当前测试采用 H.264 NVENC；不为其他 GPU 厂商增加兼容分支或额外调参工作。
 
