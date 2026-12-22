@@ -425,6 +425,29 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 
 这项改动的预期收益是把原先相加的等待时间压缩为接近最慢单项的耗时。是否在 RTX 4060 Laptop 实机上取得净收益，必须用 schema v8 的 `launchPreparationElapsedMs` 对照验证；并发 I/O 也可能受到磁盘争用影响，因此不提前宣称具体加速比例。
 
+### P0 补充：ASS 负载分析器真实素材微基准
+
+新增手动命令 `pnpm --filter @biliLive-tools/shared run benchmark:ass-workload`，直接测量应用实际导出的 `analyzeAssWorkload`，不经过 FFmpeg 或视频编码。
+
+Windows PowerShell 示例（先确保私有素材仓库已执行 Git LFS pull）：
+
+```powershell
+$env:ASS_BENCH_FIXTURES = "..\\biliLive-test-fixtures\\video-burn\\normal\\normal-1080p.ass;..\\biliLive-test-fixtures\\video-burn\\dense\\dense-1080p.ass"
+$env:ASS_BENCH_WARMUPS = "2"
+$env:ASS_BENCH_ITERATIONS = "7"
+pnpm --filter @biliLive-tools/shared run benchmark:ass-workload
+Remove-Item Env:ASS_BENCH_FIXTURES, Env:ASS_BENCH_WARMUPS, Env:ASS_BENCH_ITERATIONS
+```
+
+也支持单文件变量 `ASS_BENCH_FIXTURE`。报告只输出文件 basename、字节数、Dialogue 数、解析耗时统计及进程内存快照，不输出 ASS 内容、弹幕文本或完整本机路径。
+
+测量口径：
+- 文件读取耗时单独记录；解析计时只包围同步的 `analyzeAssWorkload` 调用。
+- 默认预热 2 次、正式测量 7 次；至少执行 3 次正式测量。
+- 输出中位数、P95、最小/最大值，以及测量前后的 heap/RSS 差值。
+- heap/RSS 差值是测量窗口前后快照，不是分配总量或峰值内存；若使用 `node --expose-gc` 启动测试，报告会标记显式 GC 可用。
+- 此微基准只量化 ASS 解析/负载分析，不等于完整任务启动或视频压制速度；完整 E2E 仍需使用现有 schema v8 基准。
+
 ### P0 补充：ASS Dialogue 解析减少临时数组
 
 负载分析器此前将整份 ASS 文本先移除 BOM、再按换行拆成完整行数组；每条 Dialogue 又通过 `split(",")` 创建字段数组，即使实际只需要 Start、End 和 Text 三列。这会在高密度、大型 ASS 上产生大量短命数组和字段字符串。
