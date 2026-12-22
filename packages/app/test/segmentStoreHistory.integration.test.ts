@@ -1,0 +1,73 @@
+import { createPinia, setActivePinia } from "pinia";
+import { beforeEach, describe, expect, it } from "vitest";
+import { useSegmentStore } from "../src/renderer/src/stores";
+import { useSubtitles } from "../src/renderer/src/stores/subtitles";
+
+describe("segment and subtitle store history integration", () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+  });
+
+  it("undoes and redoes subtitle edits as part of the segment history", () => {
+    const segments = useSegmentStore();
+    const subtitles = useSubtitles();
+    segments.init([{ start: 0, end: 10, name: "A", checked: true }]);
+
+    const segmentId = segments.rawCuts[0].id;
+    subtitles.setForSegment(segmentId, "subtitle A");
+
+    segments.undo();
+    expect(subtitles.getBySourceId(segmentId)).toHaveLength(0);
+
+    segments.redo();
+    expect(subtitles.getBySourceId(segmentId).map((item) => item.content)).toEqual(["subtitle A"]);
+  });
+
+  it("restores deleted segment subtitles on undo and removes them again on redo", () => {
+    const segments = useSegmentStore();
+    const subtitles = useSubtitles();
+    segments.init([
+      { start: 0, end: 10, name: "A", checked: true },
+      { start: 10, end: 20, name: "B", checked: true },
+    ]);
+
+    const deletedId = segments.rawCuts[1].id;
+    subtitles.setForSegment(deletedId, "subtitle B");
+    segments.removeSegment(deletedId);
+
+    segments.undo();
+    expect(segments.rawCuts.some((item) => item.id === deletedId)).toBe(true);
+    expect(subtitles.getBySourceId(deletedId).map((item) => item.content)).toEqual(["subtitle B"]);
+
+    segments.redo();
+    expect(segments.rawCuts.some((item) => item.id === deletedId)).toBe(false);
+    expect(subtitles.getBySourceId(deletedId)).toHaveLength(0);
+  });
+
+  it("restores both subtitle links when undoing a forward merge", () => {
+    const segments = useSegmentStore();
+    const subtitles = useSubtitles();
+    segments.init([
+      { start: 0, end: 10, name: "A", checked: true },
+      { start: 10, end: 20, name: "B", checked: true },
+    ]);
+
+    const firstId = segments.rawCuts[0].id;
+    const secondId = segments.rawCuts[1].id;
+    subtitles.setForSegment(firstId, "subtitle A");
+    subtitles.setForSegment(secondId, "subtitle B");
+
+    expect(segments.mergeForward(secondId)).toBe(true);
+    expect(subtitles.getBySourceId(secondId)).toHaveLength(0);
+    expect(subtitles.getBySourceId(firstId)[0].content).toContain("subtitle B");
+
+    segments.undo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId, secondId]);
+    expect(subtitles.getBySourceId(firstId)[0].content).toBe("subtitle A");
+    expect(subtitles.getBySourceId(secondId)[0].content).toBe("subtitle B");
+
+    segments.redo();
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId]);
+    expect(subtitles.getBySourceId(firstId)[0].content).toContain("subtitle B");
+  });
+});
