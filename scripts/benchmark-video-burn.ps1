@@ -201,7 +201,7 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
-      [void](Assert-BenchmarkReportCompleteness $result 3)
+      [void](Assert-BenchmarkReportCompleteness $result 3 @($WorkerCounts.Split(",") | ForEach-Object { [int]$_.Trim() }))
       $result | Add-Member -NotePropertyName benchmarkContext -NotePropertyValue ([ordered]@{
         case = $caseName
         runMode = $runMode
