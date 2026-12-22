@@ -334,4 +334,10 @@ Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是�
 - 报告新增 `benchmarkTuning`，记录两项实验输入，避免不同参数的报告被误合并比较。
 - 参数仅由手动 E2E 测试传入 `mergeAssMp4` 的 benchmark/testing override；未设置时生产路径仍固定最小分段 3 秒，线程分配规则不变。
 
-建议在同一台 RTX 4060 Laptop、同一电源/显示/FFmpeg/素材条件下，先固定 encoderThreads=6，依次运行 min segment 3/6/10/15 秒；每组保留 1 次预热 + 3 次正式测量。随后选出表现较好的分段时长，再对 encoderThreads=2/4/6/8 做小范围复核。每组都必须检查实际 worker 数、SSIM、帧数/时长、输出体积和遥测可靠性；只有真实 GPU 报告才能形成性能结论。
+PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生成独立报告：
+
+```powershell
+.\\scripts\\benchmark-video-burn.ps1 -FixtureRoot <fixture-repo> -FfmpegPath <ffmpeg.exe> -FfprobePath <ffprobe.exe> -Case dense -MinSegmentSeconds 6 -EncoderThreads 6
+```
+
+其中 `-MinSegmentSeconds` 范围 1–60，`-EncoderThreads` 范围 1–16；报告会再次核对实际写入的 tuning 值，避免参数没有传入测试却误收结果。建议在同一台 RTX 4060 Laptop、同一电源/显示/FFmpeg/素材条件下，先固定 encoderThreads=6，依次运行 min segment 3/6/10/15 秒；每组保留 1 次预热 + 3 次正式测量。随后选出表现较好的分段时长，再对 encoderThreads=2/4/6/8 做小范围复核。每组都必须检查实际 worker 数、SSIM、帧数/时长、输出体积和遥测可靠性；只有真实 GPU 报告才能形成性能结论。
