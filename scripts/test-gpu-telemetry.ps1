@@ -357,6 +357,46 @@ $schemaV6Report = [pscustomobject]@{
   workloadBalanced = [pscustomobject]@{ "4" = $completeTier }
 }
 Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV6Report 3 @(4)) $true "Schema v6 report accepted"
+$phaseTimings = @(
+  @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z"; elapsedMs = 800 },
+  @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:01Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 200 }
+)
+$schemaV7Samples = @(
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings }
+)
+$schemaV7Tier = [pscustomobject]@{
+  samples = $schemaV7Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = @{
+    "worker-batch" = @{ medianMs = 800 }
+    concat = @{ medianMs = 200 }
+  }
+}
+$schemaV7Report = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $schemaV7Tier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV7Report 3 @(4)) $true "Schema v7 report with phase timings accepted"
+
+$missingPhaseTier = [pscustomobject]@{
+  samples = @($schemaV7Samples[0], $schemaV7Samples[1], [pscustomobject]@{
+    startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
+    phaseTimings = @($phaseTimings[0])
+  })
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+}
+$missingPhaseReport = [pscustomobject]@{
+  schemaVersion = 7
+  parallel = [pscustomobject]@{ "4" = $missingPhaseTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV7Tier }
+}
+$missingPhaseRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $missingPhaseReport 3 @(4)) } catch { $missingPhaseRejected = $true }
+Assert-Equal $missingPhaseRejected $true "Schema v7 report missing a phase is rejected"
 
 $missingSsimTier = [pscustomobject]@{ samples = $completeSamples; qualityComparison = @{} }
 $missingSsimReport = [pscustomobject]@{
