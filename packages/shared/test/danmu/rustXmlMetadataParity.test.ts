@@ -62,6 +62,13 @@ describe("Rust recorder metadata shared compatibility fixture", () => {
     expect(matchUser(xml)).toBe("child-user");
   });
 
+  it("preserves legacy platform detection precedence", () => {
+    expect(matchPlatform('<i><BililiveRecorder version="2.1.0"/></i>')).toBe("unknown");
+    expect(
+      matchPlatform("<i><platform>twitch</platform><BililiveRecorderRecordInfo/></i>"),
+    ).toBe("Bilibili");
+  });
+
   it("preserves the legacy plain-text video comment aliases", () => {
     const content = [
       "录制时间: 2024-11-06T15:14:02.000Z",
