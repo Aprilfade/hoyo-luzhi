@@ -244,3 +244,36 @@ fn persistent_server_handles_multiple_requests_errors_and_streams_without_restar
     assert_eq!(records.last().unwrap()["requestId"], "stop");
     assert_eq!(records.last().unwrap()["result"]["stopped"], true);
 }
+
+
+#[test]
+fn persistent_server_drains_oversized_request_and_keeps_serving() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_danmu-engine"))
+        .arg("--server")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("start persistent danmu-engine server");
+
+    let input = child.stdin.as_mut().unwrap();
+    let oversized = format!(r#"{{"requestId":"large","operation":"genDanmuArgs","payload":"{}"}}"#, "x".repeat(8 * 1024 * 1024));
+    writeln!(input, "{oversized}").unwrap();
+    writeln!(input, r#"{{"requestId":"after-large","operation":"genDanmuArgs","fontsize":41}}"#).unwrap();
+    writeln!(input, r#"{{"requestId":"stop","operation":"shutdown"}}"#).unwrap();
+    drop(child.stdin.take());
+
+    let output = child.wait_with_output().expect("wait for persistent server");
+    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    let records: Vec<serde_json::Value> = String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+
+    assert_eq!(records[0]["type"], "error");
+    assert_eq!(records[0]["error"], "request exceeds 8 MiB limit");
+    assert_eq!(records[1]["requestId"], "after-large");
+    assert_eq!(records[1]["result"]["args"], serde_json::json!(["--fontsize 41"]));
+    assert_eq!(records[2]["requestId"], "stop");
+}
