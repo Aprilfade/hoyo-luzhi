@@ -26,6 +26,9 @@ fn danmaku_arguments_match_shared_typescript_golden_fixtures() {
         if let Some(expected_fontsize) = case.get("effectiveFontsize").and_then(Value::as_i64) {
             assert_eq!(config["fontsize"].as_i64(), Some(expected_fontsize), "fixture: {name}");
         }
+        if let Some(expected_params) = case.get("effectiveFontSizeResponsiveParams") {
+            assert_eq!(&config["fontSizeResponsiveParams"], expected_params, "fixture: {name}");
+        }
     }
 }
 
