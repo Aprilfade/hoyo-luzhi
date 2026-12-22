@@ -110,3 +110,14 @@ The next stages are:
 4. run old/new differential tests before enabling the Rust path by default.
 
 This keeps the migration reversible and avoids breaking existing users' presets.
+
+
+## XML event structure compatibility guard
+
+The streaming visitor enables closing-tag name validation. It currently rejects
+nested child elements inside a recorder event instead of flattening their text
+into `#text`, because that would silently differ from fast-xml-parser's nested
+object representation. This is intentional fail-closed behavior: if a real
+recorder fixture contains nested markup, extend the visitor and shared parity
+fixtures before considering it supported. The TypeScript production parser is
+unchanged.
