@@ -48,3 +48,6 @@ DANMU_XML_BENCH_COUNT=50000 DANMU_XML_BENCH_RAW_BYTES=512 DANMU_XML_BENCH_ITERAT
 ## 后续实验
 
 现有 `fast-xml-parser` 接口接收完整字符串，因此当前大文件分支虽然逐行读取，却仍会把所有行拼成一个完整字符串再解析。下一步可将本基准作为基线，对比真正支持流式输入的解析器或 SAX 事件处理方式；在覆盖 XML 声明、metadata、属性、文本、空元素和异常文件等兼容性用例前，不替换生产解析路径。
+
+
+端到端对照：新增 TypeScript 旧路径（文件读取 + raw 属性剥离 + `parseXmlObj()`）整体测量，与 Rust Sidecar（进程启动 + 文件读取 + XML visitor + NDJSON 序列化/IPC）对照。两者代表可集成路径成本，不应解释为纯解析器速度比。
