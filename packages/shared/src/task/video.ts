@@ -804,6 +804,16 @@ export const genMergeAssMp4Command = async (
     command.inputOptions(`-to ${ffmpegOptions.to}`);
   }
 
+  // CUDA 解码后仍需交给 libass 等软件滤镜时，只启用硬件解码，不设置
+  // hwaccel_output_format=cuda，让 FFmpeg 将解码帧下载到系统内存供软件滤镜处理。
+  if (
+    complexFilter.getFilters().length > 0 &&
+    ffmpegOptions.decode &&
+    getHardwareAcceleration(ffmpegOptions.encoder) === "nvenc"
+  ) {
+    command.inputOptions("-hwaccel cuda");
+  }
+
   // 如果不存在滤镜，但存在硬件编码，添加硬件解码
   if (!complexFilter.getFilters().length && ffmpegOptions.decode) {
     const hardware = getHardwareAcceleration(ffmpegOptions.encoder);
@@ -1099,6 +1109,9 @@ async function prepareParallelBurn(
     ];
     if (start > 0.0005) args.push("-ss", start.toFixed(3));
     if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+    // Match the serial experiment: NVDEC decodes, then frames are downloaded
+    // for the software subtitles filter (no hwaccel_output_format=cuda).
+    if (ffmpegOptions.decode && hardware === "nvenc") args.push("-hwaccel", "cuda");
     args.push("-i", videoAbs);
     if (hotAbs) args.push("-i", hotAbs);
 
