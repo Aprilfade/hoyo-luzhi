@@ -238,7 +238,9 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
     $null -ne $_.timestampUtc -and
     ($null -eq $windowStart -or $_.timestampUtc -ge $windowStart) -and
     ($null -eq $windowEnd -or $_.timestampUtc -le $windowEnd)
-  } | Sort-Object timestampUtc)
+  })
+  # Preserve input order while deduplicating: sorting equal timestamps first can reorder
+  # observations and make the retained sample nondeterministic.
   # Keep one observation per timestamp so duplicate nvidia-smi rows cannot overweight a sample.
   $uniqueSelected = New-Object 'System.Collections.Generic.List[object]'
   $seenTimestamps = New-Object 'System.Collections.Generic.HashSet[long]'
@@ -247,7 +249,7 @@ function Get-GpuTelemetrySummary($Rows, [string]$CsvName, [string]$StartedAtIso 
       $uniqueSelected.Add($row)
     }
   }
-  $selected = @($uniqueSelected.ToArray())
+  $selected = @($uniqueSelected.ToArray() | Sort-Object timestampUtc)
   $duplicateCount = $rawSelected.Count - $selected.Count
   $summaryStatus = if ($selected.Count -gt 0) { "available" } else { "no-samples" }
   $summaryStartedAt = if ($StartedAtIso) { $StartedAtIso } else { $null }
