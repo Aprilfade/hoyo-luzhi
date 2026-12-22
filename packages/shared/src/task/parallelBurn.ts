@@ -564,18 +564,43 @@ export function planParallelSegmentsByWorkload(
   for (let boundary = 1; boundary < segmentCount; boundary++) {
     const remainingSegments = segmentCount - boundary;
     const targetWork = (totalWork * boundary) / segmentCount;
-    const minIndex = previousIndex + 1;
+    const previousStart = starts[starts.length - 1];
     const maxIndex = candidates.length - remainingSegments;
+
+    // Restrict the candidate range by the minimum segment duration using a
+    // lower-bound search over sorted keyframes.
+    let low = previousIndex + 1;
+    let high = maxIndex + 1;
+    const earliestAllowed = previousStart + minSegmentDuration - EPSILON;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (candidates[middle] < earliestAllowed) low = middle + 1;
+      else high = middle;
+    }
+    const minIndex = low;
+    if (minIndex > maxIndex) return uniformPlan;
+
+    // workAt() is monotonic because workload windows are non-overlapping and
+    // their rates are non-negative. Find the first keyframe at/above target
+    // work, then compare it with its predecessor. This replaces a full scan
+    // of every remaining keyframe for each of the (at most 10) boundaries.
+    low = minIndex;
+    high = maxIndex + 1;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (workAt(candidates[middle]) < targetWork) low = middle + 1;
+      else high = middle;
+    }
+
+    const upperIndex = low;
     let bestIndex = -1;
     let bestDistance = Number.POSITIVE_INFINITY;
-
-    for (let index = minIndex; index <= maxIndex; index++) {
+    for (const index of [upperIndex - 1, upperIndex]) {
+      if (index < minIndex || index > maxIndex) continue;
       const candidate = candidates[index];
-      const remainingDuration = duration - candidate;
-      if (candidate - starts[starts.length - 1] + EPSILON < minSegmentDuration) continue;
-      if (remainingDuration + EPSILON < remainingSegments * minSegmentDuration) continue;
+      if (duration - candidate + EPSILON < remainingSegments * minSegmentDuration) continue;
       const distance = Math.abs(workAt(candidate) - targetWork);
-      if (distance < bestDistance - EPSILON) {
+      if (distance < bestDistance - EPSILON || (Math.abs(distance - bestDistance) <= EPSILON && index < bestIndex)) {
         bestDistance = distance;
         bestIndex = index;
       }
