@@ -14,7 +14,7 @@ import {
   douyuApi,
 } from "@renderer/apis";
 import { deepRaw } from "@renderer/utils";
-import { useSubtitles } from "./subtitles";
+import { useSubtitles, type SubtitleItem } from "./subtitles";
 import { useHistoryStore, reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch } from "./segmentHistory";
 
 import type { Task } from "@renderer/types";
@@ -402,6 +402,11 @@ type SegmentEventCallback = (data: {
   id?: string;
 }) => void;
 
+interface SegmentHistorySnapshot {
+  segments: Segment[];
+  subtitles: SubtitleItem[];
+}
+
 export const useSegmentStore = defineStore("segment", () => {
   const duration = ref(0);
   const selectCutId = ref<string | null>(null);
@@ -417,7 +422,7 @@ export const useSegmentStore = defineStore("segment", () => {
       });
     }),
   );
-  const historyStore = useHistoryStore<Segment[]>({ limit: 30 });
+  const historyStore = useHistoryStore<SegmentHistorySnapshot>({ limit: 30 });
   const subtitleStore = useSubtitles();
 
   const index = ref(0);
@@ -445,15 +450,22 @@ export const useSegmentStore = defineStore("segment", () => {
     });
   };
 
+  const getHistorySnapshot = (): SegmentHistorySnapshot => ({
+    segments: rawCuts.value,
+    subtitles: subtitleStore.items,
+  });
   const recordHistory = () => {
-    historyStore.add(rawCuts.value);
+    historyStore.add(getHistorySnapshot());
   };
   const clearHistory = () => {
     historyStore.clear();
   };
   const undo = () => {
     if (!historyStore.undo()) return;
-    rawCuts.value = historyStore.state.value || [];
+    const snapshot = historyStore.state.value;
+    if (!snapshot) return;
+    rawCuts.value = snapshot.segments;
+    subtitleStore.replaceAll(snapshot.subtitles);
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
@@ -463,7 +475,10 @@ export const useSegmentStore = defineStore("segment", () => {
   };
   const redo = () => {
     if (!historyStore.redo()) return;
-    rawCuts.value = historyStore.state.value || [];
+    const snapshot = historyStore.state.value;
+    if (!snapshot) return;
+    rawCuts.value = snapshot.segments;
+    subtitleStore.replaceAll(snapshot.subtitles);
     selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
@@ -484,7 +499,10 @@ export const useSegmentStore = defineStore("segment", () => {
     selectCutId.value = id;
   };
 
-  const init = (segments: Omit<Segment, "id" | "index" | "loading">[]) => {
+  const init = (
+    segments: Omit<Segment, "id" | "index" | "loading">[],
+    subtitles?: Array<Omit<SubtitleItem, "id"> | SubtitleItem>,
+  ) => {
     const loadedSegments: Segment[] = segments.map((segment) => ({
       id: uuid(),
       ...segment,
@@ -501,10 +519,13 @@ export const useSegmentStore = defineStore("segment", () => {
     index.value = loadedSegments.length;
     selectCutId.value = loadedSegments[loadedSegments.length - 1]?.id ?? null;
 
+    if (subtitles) {
+      subtitleStore.replaceAll(subtitles);
+    }
+
     // Project loading is a replacement, not a sequence of user edits.
-    // Keep one complete baseline so the next batch import can undo back to
-    // the loaded project rather than to a partially initialized snapshot.
-    resetHistoryForProjectLoad(historyStore, rawCuts.value);
+    // The baseline includes both segments and their subtitle associations.
+    resetHistoryForProjectLoad(historyStore, getHistorySnapshot());
 
     emit("clear");
     loadedSegments.forEach((segment) => emit("add", { segment }));
@@ -526,7 +547,7 @@ export const useSegmentStore = defineStore("segment", () => {
   const addSegments = (cutsToAdd: Omit<Segment, "id" | "index" | "loading">[]) => {
     if (cutsToAdd.length === 0) return [];
     // Seed the undo stack so importing into an empty project is undoable too.
-    seedHistoryForBatch(historyStore, rawCuts.value);
+    seedHistoryForBatch(historyStore, getHistorySnapshot());
 
     const added = cutsToAdd.map((cut) => ({
       id: uuid(),
