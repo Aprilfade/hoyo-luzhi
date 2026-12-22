@@ -4,7 +4,7 @@
 
 ## 运行
 
-在仓库根目录执行。脚本会先编译 shared 包及其 workspace 运行时依赖，再运行剖析；生成的 `lib/` 目录是本地构建产物，不会作为源码提交：
+在仓库根目录执行。测试由 Vitest 加载 TypeScript 源码，不需要先构建 workspace 运行时依赖：
 
 ```bash
 pnpm --filter @biliLive-tools/shared run benchmark:danmu-xml
@@ -36,7 +36,7 @@ DANMU_XML_BENCH_COUNT=50000 DANMU_XML_BENCH_RAW_BYTES=512 DANMU_XML_BENCH_ITERAT
 - `processXmlItems()`：默认分桶，以及自定义 filter 的处理成本。
 - `generateMergedXmlContent()`：自定义过滤后的 XML 重新序列化成本。
 
-准备阶段会输出合成输入字节数、各类记录数和当前 heap/RSS 快照。每个阶段预热一次，随后按配置重复测量并输出中位数、最小值和最大值；同时记录 Node 版本、平台、输入大小和 heap/RSS 快照。
+准备阶段会输出合成输入字节数、各类记录数、Node 版本、平台及 heap/RSS 快照。每个阶段预热一次，随后按配置重复测量并输出中位数、最小值和最大值。
 
 ## 限制
 
