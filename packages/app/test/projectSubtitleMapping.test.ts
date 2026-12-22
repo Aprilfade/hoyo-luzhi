@@ -96,6 +96,42 @@ describe("LLC subtitle link mapping", () => {
 
 
 describe("LLC project payload validation", () => {
+  it("round-trips an LLC payload with segment and global subtitles", () => {
+    const runtimeSegments = [
+      { id: "runtime-a", start: 0, end: 10, name: "A" },
+      { id: "runtime-b", start: 10, end: 20, name: "B" },
+    ];
+    const runtimeSubtitles = [
+      { sourceId: "runtime-b", content: "subtitle B" },
+      { sourceId: "runtime-a", content: "subtitle A" },
+      { sourceId: null, content: "global subtitle" },
+    ];
+
+    const serialized = {
+      version: 1,
+      cutSegments: runtimeSegments.map(({ start, end, name }) => ({ start, end, name })),
+      subtitles: serializeProjectSubtitles(runtimeSubtitles, runtimeSegments),
+    };
+    const validated = validateProjectData(JSON.parse(JSON.stringify(serialized)));
+    const restoredSegments = validated.cutSegments.map((segment, index) => ({
+      ...segment,
+      id: `reopened-${index}`,
+    }));
+
+    expect(restoreProjectSubtitles(validated.subtitles, restoredSegments)).toEqual([
+      { sourceId: "reopened-1", content: "subtitle B" },
+      { sourceId: "reopened-0", content: "subtitle A" },
+      { sourceId: null, content: "global subtitle" },
+    ]);
+  });
+
+  it("accepts an empty project payload without stale subtitle links", () => {
+    expect(validateProjectData({ version: 1, cutSegments: [], subtitles: [] })).toEqual({
+      cutSegments: [],
+      subtitles: [],
+    });
+  });
+
   it("accepts legacy version-one projects without a subtitles field", () => {
     expect(
       validateProjectData({
