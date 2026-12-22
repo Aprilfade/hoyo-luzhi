@@ -275,9 +275,9 @@ router.post("/readJson", async (ctx) => {
       return;
     }
 
-    // Read through the opened handle and cap bytes actually consumed. This
-    // also protects against a file growing after the initial stat() check.
-    const buffer = Buffer.allocUnsafe(maxBytes + 1);
+    // Allocate from the opened handle's size, plus one byte to detect growth
+    // after stat(). This keeps small JSON imports from reserving the full limit.
+    const buffer = Buffer.allocUnsafe(stat.size + 1);
     let bytesRead = 0;
     while (bytesRead < buffer.length) {
       const result = await fileHandle.read(
@@ -292,6 +292,11 @@ router.post("/readJson", async (ctx) => {
     if (bytesRead > maxBytes) {
       ctx.status = 413;
       ctx.body = "JSON 文件过大（上限 20 MB）";
+      return;
+    }
+    if (bytesRead !== stat.size) {
+      ctx.status = 409;
+      ctx.body = "读取期间文件发生变化，请重新选择文件";
       return;
     }
     ctx.body = buffer.toString("utf-8", 0, bytesRead);
