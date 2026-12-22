@@ -140,6 +140,15 @@ try {
         Write-Host ("  SSIM vs serial reference: {0:N6}" -f
           $worker.Value.qualityComparison.ssimAll)
       }
+      foreach ($worker in $result.workloadBalanced.PSObject.Properties) {
+        Write-Host ("{0} workers workload-balanced (actual {1}) median: {2:N0} ms; speedup: {3:N2}x" -f
+          $worker.Name,
+          $worker.Value.samples[0].actualWorkerCount,
+          $worker.Value.medianMs,
+          $worker.Value.speedupVsSerial)
+        Write-Host ("  SSIM vs serial reference: {0:N6}" -f
+          $worker.Value.qualityComparison.ssimAll)
+      }
     }
   }
 } finally {
