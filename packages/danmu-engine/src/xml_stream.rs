@@ -98,23 +98,19 @@ where
                     content.push_str(&decoded);
                 }
             }
-            Ok(Event::End(element)) => {
-                if let Some((tag, mut attributes, content, depth)) = active.as_mut() {
-                    if *depth == 1 {
-                        let finished_tag = tag.clone();
-                        let mut item = std::mem::take(attributes);
-                        let text = std::mem::take(content);
-                        if !text.trim().is_empty() {
-                            item.insert("#text".to_owned(), Value::String(text.trim().to_owned()));
+            Ok(Event::End(_element)) => {
+                if let Some((tag, attributes, content, depth)) = active.take() {
+                    if depth == 1 {
+                        let mut item = attributes;
+                        if !content.trim().is_empty() {
+                            item.insert("#text".to_owned(), Value::String(content.trim().to_owned()));
                         }
-                        counts.increment(&finished_tag);
-                        visitor(&finished_tag, Value::Object(item))?;
-                        active = None;
+                        counts.increment(&tag);
+                        visitor(&tag, Value::Object(item))?;
                     } else {
-                        *depth -= 1;
+                        active = Some((tag, attributes, content, depth - 1));
                     }
                 }
-                let _ = element;
             }
             Ok(Event::Eof) => break,
             Ok(_) => {}
