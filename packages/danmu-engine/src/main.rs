@@ -3,6 +3,80 @@ use serde_json::{json, Value};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 
+
+#[cfg(windows)]
+#[repr(C)]
+struct ProcessMemoryCountersEx {
+    cb: u32,
+    page_fault_count: u32,
+    peak_working_set_size: usize,
+    working_set_size: usize,
+    quota_peak_paged_pool_usage: usize,
+    quota_paged_pool_usage: usize,
+    quota_peak_non_paged_pool_usage: usize,
+    quota_non_paged_pool_usage: usize,
+    pagefile_usage: usize,
+    peak_pagefile_usage: usize,
+    private_usage: usize,
+}
+
+#[cfg(windows)]
+#[link(name = "Psapi")]
+extern "system" {
+    fn GetProcessMemoryInfo(
+        process: *mut std::ffi::c_void,
+        counters: *mut ProcessMemoryCountersEx,
+        size: u32,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+#[link(name = "Kernel32")]
+extern "system" {
+    fn GetCurrentProcess() -> *mut std::ffi::c_void;
+}
+
+#[cfg(windows)]
+fn current_process_memory() -> Option<Value> {
+    let mut counters = ProcessMemoryCountersEx {
+        cb: std::mem::size_of::<ProcessMemoryCountersEx>() as u32,
+        page_fault_count: 0,
+        peak_working_set_size: 0,
+        working_set_size: 0,
+        quota_peak_paged_pool_usage: 0,
+        quota_paged_pool_usage: 0,
+        quota_peak_non_paged_pool_usage: 0,
+        quota_non_paged_pool_usage: 0,
+        pagefile_usage: 0,
+        peak_pagefile_usage: 0,
+        private_usage: 0,
+    };
+
+    let success = unsafe {
+        GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut counters,
+            counters.cb,
+        )
+    };
+
+    if success == 0 {
+        return None;
+    }
+
+    Some(json!({
+        "workingSetBytes": counters.working_set_size,
+        "peakWorkingSetBytes": counters.peak_working_set_size,
+        "privateBytes": counters.private_usage,
+        "peakPrivateBytes": counters.peak_pagefile_usage
+    }))
+}
+
+#[cfg(not(windows))]
+fn current_process_memory() -> Option<Value> {
+    None
+}
+
 fn open_xml_input(request: &Value) -> File {
     let input_path = request.get("inputPath").and_then(Value::as_str);
     match input_path {
