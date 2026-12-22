@@ -192,6 +192,10 @@ Assert-Equal $runStats.reliabilityStatus "partial-telemetry" "Partial telemetry 
 Assert-Equal $runStats.elapsedMs.median 1200.0 "Repeated run elapsed median"
 Assert-Equal $runStats.elapsedMs.standardDeviation 1840.29 "Repeated run elapsed deviation"
 Assert-Equal $runStats.gpuAveragePowerW.median 70.0 "Repeated run GPU power median excludes low coverage"
+Assert-Equal $runStats.gpuAverageUtilizationPercent.median 55.0 "Repeated run GPU utilization median excludes low coverage"
+Assert-Equal $runStats.gpuPeakUtilizationPercent.median 75.0 "Repeated run GPU utilization peak median"
+Assert-Equal $runStats.gpuAverageGraphicsClockMHz.median 1850.0 "Repeated run graphics clock median"
+Assert-Equal $runStats.gpuAverageMemoryClockMHz.median 7100.0 "Repeated run memory clock median"
 Assert-Equal $runStats.gpuCoveragePercent.min 20.0 "Repeated run minimum GPU coverage"
 Assert-Equal $runStats.actualWorkerCount.max 8.0 "Actual worker count stats"
 $singleRunSample = [pscustomobject]@{ elapsedMs = 100; gpuTelemetryCoverage = @{ status = "available"; coveragePercent = 100 }; gpuTelemetry = @{} }
