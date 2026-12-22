@@ -240,7 +240,16 @@ integrationTest("does not replay a stream after an event was delivered before a 
       },
     )).rejects.toBeInstanceOf(SidecarProcessExitError);
 
+    // The child is killed from the first event callback. The pipe may
+    // already contain a few flushed records, but it must not complete the
+    // entire source stream or restart and replay the prefix.
     expect(events.length).toBeGreaterThanOrEqual(1);
+    expect(events.length).toBeLessThan(eventCount);
+    const deliveredTexts = events.map((event) =>
+      (event as { item?: { "#text"?: string } }).item?.["#text"],
+    );
+    expect(deliveredTexts[0]).toBe("event-0");
+    expect(new Set(deliveredTexts).size).toBe(deliveredTexts.length);
     expect(getClientCalls).toBe(1);
   } finally {
     await manager.close();

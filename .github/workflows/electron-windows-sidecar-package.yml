@@ -96,6 +96,68 @@ jobs:
           }
           Write-Host ("Verified packaged Windows x64 Rust sidecar: {0} bytes, PE machine 0x{1:X4}" -f $bytes.Length, $machine)
 
+      - name: Smoke-test packaged Rust sidecar protocol and shutdown
+        shell: pwsh
+        run: |
+          $sidecar = "packages/app/dist/win-unpacked/resources/app.asar.unpacked/resources/bin/danmu-engine.exe"
+          $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+          $startInfo.FileName = (Resolve-Path $sidecar).Path
+          $startInfo.Arguments = "--server"
+          $startInfo.UseShellExecute = $false
+          $startInfo.RedirectStandardInput = $true
+          $startInfo.RedirectStandardOutput = $true
+          $startInfo.RedirectStandardError = $true
+          $startInfo.CreateNoWindow = $true
+
+          $process = [System.Diagnostics.Process]::new()
+          $process.StartInfo = $startInfo
+          if (!$process.Start()) {
+            throw "Packaged Rust sidecar process failed to start"
+          }
+
+          try {
+            $process.StandardInput.WriteLine('{"operation":"genDanmuArgs","requestId":"package-smoke","fontsize":40}')
+            $process.StandardInput.Flush()
+            $responseTask = $process.StandardOutput.ReadLineAsync()
+            if (!$responseTask.Wait(10000)) {
+              throw "Packaged Rust sidecar did not answer the protocol smoke request within 10 seconds"
+            }
+            $response = $responseTask.Result | ConvertFrom-Json
+            if ($response.requestId -ne "package-smoke" -or $response.type -ne "result") {
+              throw "Packaged Rust sidecar returned an unexpected protocol response"
+            }
+            if (@($response.result.args) -notcontains "--fontsize 40") {
+              throw "Packaged Rust sidecar returned an unexpected genDanmuArgs result"
+            }
+
+            $process.StandardInput.WriteLine('{"operation":"shutdown","requestId":"package-shutdown"}')
+            $process.StandardInput.Flush()
+            $shutdownTask = $process.StandardOutput.ReadLineAsync()
+            if (!$shutdownTask.Wait(10000)) {
+              throw "Packaged Rust sidecar did not acknowledge graceful shutdown within 10 seconds"
+            }
+            $shutdown = $shutdownTask.Result | ConvertFrom-Json
+            if ($shutdown.requestId -ne "package-shutdown" -or $shutdown.type -ne "result" -or !$shutdown.result.stopped) {
+              throw "Packaged Rust sidecar returned an unexpected shutdown response"
+            }
+
+            $process.StandardInput.Close()
+            if (!$process.WaitForExit(10000)) {
+              throw "Packaged Rust sidecar did not exit after acknowledging shutdown"
+            }
+            if ($process.ExitCode -ne 0) {
+              throw "Packaged Rust sidecar exited with code $($process.ExitCode)"
+            }
+            Write-Host "Packaged Rust sidecar started, handled NDJSON request, acknowledged shutdown, and exited cleanly."
+          }
+          finally {
+            if (!$process.HasExited) {
+              $process.Kill()
+              $process.WaitForExit(5000) | Out-Null
+            }
+            $process.Dispose()
+          }
+
       - name: Upload Windows installer and ZIP
         uses: actions/upload-artifact@v4
         with:
