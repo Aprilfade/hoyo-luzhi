@@ -7,6 +7,12 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A branch with an open PR receives both push and pull_request events.
+# Use the PR head branch as the shared key so only the newest CI run consumes a Windows runner.
+concurrency:
+  group: ci-${{ github.event.pull_request.head.ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
