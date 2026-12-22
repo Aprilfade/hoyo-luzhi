@@ -671,3 +671,14 @@ $missingFrameSummary = Get-BenchmarkWorkerFrameSummary @(
 )
 Assert-Equal $missingFrameSummary.frameMetricsStatus "incomplete" "Missing worker frame timings must be explicit"
 Assert-Equal $missingFrameSummary.medianEncodedFramesPerRun $null "Missing frame totals must remain null"
+
+$invalidFrameSummary = Get-BenchmarkWorkerFrameSummary @(
+  [pscustomobject]@{
+    actualWorkerCount = 1
+    workerTimings = @(
+      [pscustomobject]@{ frameCount = [double]::PositiveInfinity; sourceDurationSeconds = 10 }
+    )
+  }
+)
+Assert-Equal $invalidFrameSummary.frameMetricsStatus "incomplete" "Non-finite frame counts must be rejected"
+Assert-Equal $invalidFrameSummary.medianWorkerFramesPerSecond $null "Invalid frame rates must remain null"
