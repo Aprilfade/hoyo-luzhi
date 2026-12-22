@@ -1,0 +1,71 @@
+name: Rust sidecar builds
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packages/danmu-engine/**"
+      - ".github/workflows/rust-sidecar.yml"
+  push:
+    branches:
+      - "feat/rust-danmu-engine-phase1"
+    paths:
+      - "packages/danmu-engine/**"
+      - ".github/workflows/rust-sidecar.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-sidecar:
+    name: Build ${{ matrix.label }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            os: windows-latest
+            binary: packages/danmu-engine/target/release/danmu-engine.exe
+            artifact: danmu-engine-windows-x64
+          - label: Linux x64
+            os: ubuntu-latest
+            binary: packages/danmu-engine/target/release/danmu-engine
+            artifact: danmu-engine-linux-x64
+          - label: macOS (host architecture)
+            os: macos-latest
+            binary: packages/danmu-engine/target/release/danmu-engine
+            artifact: danmu-engine-macos-native
+
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/danmu-engine
+
+      - name: Show macOS runner architecture
+        if: runner.os == 'macOS'
+        run: rustc -vV
+
+      - name: Build release sidecar
+        run: cargo build --release --manifest-path packages/danmu-engine/Cargo.toml
+
+      - name: Verify executable exists
+        shell: bash
+        run: test -f "${{ matrix.binary }}"
+
+      - name: Upload sidecar artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
+          retention-days: 14
