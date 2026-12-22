@@ -14,6 +14,9 @@ param(
 
   [string]$WorkerCounts = "2,4,6,8,10",
 
+  [ValidateRange(1, 32)]
+  [int]$EncoderThreads = 6,
+
   [switch]$IncludeHotProgress,
 
   [string]$ReportDirectory = ""
@@ -114,6 +117,7 @@ try {
       $env:BILI_E2E_FFMPEG = $FfmpegPath
       $env:BILI_E2E_FFPROBE = $FfprobePath
       $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
+      $env:BILI_E2E_ENCODER_THREADS = "$EncoderThreads"
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
@@ -138,6 +142,7 @@ try {
       Write-Host "Video: $video"
       Write-Host "ASS: $ass"
       Write-Host "Workers: $WorkerCounts"
+      Write-Host "Encoder threads per worker: $EncoderThreads"
       Write-Host "Report: $report"
 
       try {
