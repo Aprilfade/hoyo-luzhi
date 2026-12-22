@@ -439,6 +439,21 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }
       }
 
+      // Strategy timing is comparable only when both planners actually
+      // launch the same number of workers for each measured repetition.
+      for (const workerLimit of workerCounts) {
+        const uniformSamples = parallelByWorkers[String(workerLimit)];
+        const workloadSamples = workloadBalancedByWorkers[String(workerLimit)];
+        expect(uniformSamples).toHaveLength(3);
+        expect(workloadSamples).toHaveLength(3);
+        for (let sampleIndex = 0; sampleIndex < 3; sampleIndex++) {
+          const uniformCount = uniformSamples[sampleIndex].actualWorkerCount;
+          const workloadCount = workloadSamples[sampleIndex].actualWorkerCount;
+          expect(uniformCount, `uniform actual worker count for limit ${workerLimit}, sample ${sampleIndex + 1}`).not.toBeNull();
+          expect(workloadCount, `workload actual worker count for limit ${workerLimit}, sample ${sampleIndex + 1}`).toBe(uniformCount);
+        }
+      }
+
       const median = (values: number[]) => {
         const sorted = [...values].sort((a, b) => a - b);
         return sorted[Math.floor(sorted.length / 2)];
