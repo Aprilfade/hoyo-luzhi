@@ -409,7 +409,7 @@ Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV7Report 3 @(4)) $true "
 $missingPhaseTier = [pscustomobject]@{
   samples = @($schemaV7Samples[0], $schemaV7Samples[1], [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
-    phaseTimings = @($phaseTimings[0])
+    phaseTimings = @((New-SamplePhaseTimings 4)[0])
   })
   qualityComparison = @{ ssimAll = 0.99 }
   phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
@@ -452,8 +452,8 @@ $outOfWindowSamples = @(
   [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
     phaseTimings = @(
-      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T08:59:59Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 6500 },
-      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.500Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 500 }
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T08:59:59Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 800 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.500Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 200 }
     )
   }
 )
@@ -493,8 +493,8 @@ $overlappingPhaseSamples = @(
   [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
     phaseTimings = @(
-      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 1500 },
-      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05Z"; finishedAtIso = "2026-12-23T09:00:05.800Z"; elapsedMs = 800 }
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:05.500Z"; elapsedMs = 800 },
+      @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05Z"; finishedAtIso = "2026-12-23T09:00:05.800Z"; elapsedMs = 200 }
     )
   }
 )
