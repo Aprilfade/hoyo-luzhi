@@ -493,7 +493,7 @@ $durationMismatchSamples = @(
   [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
     phaseTimings = @(
-      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:04.800Z"; elapsedMs = 799 },
+      @{ phase = "worker-batch"; startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:04.800Z"; elapsedMs = 790 },
       @{ phase = "concat"; startedAtIso = "2026-12-23T09:00:05.800Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 200 }
     )
   }
