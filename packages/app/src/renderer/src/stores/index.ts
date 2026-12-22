@@ -541,6 +541,22 @@ export const useSegmentStore = defineStore("segment", () => {
     recordHistory();
     emit("add", { segment: data });
   };
+  /** Add multiple segments as one undoable history operation. */
+  const addSegments = (cutsToAdd: Omit<Segment, "id" | "index" | "loading">[]) => {
+    if (cutsToAdd.length === 0) return [];
+
+    const added = cutsToAdd.map((cut) => ({
+      id: uuid(),
+      ...cut,
+      index: index.value++,
+      loading: false,
+    }));
+    rawCuts.value.push(...added);
+    selectCutId.value = added[added.length - 1].id;
+    recordHistory();
+    added.forEach((segment) => emit("add", { segment }));
+    return added;
+  };
   const insertSegmentAfter = (afterId: string, cut: Omit<Segment, "id" | "index" | "loading">) => {
     const targetIndex = rawCuts.value.findIndex((item) => item.id === afterId);
     if (targetIndex === -1) return null;
@@ -699,7 +715,8 @@ export const useSegmentStore = defineStore("segment", () => {
     duration,
     rawCuts,
     addSegment,
-    insertSegmentAfter,
+    addSegments,
+    insertSegmentAfter
     removeSegment,
     updateSegment,
     toggleSegment,
