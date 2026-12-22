@@ -91,6 +91,15 @@ The CI smoke test uses a small fixture to validate the protocol and counts,
 not to establish a performance claim. Record Node/Rust versions, input bytes,
 median time, and memory snapshots when running the larger local profiles.
 
+For a repeatable hosted Windows x64 profile, run the manual workflow
+`.github/workflows/rust-xml-benchmark.yml`. It runs 10k, 50k, and 100k events
+per type sequentially on one Windows runner, with one warm-up plus three
+measured samples, and uploads JSON reports as a workflow artifact. The report
+contains runtime/platform details, input sizes, timing medians, Node memory
+snapshots, and Rust process-memory medians. This synthetic profile is a
+baseline only; real recorder files are still required before enabling Rust in
+the production conversion path.
+
 The next stages are:
 
 1. expand golden parity fixtures from the existing DanmuConfig defaults and

@@ -46,7 +46,8 @@ ffmpeg支持8.0
 
 - [x] 增加可手动运行的合成 XML benchmark，分别测量文件读取/字符串累积、XML 解析、弹幕提取、自定义过滤和 XML 重新序列化；覆盖单行与多行 XML。
 - [x] 增加 Windows x64 Rust sidecar NDJSON 端到端 benchmark（含进程启动、XML 流解析、JSON 序列化和 IPC）；与 TS 解析对照，CI 使用 250 条/类型 smoke test。
-- [ ] 在同一 Windows 机器上至少重复 3 次，记录中位数、Node 版本、输入大小及 heap/RSS。
+- [x] 建立手动触发的 Windows x64 重复 benchmark workflow：同一 runner 顺序跑 10k/50k/100k，每档预热 1 次、正式测量 3 次并上传 JSON 报告。
+- [ ] 审阅 workflow 产出的 10k/50k/100k 报告，记录中位数、Node/Rust 版本、输入大小及 heap/RSS。
 - [x] 为 Windows Rust sidecar 的 NDJSON summary 增加 OS 进程内存指标（working set/peak working set/private bytes/peak pagefile usage），benchmark 汇总重复运行的中位数。
 - [ ] 使用脱敏后的真实录播 XML 做正确性与性能差分，覆盖大文件和多行/单行格式。
 - [ ] 在真实 DanmakuFactory 环境单独测量 XML → ASS 耗时，拆分外部进程启动与实际转换时间。
@@ -83,3 +84,11 @@ ffmpeg支持8.0
 - 指标由 Windows `GetProcessMemoryInfo` 在 sidecar 进程退出前采集，不是 Node 主进程内存，也不是纯 Rust parser 的理论分配量。
 - Benchmark 对预热后的每次 Rust sidecar 执行记录这些指标，并输出重复样本的中位数 MiB。
 - 非 Windows 构建返回 null；产品目标和 CI 均为 Windows x64。
+
+
+## Windows XML 性能基线工作流（2026-12-22）
+
+- 新增 `.github/workflows/rust-xml-benchmark.yml`，仅手动触发，固定 Windows x64。
+- 单个 runner 顺序执行 10k、50k、100k 条/类型，避免跨 runner 硬件差异。
+- 每档预热 1 次、正式测量 3 次；Rust 指标含 OS working set/peak/private memory。
+- 每档生成独立 JSON 报告并上传 30 天。该流程只用于合成素材基线，不能代替真实录播素材差分。
