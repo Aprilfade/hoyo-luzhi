@@ -1,13 +1,26 @@
-function Assert-BenchmarkReportCompleteness($Report, [int]$ExpectedRunCount = 3) {
+function Assert-BenchmarkReportCompleteness(
+  $Report,
+  [int]$ExpectedRunCount = 3,
+  [int[]]$ExpectedWorkerLimits = @(2, 4, 6, 8, 10)
+) {
   if ($Report.schemaVersion -ne 4) {
     throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; expected 4."
+  }
+  if ($ExpectedRunCount -le 0 -or $ExpectedWorkerLimits.Count -eq 0) {
+    throw "Expected run count and worker limits must be non-empty positive values."
   }
   foreach ($groupName in @("parallel", "workloadBalanced")) {
     $tierGroup = $Report.$groupName
     if ($null -eq $tierGroup) {
       throw "Benchmark report is missing required strategy group '$groupName'."
     }
+    $actualLimits = @($tierGroup.PSObject.Properties | ForEach-Object { [int]$_.Name } | Sort-Object)
+    $expectedLimits = @($ExpectedWorkerLimits | Sort-Object)
+    if (($actualLimits -join ",") -ne ($expectedLimits -join ",")) {
+      throw "Benchmark report $groupName worker limits '$($actualLimits -join ',')' do not match expected '$($expectedLimits -join ',')'."
+    }
     foreach ($tier in $tierGroup.PSObject.Properties) {
+      $workerLimit = [int]$tier.Name
       $samples = @($tier.Value.samples)
       if ($samples.Count -ne $ExpectedRunCount) {
         throw "Benchmark report $groupName/$($tier.Name) has $($samples.Count) measured runs; expected exactly $ExpectedRunCount."
@@ -18,9 +31,18 @@ function Assert-BenchmarkReportCompleteness($Report, [int]$ExpectedRunCount = 3)
             $null -eq $sample.elapsedMs -or $sample.elapsedMs -le 0) {
           throw "Benchmark report $groupName/$($tier.Name) contains a sample without a valid timed window."
         }
+        if ($null -eq $sample.workerLimit -or [int]$sample.workerLimit -ne $workerLimit) {
+          throw "Benchmark report $groupName/$($tier.Name) contains a sample with a mismatched worker limit."
+        }
+        if ($null -eq $sample.actualWorkerCount -or
+            [int]$sample.actualWorkerCount -lt 1 -or
+            [int]$sample.actualWorkerCount -gt $workerLimit) {
+          throw "Benchmark report $groupName/$($tier.Name) contains an invalid actual worker count."
+        }
       }
-      if ($null -eq $tier.Value.qualityComparison -or $null -eq $tier.Value.qualityComparison.ssimAll) {
-        throw "Benchmark report $groupName/$($tier.Name) is missing its SSIM quality comparison."
+      $ssim = $tier.Value.qualityComparison.ssimAll
+      if ($null -eq $ssim -or [double]$ssim -lt 0 -or [double]$ssim -gt 1) {
+        throw "Benchmark report $groupName/$($tier.Name) is missing a valid SSIM score in the range 0..1."
       }
     }
   }
