@@ -212,3 +212,27 @@ Rust 进程 PrivateUsage 中位数约 0.73 MiB；PeakWorkingSet 与本次运行�
 - 这是完整调用路径的端到端比较，不是纯 parser benchmark；Rust 端包含进程启动成本。报告只含 fixture ID、字节数、计数和耗时，不含真实 XML 内容或元数据字段值。
 
 性能结果只用于趋势分析；在真实格式覆盖、异常/取消行为和 Electron 安装包集成完成前，不切换生产默认实现。
+
+
+## 首轮私有真实 XML 性能结果（Windows x64）
+
+差分 runner：`biliLive-test-fixtures` Actions run [51004894142](https://github.com/Aprilfade/biliLive-test-fixtures/actions/runs/51004894142)，执行成功。5 份私有真实 XML 的事件 payload 与元数据差分全部通过；另有 6 个合成元数据探针和 2 次合成事件差分通过。
+
+每份素材均预热 1 次、测量 3 次，以下为各自中位数（毫秒）。TypeScript 计入文件读取、fast-xml-parser 和事件对象遍历；Rust 计入 sidecar 启动、文件读取、quick-xml、NDJSON 序列化/IPC 和 Node 收集。该口径反映当前可调用端到端路径，不是纯 parser 微基准。
+
+| 私有素材（仅 ID） | 文件大小 | 事件数 | TypeScript | Rust sidecar |
+| --- | ---: | ---: | ---: | ---: |
+| bili-large-9120d | 1,469,342 B | 9,195 | 138.756 ms | 77.280 ms |
+| bili-recorded-rich-sc-gift | 589,225 B | 3,659 | 38.740 ms | 41.963 ms |
+| bili-recorded-medium-mixed | 593,397 B | 3,513 | 31.010 ms | 40.555 ms |
+| bili-recorded-tiny-12d | 6,048 B | 12 | 1.638 ms | 17.336 ms |
+| bili-recorded-empty | 4,064 B | 0 | 1.992 ms | 21.471 ms |
+
+初步结论：
+- 当前最大样本上，Rust sidecar 端到端约快 1.80 倍。
+- 两份约 0.6 MB 的中型样本中，Rust 端到端略慢（约 8% / 31%）。
+- 极小/空文件明显受独立进程启动成本影响，Rust 慢约 9–11 倍。
+- 因此不能全局替换：未来适配层必须设置文件大小/事件量阈值，或采用长驻 sidecar/批量请求来摊薄启动成本；是否值得采用仍需更多真实大文件和长驻进程测量。
+- 当前仅有 5 份真实样本，且素材分布有限；数据来自单次 GitHub Windows runner 环境，每份 3 次测量，不代表所有用户机器。
+
+该轮没有修改生产默认解析路径，也没有将性能结果写成“Rust 全面更快”的结论。
