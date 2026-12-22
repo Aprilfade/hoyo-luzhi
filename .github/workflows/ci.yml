@@ -81,6 +81,9 @@ jobs:
       - name: Run LLC subtitle link compatibility tests
         working-directory: packages/app
         run: pnpm exec vitest run --config vitest.batch.config.ts test/projectSubtitleMapping.test.ts
+      - name: Run subtitle store snapshot regression tests
+        working-directory: packages/app
+        run: pnpm exec vitest run --config vitest.batch.config.ts test/subtitles.test.ts
 
       - name: Smoke-test TypeScript and Rust XML benchmark harness
         working-directory: packages/shared
