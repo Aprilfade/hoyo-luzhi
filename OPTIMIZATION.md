@@ -301,3 +301,10 @@ git -C ..\\biliLive-test-fixtures lfs pull
 ### 均匀分片与负载均衡分片的真实压制对照
 
 性能基准现在会在同一组 MP4/ASS、编码器参数和 Worker 上限下，分别执行 `uniform` 与显式 opt-in 的 `workload` 分片策略；两者均执行一次预热和三次正式测量，并分别报告耗时中位数、相对单进程加速比，以及与单进程参考输出的 SSIM。结果写入 `workloadBalanced` 字段，报告 schemaVersion 升至 3。`parallelBurnStrategy` 默认不设置时仍使用原有均匀关键帧分片；负载均衡策略目前仅用于实验和基准验证，不改变生产默认行为。
+
+
+### 目标硬件范围：NVIDIA GeForce RTX 4060 Laptop GPU（8GB）
+
+本项目当前弹幕压制性能优化只针对 NVIDIA GeForce RTX 4060 Laptop GPU、8GB 显存，不扩展 AMD/Intel GPU 或其他 NVIDIA 型号的调优矩阵。基准脚本会通过 `nvidia-smi` 校验 GPU 型号及约 8GB 显存，避免在不匹配的设备上生成误导性数据；报告同时记录驱动、显存总量/占用、GPU 利用率和功耗快照。
+
+Worker 上限默认调整为 2/3/4/6。2–4 路作为主要候选，6 路仅作为显存、CPU/libass 与 NVENC 资源争用的压力档，不预设 Worker 越多越快。所有策略仍使用同一编码参数和素材进行对照。当前测试采用 H.264 NVENC；不为其他 GPU 厂商增加兼容分支或额外调参工作。
