@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,4 +129,54 @@ it("does not restart an in-flight request after manager shutdown begins", async 
   await expect(pending).rejects.toThrow("simulated process exit");
   expect(requestCalls).toBe(1);
   expect(clientLookups).toBe(0);
+});
+
+
+integrationTest("restarts a crashed Windows sidecar once and coalesces concurrent recovery requests", async () => {
+  const manager = new RestartingDanmuSidecar(enginePath!, {
+    defaultTimeoutMs: 10_000,
+  });
+
+  try {
+    const before = await manager.request<{ args: string[] }>({
+      operation: "genDanmuArgs",
+      fontsize: 34,
+    });
+    expect(before.args).toEqual(["--fontsize 34"]);
+
+    const internals = manager as unknown as {
+      client?: {
+        child: {
+          kill(signal?: NodeJS.Signals): boolean;
+          once(event: "exit", listener: (...args: unknown[]) => void): unknown;
+        };
+      };
+    };
+    const crashedChild = internals.client?.child;
+    expect(crashedChild).toBeDefined();
+
+    const exited = once(crashedChild!, "exit");
+    crashedChild!.kill();
+    await exited;
+
+    // Both calls initially observe the dead client. Recovery must converge on
+    // one replacement process rather than spawning one child per caller.
+    const [first, second] = await Promise.all([
+      manager.request<{ args: string[] }>(
+        { operation: "genDanmuArgs", fontsize: 36 },
+        { retryOnCrash: true },
+      ),
+      manager.request<{ args: string[] }>(
+        { operation: "genDanmuArgs", fontsize: 38 },
+        { retryOnCrash: true },
+      ),
+    ]);
+
+    expect(first.args).toEqual(["--fontsize 36"]);
+    expect(second.args).toEqual(["--fontsize 38"]);
+    expect(internals.client).toBeDefined();
+    expect(internals.client!.child).not.toBe(crashedChild);
+  } finally {
+    await manager.close();
+  }
 });
