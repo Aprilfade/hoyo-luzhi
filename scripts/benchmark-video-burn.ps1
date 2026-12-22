@@ -12,7 +12,7 @@ param(
   [ValidateSet("normal", "dense", "both")]
   [string]$Case = "dense",
 
-  [string]$WorkerCounts = "2,3,4,6",
+  [string]$WorkerCounts = "2,4,6,8",
 
   [switch]$IncludeHotProgress,
 
@@ -117,9 +117,11 @@ try {
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
-        $gpuInfo = (& $nvidiaSmi.Source --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,power.draw --format=csv,noheader 2>$null) -join "; "
+        $gpuInfo = (& $nvidiaSmi.Source --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,power.draw,power.limit,power.default_limit,power.max_limit,clocks.gr,temperature.gpu --format=csv,noheader 2>$null) -join "; "
       }
       $env:BILI_E2E_GPU_INFO = $gpuInfo
+      $telemetryPath = Join-Path $ReportDirectory "$caseName-$runMode-$stamp-gpu.csv"
+      $telemetryProcess = $null
 
       Write-Host ""
       Write-Host "=== $caseName / $runMode ==="
@@ -128,8 +130,24 @@ try {
       Write-Host "Workers: $WorkerCounts"
       Write-Host "Report: $report"
 
-      pnpm exec vitest run test/task/parallelBurnE2E.test.ts -t "真实 FFmpeg 压制性能对照"
-      if ($LASTEXITCODE -ne 0) {
+      try {
+        # Sample RTX 4060 Laptop power, utilization, clocks, temperature and VRAM once per second.
+        $telemetryArguments = @(
+          "--query-gpu=timestamp,power.draw,utilization.gpu,memory.used,clocks.gr,clocks.mem,temperature.gpu",
+          "--format=csv,noheader,nounits",
+          "--loop=1"
+        )
+        $telemetryProcess = Start-Process -FilePath $nvidiaSmi.Source -ArgumentList $telemetryArguments -PassThru -WindowStyle Hidden -RedirectStandardOutput $telemetryPath
+        Start-Sleep -Milliseconds 500
+        pnpm exec vitest run test/task/parallelBurnE2E.test.ts -t "真实 FFmpeg 压制性能对照"
+        $benchmarkExitCode = $LASTEXITCODE
+      } finally {
+        if ($telemetryProcess -and -not $telemetryProcess.HasExited) {
+          Stop-Process -Id $telemetryProcess.Id -Force -ErrorAction SilentlyContinue
+          $telemetryProcess.WaitForExit()
+        }
+      }
+      if ($benchmarkExitCode -ne 0) {
         throw "Burn benchmark failed for $caseName / $runMode."
       }
 
@@ -138,6 +156,39 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      if (Test-Path -LiteralPath $telemetryPath -PathType Leaf) {
+        $samples = @(Import-Csv -LiteralPath $telemetryPath -Header @(
+          "timestamp", "powerDrawW", "gpuUtilizationPercent", "memoryUsedMiB",
+          "graphicsClockMHz", "memoryClockMHz", "temperatureC"
+        ) | Where-Object { $_.gpuUtilizationPercent -match "^\d+(\.\d+)?$" })
+        if ($samples.Count -gt 0) {
+          $gpuUtil = @($samples | ForEach-Object { [double]$_.gpuUtilizationPercent })
+          $power = @($samples | Where-Object { $_.powerDrawW -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.powerDrawW })
+          $vram = @($samples | Where-Object { $_.memoryUsedMiB -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.memoryUsedMiB })
+          $clocks = @($samples | Where-Object { $_.graphicsClockMHz -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.graphicsClockMHz })
+          $temps = @($samples | Where-Object { $_.temperatureC -match "^\d+(\.\d+)?$" } | ForEach-Object { [double]$_.temperatureC })
+          $telemetrySummary = [ordered]@{
+            sampleCount = $samples.Count
+            maxGpuUtilizationPercent = ($gpuUtil | Measure-Object -Maximum).Maximum
+            averageGpuUtilizationPercent = [math]::Round(($gpuUtil | Measure-Object -Average).Average, 2)
+            maxPowerDrawW = if ($power.Count) { ($power | Measure-Object -Maximum).Maximum } else { $null }
+            averagePowerDrawW = if ($power.Count) { [math]::Round(($power | Measure-Object -Average).Average, 2) } else { $null }
+            maxVramUsedMiB = if ($vram.Count) { ($vram | Measure-Object -Maximum).Maximum } else { $null }
+            maxGraphicsClockMHz = if ($clocks.Count) { ($clocks | Measure-Object -Maximum).Maximum } else { $null }
+            maxTemperatureC = if ($temps.Count) { ($temps | Measure-Object -Maximum).Maximum } else { $null }
+            samplesCsv = [System.IO.Path]::GetFileName($telemetryPath)
+          }
+          $result.environment | Add-Member -NotePropertyName gpuTelemetry -NotePropertyValue $telemetrySummary -Force
+          $result | ConvertTo-Json -Depth 100 | Set-Content -LiteralPath $report -Encoding UTF8
+          Write-Host ("GPU telemetry: max {0}% utilization, {1:N0} MiB VRAM, {2:N1} W, {3:N0}°C" -f
+            $telemetrySummary.maxGpuUtilizationPercent,
+            $telemetrySummary.maxVramUsedMiB,
+            $telemetrySummary.maxPowerDrawW,
+            $telemetrySummary.maxTemperatureC)
+        } else {
+          Write-Warning "nvidia-smi telemetry file had no parseable samples: $telemetryPath"
+        }
+      }
       Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
       Write-Host ("Serial ASS median: {0:N0} ms" -f $result.serialMedianMs)
       Write-Host ("Estimated ASS overhead: {0:N0} ms ({1:N1}%)" -f
