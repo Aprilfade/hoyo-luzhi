@@ -84,6 +84,13 @@ describe("parseBilibiliUserscriptChapters", () => {
     expect(() => parseBilibiliUserscriptChapters({ ...sample, page_no: 1.5 })).toThrow(
       "分 P 编号无效",
     );
+    expect(() => parseBilibiliUserscriptChapters({ ...sample, page_no: "not-a-number" })).toThrow(
+      "分 P 编号无效",
+    );
+    expect(() => parseBilibiliUserscriptChapters({ ...sample, page_no: "" })).toThrow(
+      "分 P 编号无效",
+    );
+    expect(parseBilibiliUserscriptChapters({ ...sample, page_no: null }).pageNo).toBeNull();
   });
   it("requires valid video identity and at least one chapter", () => {
     expect(() =>
