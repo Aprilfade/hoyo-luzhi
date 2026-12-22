@@ -645,6 +645,9 @@ export const useSegmentStore = defineStore("segment", () => {
       );
     }
 
+    // Remove the merged segment's subtitle link; its text is now part of the current segment.
+    subtitleStore.removeBySourceId(previousSegment.id);
+
     // 删除前一个片段
     rawCuts.value.splice(currentIndex - 1, 1);
 
@@ -677,6 +680,9 @@ export const useSegmentStore = defineStore("segment", () => {
         currentSegmentLyrics ? `${currentSegmentLyrics}\n${nextSegmentLyrics}` : nextSegmentLyrics,
       );
     }
+
+    // Remove the merged segment's subtitle link; its text is now part of the current segment.
+    subtitleStore.removeBySourceId(nextSegment.id);
 
     // 删除后一个片段
     rawCuts.value.splice(currentIndex + 1, 1);
