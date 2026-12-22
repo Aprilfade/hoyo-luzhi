@@ -290,7 +290,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
   -Case dense
 ```
 
-- 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8。
+- 默认先跑 15 分钟高密度录播、无高能进度条；默认 worker 上限 2/4/6/8/10（10 为规划器饱和探针，不代表会启动 10 个 Worker）。
 - `-Case normal` 跑 4 分钟普通负载；`-Case both` 跑两种负载。
 - 增加 `-IncludeHotProgress` 会为每种负载额外跑高能进度条对照，耗时会明显增加。
 - 报告输出到 `benchmark-results/video-burn/`，包含逐次耗时、实际 worker 数、输出大小和中位数。
@@ -307,7 +307,7 @@ git -C ..\\biliLive-test-fixtures lfs pull
 
 本项目当前弹幕压制性能优化只针对 NVIDIA GeForce RTX 4060 Laptop GPU、8GB 显存，不扩展 AMD/Intel GPU 或其他 NVIDIA 型号的调优矩阵。基准脚本会通过 `nvidia-smi` 校验 GPU 型号及约 8GB 显存，避免在不匹配的设备上生成误导性数据；报告同时记录驱动、显存总量/占用、GPU 利用率和功耗快照；基准运行期间每秒采样 GPU 利用率、显存占用、功耗、核心频率和温度，并将汇总写入报告、原始采样保留为 CSV。
 
-Worker 上限默认调整为 2/4/6/8。结合 RTX 4060 Laptop 实测，8 路是当前已验证的高吞吐候选；2/4/6 路用于观察扩展曲线和资源争用，不预设 Worker 越多越快。所有策略仍使用同一编码参数和素材进行对照。当前测试采用 H.264 NVENC；不为其他 GPU 厂商增加兼容分支或额外调参工作。
+Worker 上限默认使用 2/4/6/8/10。结合 RTX 4060 Laptop 实测，8 路是已观察到的实际并行分片上限；10 是规划器饱和探针，用于检查提高 worker limit 是否改变分片边界/调度结果，不代表预期会启动 10 个 Worker。2/4/6 路用于观察扩展曲线和资源争用，不预设 Worker 越多越快。所有策略仍使用同一编码参数和素材进行对照。当前测试采用 H.264 NVENC；不为其他 GPU 厂商增加兼容分支或额外调参工作。
 
 
 #### RTX 4060 Laptop 实测基线（用户提供，2026-12-22）
@@ -315,6 +315,6 @@ Worker 上限默认调整为 2/4/6/8。结合 RTX 4060 Laptop 实测，8 路是�
 - 设备：ASUS TUF Gaming A15 FA507UV；Ryzen 7 8845H（8C/16T）、32 GB DDR5-5600；RTX 4060 Laptop GPU 8188 MiB；驱动 595.71；Turbo、接通电源。
 - GPU 标称/观察功耗边界：查询时默认限制约 55 W、最大可配置上限 140 W。远程/虚拟显示环境（Parsec Virtual Display 等）可能改变显示占用、功耗和 GPU 空闲基线；不同会话测量必须保留这些环境信息，不能把桌面独显结果直接类比。
 - FFmpeg n7.1.1-5-g276bd388f3-20250322，H.264 NVENC、VBR 5000k、preset p1、音频 copy、encoderThreads 6。
-- 15 分钟 dense 1080p30、无 hot-progress 的已测中位数：video-only 35.923 s；serial ASS 167.563 s；2 workers 100.553 s；4 workers 68.568 s；6 workers 54.229 s；8 workers 49.198 s。worker limit 10 仍只规划 8 个实际分片，中位数 45.662 s，说明继续提高 limit 并未增加实际 worker 数；默认矩阵不再重复测试 10。
+- 15 分钟 dense 1080p30、无 hot-progress 的已测中位数：video-only 35.923 s；serial ASS 167.563 s；2 workers 100.553 s；4 workers 68.568 s；6 workers 54.229 s；8 workers 49.198 s。worker limit 10 仍只规划 8 个实际分片，中位数 45.662 s，较 limit 8 的 49.198 s 快约 7.2%；由于两组各仅 3 次测量且分片边界/运行波动尚需复核，保留 10 作为饱和探针，不把它解释成 10 路并发收益。
 - 上述数据仅是已有版本/旧实验的基线，不代表新 workload-balanced 策略结果。normal 和 hot-progress 组合仍未完成实测。
-- 默认对照矩阵为 2/4/6/8；每轮应固定 Turbo/接电状态、远程显示连接状态、FFmpeg 二进制和编码参数。PowerShell 5.1 脚本保持 ASCII/UTF-8 兼容；若加入中文文本，需保存 UTF-8 BOM。
+- 默认对照矩阵为 2/4/6/8/10（10 为饱和探针）；每轮应固定 Turbo/接电状态、远程显示连接状态、FFmpeg 二进制和编码参数。PowerShell 5.1 脚本保持 ASCII/UTF-8 兼容；若加入中文文本，需保存 UTF-8 BOM。
