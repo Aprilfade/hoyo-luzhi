@@ -65,8 +65,8 @@ describe("segment and subtitle store history integration", () => {
     subtitles.setForSegment(secondId, "subtitle B");
 
     expect(segments.mergeForward(secondId)).toBe(true);
-    expect(subtitles.getBySourceId(secondId)).toHaveLength(0);
-    expect(subtitles.getBySourceId(firstId)[0].content).toContain("subtitle B");
+    expect(subtitles.getBySourceId(firstId)).toHaveLength(0);
+    expect(subtitles.getBySourceId(secondId)[0].content).toBe("subtitle A\\nsubtitle B");
 
     segments.undo();
     expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId, secondId]);
@@ -74,8 +74,8 @@ describe("segment and subtitle store history integration", () => {
     expect(subtitles.getBySourceId(secondId)[0].content).toBe("subtitle B");
 
     segments.redo();
-    expect(segments.rawCuts.map((item) => item.id)).toEqual([firstId]);
-    expect(subtitles.getBySourceId(firstId)[0].content).toContain("subtitle B");
+    expect(segments.rawCuts.map((item) => item.id)).toEqual([secondId]);
+    expect(subtitles.getBySourceId(secondId)[0].content).toBe("subtitle A\\nsubtitle B");
   });
   it("restores both subtitle links when undoing a backward merge", () => {
     const segments = useSegmentStore();
