@@ -73,6 +73,13 @@ describe("ParallelFFmpegTask", () => {
 
     expect(task.status).toBe("completed");
     expect(task.progress).toBe(100);
+    const phaseTimings = task.getPhaseTimings();
+    expect(phaseTimings.map((item) => item.phase)).toEqual(["worker-batch", "concat"]);
+    for (const timing of phaseTimings) {
+      expect(timing.elapsedMs).toBeGreaterThan(0);
+      expect(Number.isNaN(Date.parse(timing.startedAtIso))).toBe(false);
+      expect(Number.isNaN(Date.parse(timing.finishedAtIso))).toBe(false);
+    }
     const workerTimings = task.getWorkerTimings();
     expect(workerTimings).toHaveLength(2);
     expect(workerTimings.map((item) => item.workerIndex)).toEqual([0, 1]);
