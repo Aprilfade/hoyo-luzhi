@@ -1,0 +1,49 @@
+$ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
+
+function Assert-Equal($Actual, $Expected, [string]$Message) {
+  if ($Actual -ne $Expected) {
+    throw "$Message Expected '$Expected', got '$Actual'."
+  }
+}
+
+$rows = @(
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:00Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 20.0; powerDrawW = 35.0; memoryUsedMiB = 3000.0; graphicsClockMHz = 1200.0; memoryClockMHz = 7000.0; temperatureC = 60.0 }
+  },
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:01Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 80.0; powerDrawW = 75.0; memoryUsedMiB = 5000.0; graphicsClockMHz = 2400.0; memoryClockMHz = 8000.0; temperatureC = 75.0 }
+  },
+  [pscustomobject]@{
+    timestampUtc = [DateTime]::Parse("2026-12-23T09:00:02Z").ToUniversalTime()
+    metrics = @{ gpuUtilizationPercent = 99.0; powerDrawW = 100.0; memoryUsedMiB = 7000.0; graphicsClockMHz = 2600.0; memoryClockMHz = 9000.0; temperatureC = 85.0 }
+  }
+)
+
+# Offset timestamps must compare correctly against UTC-normalized samples.
+$window = Get-GpuTelemetrySummary $rows "test.csv" "2026-12-23T17:00:00+08:00" "2026-12-23T17:00:01+08:00"
+Assert-Equal $window.status "available" "Window status"
+Assert-Equal $window.sampleCount 2 "Window sample count"
+Assert-Equal $window.maxGpuUtilizationPercent 80.0 "Window max utilization"
+Assert-Equal $window.averagePowerDrawW 55.0 "Window average power"
+Assert-Equal $window.maxVramUsedMiB 5000.0 "Window max VRAM"
+Assert-Equal $window.maxTemperatureC 75.0 "Window max temperature"
+
+$empty = Get-GpuTelemetrySummary $rows "test.csv" "2026-12-23T10:00:00Z" "2026-12-23T10:00:01Z"
+Assert-Equal $empty.status "no-samples" "Empty window status"
+Assert-Equal $empty.sampleCount 0 "Empty window sample count"
+Assert-Equal $empty.maxPowerDrawW $null "Empty window power must remain null"
+
+$invalid = Get-GpuTelemetrySummary $rows "test.csv" "not-a-date" "also-not-a-date"
+Assert-Equal $invalid.status "invalid-window" "Invalid window status"
+
+Assert-Equal (ConvertTo-GpuNumber " 12.5 ") 12.5 "Invariant numeric parsing"
+Assert-Equal (ConvertTo-GpuNumber "N/A") $null "Unavailable numeric parsing"
+
+$item = [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:01Z" }
+Add-GpuTelemetryToSamples @($item) $rows "test.csv"
+Assert-Equal $item.gpuTelemetry.sampleCount 2 "Sample telemetry attachment"
+
+Write-Host "GPU telemetry helper tests passed."
