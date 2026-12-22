@@ -14,7 +14,7 @@ if (mode === "worker") {
   }
   for (let step = 1; step <= 4; step++) {
     await sleep(15);
-    process.stdout.write(`out_time_us=${Math.round((duration * step) / 4 * 1_000_000)}\n`);
+    process.stdout.write(`frame=${step}\nout_time_us=${Math.round((duration * step) / 4 * 1_000_000)}\n`);
   }
   if (fail) {
     process.stderr.write("fake worker failure\n");
