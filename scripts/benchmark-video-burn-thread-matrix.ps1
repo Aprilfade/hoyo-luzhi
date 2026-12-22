@@ -161,5 +161,5 @@ Write-Host "Encoder thread matrix completed."
 Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
-  Sort-Object case, runMode, strategy, workerLimit, encoderThreads |
+  Sort-Object case, runMode, strategy, workerLimit, requestedEncoderThreads |
   Format-Table requestedEncoderThreads, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, speedupVsSerial, telemetryReliability -AutoSize
