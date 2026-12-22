@@ -29,7 +29,7 @@ export function restoreProjectSubtitles<T extends IdentifiedSegment>(
   segments: T[],
 ): SegmentSubtitle[] {
   return subtitles.map(({ index, content }) => {
-    const segment = Number.isInteger(index) && index !== null && index >= 0 ? segments[index] : undefined;
+    const segment = index !== null && Number.isInteger(index) && index >= 0 ? segments[index] : undefined;
     return { sourceId: segment?.id ?? null, content };
   });
 }
