@@ -261,16 +261,17 @@ try {
       Write-Host ("GPU telemetry: {0} valid timestamped samples; {1} invalid timestamps; requested interval {2}ms" -f $validSampleCount, $invalidTimestampCount, $TelemetryIntervalMs)
       Write-Host ("Video-only median: {0:N0} ms" -f $result.videoOnlyMedianMs)
       Write-Host ("Serial ASS median: {0:N0} ms" -f $result.serialMedianMs)
-      foreach ($sampleGroup in @(@($result.videoOnly), @($result.serial))) {
-        foreach ($sample in $sampleGroup) {
-          if ($null -ne $sample.gpuTelemetryCoverage) {
-            Write-Host ("  GPU coverage: {0}% ({1}/{2}); max gap {3}ms; duplicates {4}" -f
-              $sample.gpuTelemetryCoverage.coveragePercent,
-              $sample.gpuTelemetryCoverage.sampleCount,
-              $sample.gpuTelemetryCoverage.expectedSampleCount,
-              $sample.gpuTelemetryCoverage.maxGapMs,
-              $sample.gpuTelemetryCoverage.duplicateSampleCount)
-          }
+      $displaySamples = @()
+      $displaySamples += @($result.videoOnly)
+      $displaySamples += @($result.serial)
+      foreach ($sample in $displaySamples) {
+        if ($null -ne $sample.gpuTelemetryCoverage) {
+          Write-Host ("  GPU coverage: {0}% ({1}/{2}); max gap {3}ms; duplicates {4}" -f
+            $sample.gpuTelemetryCoverage.coveragePercent,
+            $sample.gpuTelemetryCoverage.sampleCount,
+            $sample.gpuTelemetryCoverage.expectedSampleCount,
+            $sample.gpuTelemetryCoverage.maxGapMs,
+            $sample.gpuTelemetryCoverage.duplicateSampleCount)
         }
       }
       Write-Host ("Estimated ASS overhead: {0:N0} ms ({1:N1}%)" -f
