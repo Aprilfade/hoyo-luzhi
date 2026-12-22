@@ -135,3 +135,15 @@ ffmpeg支持8.0
 - [x] 每份真实 XML 预热 1 次、正式测量 3 次；报告记录文件大小、事件数、耗时中位数和每次样本。
 - [ ] 扩充真实录播器样本、真实 Guard、单行/多行 XML 和更多大文件后再形成稳定性能结论。
 - [ ] 真实 DanmakuFactory XML → ASS 测量仍待有对应 ASS/可运行转换环境后进行。
+
+
+## Persistent Rust sidecar prototype（2026-12-22）
+
+- [x] 新增 `--server` 长驻模式：stdin 每行一个 JSON 请求，stdout 使用带 requestId 的 NDJSON 响应。
+- [x] 支持 genDanmuArgs、processDanmuOffset、parseXmlMetadata、parseXmlStream、streamXmlEvents 和 shutdown。
+- [x] 单请求失败、文件不存在及 JSON 格式错误以 error record 返回，不主动终止进程；请求行限制 8 MiB。
+- [x] 增加集成测试：同一进程连续处理错误请求、普通结果、四类 XML 事件流及 shutdown。
+- [ ] 实现 Node/Electron PersistentSidecar 客户端：requestId 分发、NDJSON 解帧、超时、进程退出时拒绝待处理请求。
+- [ ] 明确取消语义。当前 Rust server 顺序处理请求，尚不支持处理中取消或并行请求。
+- [ ] 增加 sidecar 崩溃重启策略、优雅退出和 Windows Electron resources/installer 集成。
+- [ ] 完成以上生命周期验收前，生产仍使用 TypeScript。
