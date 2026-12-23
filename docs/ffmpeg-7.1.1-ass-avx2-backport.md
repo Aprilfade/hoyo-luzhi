@@ -1,4 +1,4 @@
-# FFmpeg 7.1.1 ASS AVX2 backport
+# FFmpeg 7.1.1 ASS AVX2 + CUDA backport
 
 This patch backports the CPU-side ASS mask compositing optimization from
 [renmu123/FFmpeg-Builds](https://github.com/renmu123/FFmpeg-Builds), specifically
@@ -17,13 +17,12 @@ current Windows application:
   pixel layouts retain the original scalar path.
 - Includes the 4:2:0 chroma aggregation path and the planar 4:4:4 / grayscale
   path. Asymmetric subsampling such as 4:2:2 deliberately remains scalar.
-- Does not require a newer NVIDIA driver, NVDEC, CUDA frames, or a new NVENC API.
-- Does not change ASS content, fonts, subtitle timing, frame rate, encoder
-  settings, worker scheduling, or output quality by design.
-- The separate CUDA compositor in the author's FFmpeg 9.1 patch is deliberately
-  not included in this first backport. It changes the hardware-frame/filter
-  graph contract and must be ported and validated separately against the
-  application's current FFmpeg 7.1.1 pipeline.
+- The CPU AVX2 path does not require NVDEC, CUDA frames, or a newer NVENC API;
+  unsupported CPUs and pixel layouts retain the scalar fallback.
+- The AVX2-only path does not change ASS content, fonts, subtitle timing, frame
+  rate, encoder settings, worker scheduling, or output quality by design.
+- The companion CUDA compositor is included as a separate opt-in patch below;
+  it has a different hardware-frame contract and is not enabled by default.
 
 ## Validation status
 
@@ -86,7 +85,9 @@ It deliberately exposes `cuda=1` on both `ass=` and `subtitles=`.
 That second option is essential because the application's parallel burn graph
 currently uses `subtitles=`, not `ass=`.
 
-The Windows builds pin `nv-codec-headers` to `n12.2.72.0` rather than using a newer NVENC API that may require a newer display driver than the bundled FFmpeg 7.1.1 baseline. The CUDA filter only accepts even-sized 8-bit NV12 CUDA hardware frames. It
+The Windows builds pin `nv-codec-headers` to `n12.2.72.0` rather than using a newer NVENC API that may require a newer display driver than the bundled FFmpeg 7.1.1 baseline.
+
+The CUDA filter only accepts even-sized 8-bit NV12 CUDA hardware frames. It
 still asks libass to render glyph masks on the CPU, packs those masks, then
 composites on the GPU and emits a new CUDA frame. It therefore needs NVDEC
 hardware frames (`-hwaccel cuda -hwaccel_output_format cuda`) and a
@@ -134,24 +135,32 @@ pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -Ffmp
 pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss -MaxWorkers 4
 ```
 
-The runner first compares 10 seconds of software-decoded software subtitles against software-decoded NV12-uploaded CUDA ASS using per-frame hashes; this isolates compositor correctness from NVDEC differences and refuses to continue if the frames differ. The subsequent full E2E then exercises NVDEC + CUDA ASS. It also requires the subtitles filter to expose cuda=1,
-CUDA hwaccel and h264_nvenc are present. The CUDA path is deliberately not
-enabled for the hot-progress overlay variant yet.
+The runner first compares 10 seconds of software-decoded software subtitles
+against software-decoded NV12-uploaded CUDA ASS using per-frame hashes. This
+isolates compositor correctness from NVDEC differences and refuses to continue
+if the frames differ. The subsequent full E2E exercises NVDEC + CUDA ASS. The
+runner also requires the subtitles filter to expose `cuda=1`, CUDA hwaccel,
+`hwupload_cuda`, and `h264_nvenc`. The CUDA path is deliberately not enabled
+for the hot-progress overlay variant yet.
 
 ## Required before shipping
 
-1. Pass the expanded Windows build with NVENC and ffprobe enabled.
-2. Retrieve and inspect the isolated Windows CI artifact and its DLL manifest.
-3. Validate runtime compatibility and feature parity against the application's
-   bundled FFmpeg distribution; do not overwrite the current binary.
-4. Verify runtime dispatch on the Ryzen 7 8845H and confirm unsupported CPUs
-   fall back to scalar code.
-5. Run the RTX 4060 dense ASS end-to-end matrix against the same source fixture,
-   background application state, Worker count, encoder settings, and
-   synchronization/quality assertions as the existing baseline.
-6. Keep the old binary as fallback. No production default changes until
-   repeated end-to-end measurements show a stable gain.
+1. Pass the static Windows build with pinned NVENC headers, CUDA filter checks,
+   required encoder checks, artifact packaging, and checksum verification.
+2. Inspect the artifact's build configuration and feature manifest. Keep it
+   separate from the currently bundled executable.
+3. Run the software-vs-CUDA frame-hash preflight and the full 27,005-frame E2E
+   on the RTX 4060 laptop, using the same fixture, font environment, encoder
+   settings, and 4-worker cap.
+4. Compare three modes: original software decode/software subtitles; NVDEC
+   with software subtitles; NVDEC with CUDA ASS. Repeat each mode three times
+   and compare median elapsed time, CPU time, output quality, frame count,
+   audio sync, and GPU VRAM/utilization.
+5. Test other worker caps only after the 4-worker CUDA run is stable. Verify
+   AVX2 runtime dispatch on the Ryzen 7 8845H and scalar fallback on unsupported
+   CPUs.
+6. Keep the original binary as fallback. Do not enable CUDA by default or ship
+   the replacement until the real-machine results demonstrate a stable gain.
 
-The author's reported speedup is not assumed to transfer unchanged to this
-application. This patch is a targeted backport candidate, not a claim of a
-50% gain on the user's workload.
+The author's reported ~50% speedup is a hypothesis for this workload, not an
+assumed result. This branch is a targeted backport and validation candidate.
