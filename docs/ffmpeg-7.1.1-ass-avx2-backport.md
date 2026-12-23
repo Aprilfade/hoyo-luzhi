@@ -103,6 +103,27 @@ the expected software/hardware encoders remain present, and CPU AVX2/scalar
 output stays frame-identical. CI cannot validate CUDA execution without an
 NVIDIA GPU; that final check must run on the RTX 4060 laptop.
 
+## RTX 4060 comparison commands
+
+After the CUDA-enabled static artifact is built, run the same private fixture in
+three modes from PowerShell. Each invocation creates a separate output, log and
+JSON summary; repeat each mode three times for stable medians.
+
+```powershell
+# 1. Original software decode + software ASS compositor
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <baseline-ffmpeg.exe> -FfprobePath <baseline-ffprobe.exe>
+
+# 2. NVDEC + software ASS compositor (isolates the decode contribution)
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -HardwareDecode
+
+# 3. NVDEC + CUDA ASS compositor (the experimental path)
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss
+```
+
+The runner refuses the CUDA mode unless the subtitles filter exposes cuda=1,
+CUDA hwaccel and h264_nvenc are present. The CUDA path is deliberately not
+enabled for the hot-progress overlay variant yet.
+
 ## Required before shipping
 
 1. Pass the expanded Windows build with NVENC and ffprobe enabled.
