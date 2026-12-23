@@ -9,7 +9,9 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$FfprobePath,
 
-  [string]$ReportDirectory = ""
+  [string]$ReportDirectory = "",
+
+  [switch]$CudaAss
 )
 
 $ErrorActionPreference = "Stop"
@@ -91,7 +93,7 @@ $systemInfo = [ordered]@{
 $envNames = @(
   "BILI_E2E", "BILI_E2E_BENCHMARK", "BILI_E2E_VIDEO", "BILI_E2E_ASS",
   "BILI_E2E_HOT", "BILI_E2E_OUTPUT", "BILI_E2E_FFMPEG", "BILI_E2E_FFPROBE",
-  "BILI_E2E_GPU_INFO", "BILI_E2E_SYSTEM_INFO"
+  "BILI_E2E_GPU_INFO", "BILI_E2E_SYSTEM_INFO", "BILI_E2E_CUDA_ASS"
 )
 $previousEnv = @{}
 foreach ($name in $envNames) {
@@ -104,6 +106,7 @@ $gpuDetails = $null
 try {
   $env:BILI_E2E = "1"
   $env:BILI_E2E_BENCHMARK = "0"
+  $env:BILI_E2E_CUDA_ASS = if ($CudaAss) { "1" } else { "0" }
   $env:BILI_E2E_VIDEO = $video
   $env:BILI_E2E_ASS = $ass
   $env:BILI_E2E_HOT = ""
@@ -115,6 +118,7 @@ try {
   $env:BILI_E2E_SYSTEM_INFO = $systemInfo | ConvertTo-Json -Depth 6 -Compress
 
   Write-Host "Running one compatibility E2E only; performance benchmark remains disabled."
+  Write-Host "CUDA ASS opt-in: $([bool]$CudaAss)"
   Write-Host "GPU: $gpuIdentity"
   Write-Host "Video: $video"
   Write-Host "ASS: $ass"
@@ -155,6 +159,7 @@ $summary = [ordered]@{
   outputBytes = if (Test-Path -LiteralPath $output -PathType Leaf) { (Get-Item -LiteralPath $output).Length } else { $null }
   logFile = [System.IO.Path]::GetFileName($logPath)
   performanceBenchmarkEnabled = $false
+  cudaAssEnabled = [bool]$CudaAss
 }
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 Write-Host "E2E summary: $summaryPath"
