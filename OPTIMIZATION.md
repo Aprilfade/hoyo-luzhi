@@ -630,3 +630,29 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 - 新增 1..32 边界及无效值回退单元测试。
 
 建议在 RTX 4060 Laptop、同一 dense 素材和同一 FFmpeg 二进制上分别运行默认值、1、2、4；每组保持 Worker 上限、编码线程、分段时长和解码模式相同。比较端到端中位数、worker-batch、CPU user/system time、编码 FPS、GPU 利用率/功耗/温度、SSIM 和输出帧数。只有稳定改善且画质一致时，才讨论生产默认值调整。本轮没有改变生产默认，也没有宣称加速。
+
+### Windows RTX 4060 滤镜线程矩阵运行方式
+
+`scripts/benchmark-video-burn-thread-matrix.ps1` 现在可自动遍历滤镜图线程数，而不是每次手工重跑单个值：
+
+- `-FilterComplexThreadMatrix "0,1,2,4"`：0 表示保留 FFmpeg 原生自动线程策略，1/2/4 表示显式限制每个 Worker 的滤镜图线程数。
+- 输出按 `segments-Ns/threads-N/filter-threads-M/` 隔离，防止不同参数的 JSON 报告互相混入。
+- 汇总 CSV/JSON 的每行都带有 `filterComplexThreads`，并在读取报告时核对报告参数和目录配置。
+- 同一组建议固定编码线程为 6、最小分段 3 秒、NVDEC 开关不变，先跑 dense 样本；Worker 上限 2/4/6/8/10。若时间较长，可先用 2/4/6/8 筛选，再对候选配置做完整复测。
+- 每组仍使用原有预热和正式重复次数，检查帧数、SSIM、GPU telemetry 覆盖率与 CPU/RSS 指标。不能把不同 GPU 温度/功耗状态或不同 FFmpeg 构建的结果直接混比。
+
+示例（Windows PowerShell）：
+
+```powershell
+.\scripts\benchmark-video-burn-thread-matrix.ps1 `
+  -FixtureRoot ..\biliLive-test-fixtures `
+  -FfmpegPath .\resources\ffmpeg.exe `
+  -FfprobePath .\resources\ffprobe.exe `
+  -Case dense `
+  -WorkerCounts "2,4,6,8,10" `
+  -EncoderThreadMatrix "6" `
+  -MinSegmentSeconds 3 `
+  -FilterComplexThreadMatrix "0,1,2,4"
+```
+
+该脚本只产生实验报告，不会修改生产默认值。
