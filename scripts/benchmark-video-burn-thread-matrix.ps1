@@ -14,7 +14,7 @@ param(
 
   [string]$WorkerCounts = "2,4,6,8,10",
 
-  [string]$EncoderThreadMatrix = "2,4,6,8",
+  [string]$EncoderThreadMatrix = "6",
 
   [switch]$HardwareDecode,
 
