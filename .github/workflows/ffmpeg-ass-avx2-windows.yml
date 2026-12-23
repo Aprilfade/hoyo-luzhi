@@ -183,6 +183,8 @@ jobs:
       - name: Verify feature parity and ASS AVX2/scalar output
         run: |
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -F 'hwupload_cuda'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -hwaccels | grep -F 'cuda'
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -h filter=ass 2>&1 | grep -F 'cuda'
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -h filter=subtitles 2>&1 | grep -F 'cuda'
           for encoder in libx264 libx265 h264_nvenc hevc_nvenc av1_nvenc h264_amf h264_qsv; do
