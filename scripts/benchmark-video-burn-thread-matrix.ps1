@@ -132,11 +132,15 @@ foreach ($segmentSeconds in $segmentValues) {
 
   foreach ($reportFile in $reports) {
     $report = Get-Content -LiteralPath $reportFile.FullName -Raw | ConvertFrom-Json
+    $reportedFilterComplexThreads = 0
+    if ($null -ne $report.benchmarkTuning.filterComplexThreads) {
+      $reportedFilterComplexThreads = [int]$report.benchmarkTuning.filterComplexThreads
+    }
     if ($null -eq $report.benchmarkTuning -or
         [int]$report.benchmarkTuning.requestedEncoderThreads -ne $threads -or
         [int]$report.encoder.encoderThreads -ne $threads -or
         [int]$report.benchmarkTuning.minSegmentDurationSeconds -ne $segmentSeconds -or
-        [int]($report.benchmarkTuning.filterComplexThreads ?? 0) -ne $FilterComplexThreads) {
+        $reportedFilterComplexThreads -ne $FilterComplexThreads) {
       throw "Benchmark report tuning mismatch for minSegmentSeconds=${segmentSeconds} / encoderThreads=${threads}: $($reportFile.FullName)"
     }
 
