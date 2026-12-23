@@ -135,6 +135,13 @@ pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -Ffmp
 pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss -MaxWorkers 4
 ```
 
+
+For the longer repeated performance matrix, add `-Benchmark -WorkerCounts "4"`.
+Run it once with `-HardwareDecode` for NVDEC + software subtitles and once with
+`-CudaAss` for NVDEC + CUDA ASS. The benchmark collects three measured samples
+per strategy/worker limit plus warmups, process CPU time, peak RSS, phase timing,
+and output compatibility checks. It is intentionally a long-running test; start
+with four workers before testing higher concurrency.
 The runner first compares 10 seconds of software-decoded software subtitles
 against software-decoded NV12-uploaded CUDA ASS using per-frame hashes. This
 isolates compositor correctness from NVDEC differences and refuses to continue
