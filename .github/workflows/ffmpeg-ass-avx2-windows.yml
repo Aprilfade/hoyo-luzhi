@@ -64,10 +64,16 @@ jobs:
           # FFmpeg's checkout can use CRLF on Windows; treat CR as line ending, not trailing whitespace.
           git -c core.whitespace=cr-at-eol diff --check
 
+      - name: Install FFmpeg 7.1.1-compatible NVIDIA codec headers
+        run: |
+          git clone --depth 1 --branch n12.2.72.0 https://github.com/FFmpeg/nv-codec-headers.git nv-codec-headers
+          cd nv-codec-headers
+          make PREFIX=/mingw64 install
+
       - name: Configure and compile Windows FFmpeg
         run: |
           cd ffmpeg-src
-          ./configure --enable-libass --disable-doc --disable-ffplay --disable-ffprobe
+          ./configure --enable-libass --enable-ffnvcodec --enable-nvenc --disable-doc --disable-ffplay
           make -j2
 
       - name: Inspect Windows FFmpeg runtime dependencies
@@ -76,16 +82,21 @@ jobs:
           echo "PATH=$PATH"
           ldd ./ffmpeg.exe
           ./ffmpeg.exe -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]' || (echo 'ASS filter missing from build' && exit 1)
+          ./ffmpeg.exe -hide_banner -encoders | grep -E 'h264_nvenc' || (echo 'NVENC encoder missing from build' && exit 1)
+          test -f ./ffprobe.exe && ./ffprobe.exe -version
 
       - name: Package isolated Windows FFmpeg build
         run: |
           cd ffmpeg-src
           mkdir -p ../ffmpeg-win64-artifact
-          cp ./ffmpeg.exe ../ffmpeg-win64-artifact/
-          ldd ./ffmpeg.exe | awk '/=> \/mingw64\/bin\// { print $3 }' | sort -u | while read dll; do
+          cp ./ffmpeg.exe ./ffprobe.exe ../ffmpeg-win64-artifact/
+          { ldd ./ffmpeg.exe; ldd ./ffprobe.exe; } | awk '/=> \/mingw64\/bin\// { print $3 }' | sort -u | while read dll; do
             cp "$dll" ../ffmpeg-win64-artifact/
           done
           ./ffmpeg.exe -version > ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          ./ffmpeg.exe -buildconf >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          ./ffprobe.exe -version >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          printf 'nv-codec-headers: n12.2.72.0\\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
           printf '\nSource commit: 276bd388f33b5071799691aee6e0cd99c7133d61\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
           sha256sum ../ffmpeg-win64-artifact/* > ../ffmpeg-win64-artifact/SHA256SUMS.txt
 
