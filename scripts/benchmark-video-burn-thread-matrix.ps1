@@ -68,24 +68,7 @@ if ($threadValues.Count -eq 0) {
   throw "EncoderThreadMatrix must contain at least one encoder thread value."
 }
 
-$filterThreadValues = @()
-$seenFilterThreads = @{}
-foreach ($rawValue in $FilterComplexThreadMatrix.Split(",")) {
-  $value = 0
-  $trimmed = $rawValue.Trim()
-  if (-not [int]::TryParse($trimmed, [ref]$value) -or $value -lt 0 -or $value -gt 32) {
-    throw "FilterComplexThreadMatrix must contain comma-separated integers in the range 0..32. Invalid value: '$trimmed'."
-  }
-  if ($seenFilterThreads.ContainsKey($value)) {
-    throw "FilterComplexThreadMatrix must not contain duplicate values: $value."
-  }
-  $seenFilterThreads[$value] = $true
-  $filterThreadValues += $value
-}
-if ($filterThreadValues.Count -eq 0) {
-  throw "FilterComplexThreadMatrix must contain at least one filter thread value."
-}
-
+$filterThreadValues = @(ConvertTo-ValidatedIntegerMatrix $FilterComplexThreadMatrix 0 32 "FilterComplexThreadMatrix")
 $segmentValues = @()
 $segmentInput = if ([string]::IsNullOrWhiteSpace($MinSegmentMatrix)) { [string]$MinSegmentSeconds } else { $MinSegmentMatrix }
 $seenSegments = @{}
