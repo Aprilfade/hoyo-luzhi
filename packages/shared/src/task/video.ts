@@ -927,6 +927,21 @@ export function parseParallelBurnProbeOutput(
  * 将原本两个独立探测进程合并，减少重复启动与容器扫描。
  */
 /**
+ * 解析独立音频流探测结果。空数组表示素材确实没有音轨，null 表示探测数据无效。
+ */
+export function parseParallelBurnAudioProbeOutput(
+  stdout: string,
+): Ffmpeg.FfprobeData["streams"] | null {
+  try {
+    const parsed = JSON.parse(stdout) as { streams?: Ffmpeg.FfprobeData["streams"] };
+    if (!Array.isArray(parsed.streams)) return null;
+    return parsed.streams.filter((stream) => stream.codec_type === "audio");
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 单独探测音频流元数据。关键帧探测必须限定 v:0，因此不能复用其 streams 结果判断音频是否存在。
  * 如果音频探测失败则让并行路径回退串行，绝不静默生成无音轨文件。
  */
@@ -987,12 +1002,7 @@ function probeParallelBurnAudioStreams(
         finish(null);
         return;
       }
-      try {
-        const parsed = JSON.parse(stdout) as { streams?: Ffmpeg.FfprobeData["streams"] };
-        finish(Array.isArray(parsed.streams) ? parsed.streams : null);
-      } catch {
-        finish(null);
-      }
+      finish(parseParallelBurnAudioProbeOutput(stdout));
     });
   });
 }
