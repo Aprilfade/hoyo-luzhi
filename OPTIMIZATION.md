@@ -656,3 +656,12 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 ```
 
 该脚本只产生实验报告，不会修改生产默认值。
+
+
+### P0 基准矩阵首轮默认配置收敛
+
+首轮性能筛选的目标是先定位 Worker 数与滤镜线程的组合，而不是同时引入编码线程这个额外变量。因此，benchmark-video-burn-thread-matrix.ps1 的默认 EncoderThreadMatrix 收敛为 6，默认最小时长为 3 秒，滤镜线程仍比较 0,1,2,4，Worker 默认比较 2,4,6,8,10。需要研究编码线程影响时，再显式传入 -EncoderThreadMatrix "2,4,6,8" 开启第二轮。
+
+矩阵汇总现在从报告文件名解析 case/runMode，并验证 NVDEC、hot-progress、编码线程、滤镜线程、分段时长、重复次数和完整 Worker 集合；不再读取报告中不存在的 benchmarkContext 字段。Worker key 按数值排序，避免 10 被排到 2 前面。任何参数错配或缺失重复样本都会中止汇总，防止不同实验被误当成同一配置。
+
+这只是 benchmark harness 的首轮默认设置，不会更改生产压制参数。性能结论仍以目标 RTX 4060 Laptop 的本机实测报告为准。
