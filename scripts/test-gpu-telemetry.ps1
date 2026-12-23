@@ -425,6 +425,59 @@ $schemaV8Report = [pscustomobject]@{
 }
 Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV8Report 3 @(4)) $true "Schema v8 report with launch preparation timings accepted"
 
+
+$resourceStats = [pscustomobject]@{
+  cpuUserSeconds = 0.5
+  cpuSystemSeconds = 0.1
+  realSeconds = 0.7
+  maxRssKb = 65536
+}
+$resourceWorkers = @(1..4 | ForEach-Object { [pscustomobject]@{ benchmarkStats = $resourceStats } })
+$schemaV10Samples = @(
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:00Z"; finishedAtIso = "2026-12-23T09:00:02Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = $phaseTimings; launchPreparationElapsedMs = 300; workerTimings = $resourceWorkers },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:02Z"; finishedAtIso = "2026-12-23T09:00:04Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 2); launchPreparationElapsedMs = 400; workerTimings = $resourceWorkers },
+  [pscustomobject]@{ startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4; phaseTimings = (New-SamplePhaseTimings 4); launchPreparationElapsedMs = 500; workerTimings = $resourceWorkers }
+)
+$schemaV10Tier = [pscustomobject]@{
+  samples = $schemaV10Samples
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+  launchPreparationTimingSummary = @{ sampleCount = 3; medianMs = 400 }
+}
+$schemaV10Report = [pscustomobject]@{
+  schemaVersion = 10
+  benchmarkTuning = @{ collectWorkerResourceStats = $true }
+  parallel = [pscustomobject]@{ "4" = $schemaV10Tier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV10Tier }
+}
+Assert-Equal (Assert-BenchmarkReportCompleteness $schemaV10Report 3 @(4)) $true "Schema v10 with per-worker resource stats accepted"
+
+$missingResourceStatsSample = [pscustomobject]@{
+  startedAtIso = "2026-12-23T09:00:00Z"
+  finishedAtIso = "2026-12-23T09:00:02Z"
+  elapsedMs = 2000
+  workerLimit = 4
+  actualWorkerCount = 4
+  phaseTimings = $phaseTimings
+  launchPreparationElapsedMs = 300
+  workerTimings = @($resourceWorkers[0], $resourceWorkers[1])
+}
+$missingResourceStatsTier = [pscustomobject]@{
+  samples = @($missingResourceStatsSample, $schemaV10Samples[1], $schemaV10Samples[2])
+  qualityComparison = @{ ssimAll = 0.99 }
+  phaseTimingSummary = $schemaV7Tier.phaseTimingSummary
+  launchPreparationTimingSummary = @{ sampleCount = 3; medianMs = 400 }
+}
+$missingResourceStatsReport = [pscustomobject]@{
+  schemaVersion = 10
+  benchmarkTuning = @{ collectWorkerResourceStats = $true }
+  parallel = [pscustomobject]@{ "4" = $missingResourceStatsTier }
+  workloadBalanced = [pscustomobject]@{ "4" = $schemaV10Tier }
+}
+$missingResourceStatsRejected = $false
+try { [void](Assert-BenchmarkReportCompleteness $missingResourceStatsReport 3 @(4)) } catch { $missingResourceStatsRejected = $true }
+Assert-Equal $missingResourceStatsRejected $true "Schema v10 report missing worker resource metrics is rejected"
+
 $missingPreparationTier = [pscustomobject]@{
   samples = @($schemaV8Samples[0], $schemaV8Samples[1], [pscustomobject]@{
     startedAtIso = "2026-12-23T09:00:04Z"; finishedAtIso = "2026-12-23T09:00:06Z"; elapsedMs = 2000; workerLimit = 4; actualWorkerCount = 4
