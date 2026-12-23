@@ -5,6 +5,9 @@ on:
     paths:
       - "patches/ffmpeg/7.1.1-ass-avx2.patch"
       - "scripts/test-ffmpeg-ass-avx2.py"
+      - "patches/ffmpeg/7.1.1-ass-cuda-backport.patch"
+      - "scripts/test-ffmpeg-ass-cuda-parity.ps1"
+      - "scripts/run-parallel-burn-e2e.ps1"
       - ".github/workflows/ffmpeg-ass-avx2-windows.yml"
   workflow_dispatch:
 
