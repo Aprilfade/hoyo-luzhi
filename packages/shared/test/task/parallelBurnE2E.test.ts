@@ -460,6 +460,12 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
       expect(task.status).toBe("completed");
       expect(fs.existsSync(output)).toBe(true);
       expect(fs.statSync(output).size).toBeGreaterThan(100_000);
+
+      // The non-benchmark E2E must validate the actual media, not only task completion.
+      // This exercises audio presence, decoded frame count, packet cadence and packet PTS end offsets.
+      const sourceMedia = probeMedia(video);
+      const outputMedia = probeMedia(output);
+      expectCompatibleOutput(sourceMedia, outputMedia, video, output);
     },
     180_000,
   );
