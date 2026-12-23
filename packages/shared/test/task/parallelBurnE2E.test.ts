@@ -232,6 +232,30 @@ describe("packet presentation timing", () => {
     expect(getPacketPresentationEndTime(packets, "video")).toBeCloseTo(900.666313, 6);
   });
 
+  it("compares source and output audio/video presentation offsets within the unchanged tolerance", () => {
+    const sourceVideoEnd = getPacketPresentationEndTime(
+      [{ pts: 900.633, duration: 0.033313 }],
+      "source video",
+    );
+    const sourceAudioEnd = getPacketPresentationEndTime(
+      [{ pts: 900.117, duration: 0.021333 }],
+      "source audio",
+    );
+    const outputVideoEnd = getPacketPresentationEndTime(
+      [{ pts: 900.633008, duration: 0.033333 }],
+      "output video",
+    );
+    const outputAudioEnd = getPacketPresentationEndTime(
+      [{ pts: 900.115, duration: 0.021333 }],
+      "output audio",
+    );
+    const sourceOffset = sourceAudioEnd - sourceVideoEnd;
+    const outputOffset = outputAudioEnd - outputVideoEnd;
+
+    expect(Math.abs(outputOffset - sourceOffset)).toBeLessThanOrEqual(0.25);
+    expect(Math.abs(outputOffset - sourceOffset)).toBeCloseTo(0.002028, 5);
+  });
+
   it("rejects packet streams without presentation timestamps or durations", () => {
     expect(() => getPacketPresentationEndTime(
       [{ pts: 1, duration: null }],
