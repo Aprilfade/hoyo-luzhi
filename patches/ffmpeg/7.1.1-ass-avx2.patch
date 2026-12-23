@@ -11,7 +11,7 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
  #include "libavutil/avutil.h"
  #include "libavutil/csp.h"
  #include "libavutil/intreadwrite.h"
-@@ -509,0 +512,48 @@
+@@ -508,3 +510,51 @@
 +#if ARCH_X86_64 && HAVE_AVX2 && (defined(__GNUC__) || defined(__clang__))
 +#include <immintrin.h>
 +#define DRAW_MASK_AVX2 1
@@ -60,11 +60,8 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 +#define DRAW_MASK_AVX2 0
 +#endif
 +
-@@ -510,6 +560,6 @@
  static void blend_line_hv(uint8_t *dst, int dst_delta,
-                           unsigned src, unsigned alpha,
-                           const uint8_t *mask, int mask_linesize, int l2depth, int w,
-                           unsigned hsub, unsigned vsub,
+@@ -514,2 +564,2 @@
 -                          int xm, int left, int right, int hband)
 +                          int xm, int left, int right, int hband, int use_avx2)
  {
