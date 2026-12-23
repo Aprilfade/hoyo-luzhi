@@ -1072,6 +1072,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       await fs.promises.rm(tempRoot, { recursive: true, force: true });
       benchmarkTempRoots.delete(tempRoot);
     },
-    28_800_000,
+    8_400_000,
   );
 });
