@@ -92,6 +92,15 @@ if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
 }
 New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
 $ReportDirectory = (Resolve-Path $ReportDirectory).Path
+
+if ($CudaAss) {
+  & (Join-Path $PSScriptRoot "test-ffmpeg-ass-cuda-parity.ps1") `
+    -Video $video `
+    -Ass $ass `
+    -FfmpegPath $FfmpegPath `
+    -Seconds 10 `
+    -ReportDirectory (Join-Path $ReportDirectory "cuda-parity")
+}
 $stamp = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), ([guid]::NewGuid().ToString("N").Substring(0, 8))
 $output = Join-Path $ReportDirectory "dense-output-$stamp.mp4"
 $logPath = Join-Path $ReportDirectory "dense-e2e-$stamp.log"
