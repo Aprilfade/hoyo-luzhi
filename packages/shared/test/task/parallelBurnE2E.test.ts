@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
@@ -35,6 +35,18 @@ const hot = process.env.BILI_E2E_HOT || undefined;
 const output = process.env.BILI_E2E_OUTPUT ?? "";
 const ffmpegPath = process.env.BILI_E2E_FFMPEG ?? "";
 const ffprobePath = process.env.BILI_E2E_FFPROBE ?? "";
+
+// A full benchmark creates large encoded MP4s. Keep only iteration-1 files
+// until SSIM comparisons finish, then remove the unique temp root. The hook
+// also cleans up if a benchmark assertion or FFmpeg invocation fails midway.
+const benchmarkTempRoots = new Set<string>();
+afterAll(async () => {
+  await Promise.all(
+    [...benchmarkTempRoots].map((root) =>
+      fs.promises.rm(root, { recursive: true, force: true }),
+    ),
+  );
+}, 60_000);
 const configuredEncoderThreads = Number(process.env.BILI_E2E_ENCODER_THREADS ?? "6");
 const benchmarkEncoderThreads =
   Number.isInteger(configuredEncoderThreads) && configuredEncoderThreads >= 1 && configuredEncoderThreads <= 16
@@ -509,8 +521,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         throw new Error("BILI_E2E_WORKER_COUNTS must contain worker limits from 2 to 32");
       }
 
-      const tempRoot = path.join(os.tmpdir(), "bililive-burn-benchmark");
-      await fs.promises.mkdir(tempRoot, { recursive: true });
+      const tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "bililive-burn-benchmark-"));
+      benchmarkTempRoots.add(tempRoot);
       appConfig.init(path.join(tempRoot, "config.json"), {
         ...APP_DEFAULT_CONFIG,
         customExecPath: true,
@@ -731,7 +743,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           expect(encodedWorkerFrames, `${runLabel}: worker frame total must equal final output frames`).toBe(media.video.frameCount);
         }
         expectCompatibleOutput(sourceMedia, media, video, target);
-        return {
+        const sample = {
           mode,
           workerLimit: workerLimit ?? null,
           actualWorkerCount,
@@ -747,6 +759,13 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           outputBytes: stat.size,
           media,
         };
+        // Only iteration 1 outputs are needed later for SSIM. Warmups,
+        // video-only samples, and iterations 2/3 can be deleted immediately;
+        // otherwise the 15-minute fixture can leave tens of gigabytes behind.
+        if (iteration !== 1 || mode === "video-only") {
+          await fs.promises.rm(target, { force: true });
+        }
+        return sample;
       };
 
       // A video-only encode estimates decode + encode + audio-copy cost without libass.
@@ -1042,6 +1061,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       // eslint-disable-next-line no-console
       console.log("BILI_BURN_BENCHMARK", JSON.stringify(report));
       expect(serialMedianMs).toBeGreaterThan(0);
+      await fs.promises.rm(tempRoot, { recursive: true, force: true });
+      benchmarkTempRoots.delete(tempRoot);
     },
     7_200_000,
   );
