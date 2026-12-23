@@ -69,7 +69,7 @@ if ($threadValues.Count -eq 0) {
 }
 
 $filterThreadValues = @(ConvertTo-ValidatedIntegerMatrix $FilterComplexThreadMatrix 0 32 "FilterComplexThreadMatrix")
-$expectedWorkerLimits = @(ConvertTo-ValidatedIntegerMatrix $WorkerCounts 1 32 "WorkerCounts" | Sort-Object -Unique)
+$expectedWorkerLimits = @(ConvertTo-ValidatedIntegerMatrix $WorkerCounts 2 32 "WorkerCounts" | Sort-Object -Unique)
 $segmentValues = @()
 $segmentInput = if ([string]::IsNullOrWhiteSpace($MinSegmentMatrix)) { [string]$MinSegmentSeconds } else { $MinSegmentMatrix }
 $seenSegments = @{}
