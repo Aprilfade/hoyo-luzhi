@@ -617,3 +617,16 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 - 不改变分片边界算法、编码参数、Worker 数量策略或生产准入条件。
 
 这项改动减少一次子进程启动和一次重复媒体探测，目标是降低 `launchPreparationElapsedMs`，但 JSON 构建/解析的成本可能抵消部分收益。必须在目标 RTX 4060 Laptop 上使用同一素材、同一 FFprobe/FFmpeg 版本，比较合并前后启动准备耗时和端到端中位数；不以 CI 通过代替性能实测。
+
+### P0 实机实验：并行字幕滤镜图线程数 A/B
+
+并行压制会同时启动多个 FFmpeg 进程，每个进程包含一个 `filter_complex` 图。FFmpeg 默认会为复杂滤镜图自动选择线程数；在多 Worker 场景下，多个进程各自采用自动线程数可能造成 CPU 线程过量竞争。字幕滤镜本身的可并行能力及其与 NVENC/NVDEC 的交互需要目标机器实测，不能仅凭默认线程策略推断瓶颈。
+
+为避免未经测量就改变生产行为，本轮只增加 benchmark-only 参数：
+- `parallelBurnFilterComplexThreads` 接受 1..32 的整数，并为每个并行 Worker 显式添加 `-filter_complex_threads N`。
+- 未设置（或传入无效值）时不添加参数，保持 FFmpeg 原生默认。
+- GPU E2E 基准脚本新增 `-FilterComplexThreads`，默认 0（原生默认）；线程矩阵脚本会把该维度写入汇总行，防止结果混组。
+- 报告的 `benchmarkTuning.filterComplexThreads` 和运行参数摘要记录请求值；0 表示未覆盖默认值。
+- 新增 1..32 边界及无效值回退单元测试。
+
+建议在 RTX 4060 Laptop、同一 dense 素材和同一 FFmpeg 二进制上分别运行默认值、1、2、4；每组保持 Worker 上限、编码线程、分段时长和解码模式相同。比较端到端中位数、worker-batch、CPU user/system time、编码 FPS、GPU 利用率/功耗/温度、SSIM 和输出帧数。只有稳定改善且画质一致时，才讨论生产默认值调整。本轮没有改变生产默认，也没有宣称加速。
