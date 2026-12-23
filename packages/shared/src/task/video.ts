@@ -1130,6 +1130,8 @@ async function prepareParallelBurn(
     parallelBurnMinSegmentDuration?: number;
     /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
     parallelBurnFilterComplexThreads?: number;
+    /** Experimental opt-in: run ASS compositing on CUDA NV12 frames; only for 8-bit 4:2:0 NVENC jobs without hot-progress overlay. */
+    parallelBurnCudaAss?: boolean;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   },
@@ -1209,6 +1211,17 @@ async function prepareParallelBurn(
   } catch {
     return null;
   }
+  const useCudaAss = options.parallelBurnCudaAss === true;
+  if (
+    useCudaAss &&
+    (hardware !== "nvenc" || hotAbs || videoStream.pix_fmt !== "yuv420p" ||
+      !videoStream.width || !videoStream.height || videoStream.width % 2 !== 0 || videoStream.height % 2 !== 0)
+  ) {
+    log.debug("prepareParallelBurn skip: CUDA ASS requires NVENC, 8-bit yuv420p, even dimensions and no hot overlay", {
+      hardware, pixelFormat: videoStream.pix_fmt, width: videoStream.width, height: videoStream.height, hasHotOverlay: Boolean(hotAbs),
+    });
+    return null;
+  }
   let maxSegments = heavy
     ? Math.min(10, Math.max(2, Math.floor(cpuCount * 0.75)))
     : Math.min(
@@ -1284,7 +1297,7 @@ async function prepareParallelBurn(
   const filterComplexThreads = resolveParallelBurnFilterComplexThreads(
     options.parallelBurnFilterComplexThreads,
   );
-  const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}`;
+  const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}${useCudaAss ? ":cuda=1" : ""}`;
   const workers: ParallelBurnLaunchPlan["workers"] = [];
 
   for (let i = 0; i < workerCount; i++) {
@@ -1304,9 +1317,13 @@ async function prepareParallelBurn(
       "-start_at_zero",
     ];
     args.push(...buildParallelBurnWorkerBoundaryArgs(start, segmentDuration, isLast));
-    // Match the serial experiment: NVDEC decodes, then frames are downloaded
-    // for the software subtitles filter (no hwaccel_output_format=cuda).
-    if (ffmpegOptions.decode && hardware === "nvenc") args.push("-hwaccel", "cuda");
+    if (useCudaAss) {
+      // The experimental ASS CUDA compositor requires NV12 CUDA hardware frames.
+      args.push("-hwaccel", "cuda", "-hwaccel_output_format", "cuda");
+    } else if (ffmpegOptions.decode && hardware === "nvenc") {
+      // Existing path: NVDEC decodes, then software subtitles receives system-memory frames.
+      args.push("-hwaccel", "cuda");
+    }
     args.push("-i", videoAbs);
     if (hotAbs) args.push("-i", hotAbs);
 
@@ -1399,6 +1416,8 @@ export const mergeAssMp4 = async (
     parallelBurnMinSegmentDuration?: number;
     /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
     parallelBurnFilterComplexThreads?: number;
+    /** Experimental opt-in: run ASS compositing on CUDA NV12 frames; defaults off. */
+    parallelBurnCudaAss?: boolean;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   } = {
