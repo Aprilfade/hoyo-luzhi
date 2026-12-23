@@ -351,7 +351,7 @@ function ConvertTo-ValidatedIntegerMatrix(
     }
     $values.Add($parsed)
   }
-  return ,$values.ToArray()
+  return $values.ToArray()
 }
 
 function Get-BenchmarkMetricStats($Values) {
