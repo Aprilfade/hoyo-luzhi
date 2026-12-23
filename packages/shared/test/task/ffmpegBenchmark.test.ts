@@ -27,6 +27,11 @@ describe("parseFFmpegBenchmarkStats", () => {
   });
 
   it("rejects malformed and non-finite metric values", () => {
-    expect(parseFFmpegBenchmarkStats("bench: utime=NaNs stime=0s rtime=1s\nbench: maxrss=-1kB")).toEqual({\n      cpuUserSeconds: null,\n      cpuSystemSeconds: 0,\n      realSeconds: 1,\n      maxRssKb: null,\n    });
+    expect(parseFFmpegBenchmarkStats("bench: utime=NaNs stime=0s rtime=1s\nbench: maxrss=-1kB")).toEqual({
+      cpuUserSeconds: null,
+      cpuSystemSeconds: 0,
+      realSeconds: 1,
+      maxRssKb: null,
+    });
   });
 });
