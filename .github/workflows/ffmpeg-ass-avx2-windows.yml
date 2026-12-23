@@ -96,9 +96,23 @@ jobs:
           ./ffmpeg.exe -version > ../ffmpeg-win64-artifact/BUILD-INFO.txt
           ./ffmpeg.exe -buildconf >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
           ./ffprobe.exe -version >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
-          printf 'nv-codec-headers: n12.2.72.0\\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          printf 'nv-codec-headers: n12.2.72.0\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
           printf '\nSource commit: 276bd388f33b5071799691aee6e0cd99c7133d61\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
-          sha256sum ../ffmpeg-win64-artifact/* > ../ffmpeg-win64-artifact/SHA256SUMS.txt
+          ./ffmpeg.exe -hide_banner -filters > ../ffmpeg-win64-artifact/FILTERS.txt
+          ./ffmpeg.exe -hide_banner -encoders > ../ffmpeg-win64-artifact/ENCODERS.txt
+          ./ffmpeg.exe -hide_banner -decoders > ../ffmpeg-win64-artifact/DECODERS.txt
+          ./ffmpeg.exe -hide_banner -hwaccels > ../ffmpeg-win64-artifact/HWACCELS.txt
+          cat > ../ffmpeg-win64-artifact/README-TESTING.txt <<'EOF'
+          Experimental FFmpeg 7.1.1 ASS AVX2 build for isolated validation only.
+          Includes FFmpeg, ffprobe, libass, NVENC support, and MinGW runtime DLLs.
+          Requires a compatible installed NVIDIA driver for NVENC runtime use.
+          Do not overwrite the application's bundled FFmpeg with this build.
+          Validate DLL loading, fonts, all required encoders/filters, and end-to-end
+          danmaku burn-in against the application's existing binary first.
+          EOF
+          cd ../ffmpeg-win64-artifact
+          sha256sum $(find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\\n' | sort) > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
 
       - name: Upload isolated Windows FFmpeg artifact
         uses: actions/upload-artifact@v4
