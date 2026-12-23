@@ -875,18 +875,59 @@ interface ParallelBurnLaunchPlan {
 }
 
 /**
- * 读取关键帧时间戳。只探测关键帧，不解码视频帧，通常远快于一次压制本身。
+ * 解析合并探测的 ffprobe JSON，确保缺少关键字段时安全回退。
  */
-function probeVideoKeyframes(ffprobePath: string, input: string): Promise<number[]> {
+export function parseParallelBurnProbeOutput(
+  stdout: string,
+): { videoMeta: Ffmpeg.FfprobeData; keyframeTimes: number[] } | null {
+  try {
+    const parsed = JSON.parse(stdout) as {
+      format?: Ffmpeg.FfprobeData["format"];
+      streams?: Ffmpeg.FfprobeData["streams"];
+      frames?: Array<{ best_effort_timestamp_time?: string }>;
+    };
+    if (!parsed.format || !Array.isArray(parsed.streams) || !Array.isArray(parsed.frames)) {
+      return null;
+    }
+    const timestamps: number[] = [];
+    for (const frame of parsed.frames) {
+      const timestamp = Number(frame.best_effort_timestamp_time);
+      if (Number.isFinite(timestamp)) timestamps.push(timestamp);
+    }
+    timestamps.sort((a, b) => a - b);
+    const keyframeTimes: number[] = [];
+    for (const timestamp of timestamps) {
+      if (keyframeTimes.length === 0 || timestamp !== keyframeTimes[keyframeTimes.length - 1]) {
+        keyframeTimes.push(timestamp);
+      }
+    }
+    return { videoMeta: parsed as Ffmpeg.FfprobeData, keyframeTimes };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 单次 ffprobe 同时读取媒体元数据与关键帧时间戳。
+ * 将原本两个独立探测进程合并，减少重复启动与容器扫描。
+ */
+function probeParallelBurnInput(
+  ffprobePath: string,
+  input: string,
+): Promise<{ videoMeta: Ffmpeg.FfprobeData; keyframeTimes: number[] } | null> {
   return new Promise((resolve) => {
     let stdout = "";
     let settled = false;
-    const finish = (result: number[]) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (
+      result: { videoMeta: Ffmpeg.FfprobeData; keyframeTimes: number[] } | null,
+    ) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       resolve(result);
     };
+
     let child: ReturnType<typeof spawn>;
     try {
       child = spawn(
@@ -894,38 +935,46 @@ function probeVideoKeyframes(ffprobePath: string, input: string): Promise<number
         [
           "-v",
           "error",
-          "-select_streams",
-          "v:0",
           "-skip_frame",
           "nokey",
+          "-select_streams",
+          "v:0",
+          "-show_streams",
+          "-show_format",
+          "-show_frames",
           "-show_entries",
-          "frame=best_effort_timestamp_time",
+          "format=duration:stream=codec_type,start_time:frame=best_effort_timestamp_time",
           "-of",
-          "csv=p=0",
+          "json",
           input,
         ],
         { windowsHide: true },
       );
     } catch {
-      resolve([]);
+      resolve(null);
       return;
     }
-    const timer = setTimeout(() => {
+
+    timer = setTimeout(() => {
       try {
         child.kill("SIGKILL");
       } catch {
         // ignore
       }
-      finish([]);
+      finish(null);
     }, 20_000);
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
     });
     child.stderr?.resume();
-    child.on("error", () => finish([]));
+    child.on("error", () => finish(null));
     child.on("close", (code) => {
-      finish(code === 0 ? parseKeyframeTimes(stdout) : []);
+      if (code !== 0) {
+        finish(null);
+        return;
+      }
+      finish(parseParallelBurnProbeOutput(stdout));
     });
   });
 }
@@ -986,18 +1035,14 @@ async function prepareParallelBurn(
 
   const { ffmpegPath, ffprobePath } = getBinPath();
 
-  // These reads are independent. Start metadata probing, keyframe scanning and ASS
-  // loading together so launch preparation is bounded by the slowest operation,
-  // rather than paying for three sequential disk/process round trips.
-  const [videoMeta, keyframeTimes, assContent] = await Promise.all([
-    readVideoMeta(videoAbs).catch((error) => {
-      log.debug("prepareParallelBurn readVideoMeta failed", error);
-      return null;
-    }),
-    probeVideoKeyframes(ffprobePath, videoAbs),
+  // One ffprobe process returns stream/format metadata and keyframe timestamps.
+  // ASS loading remains concurrent with probing to minimize preparation latency.
+  const [probeResult, assContent] = await Promise.all([
+    probeParallelBurnInput(ffprobePath, videoAbs),
     fs.readFile(assAbs, "utf8").catch(() => null),
   ]);
-  if (!videoMeta || assContent === null) return null;
+  if (!probeResult || assContent === null) return null;
+  const { videoMeta, keyframeTimes } = probeResult;
 
   const duration = Number(videoMeta.format?.duration);
   if (!Number.isFinite(duration) || duration < 20) return null;
