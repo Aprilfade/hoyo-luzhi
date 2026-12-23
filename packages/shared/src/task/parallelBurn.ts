@@ -274,7 +274,11 @@ function analyzeAssWorkloadFromEvents(
   }
   if (!Number.isFinite(windowEnd) || windowEnd <= 0) return emptyAssWorkload();
 
-  const sweep: { time: number; delta: number }[] = [];
+  // Keep primitive timestamps in separate arrays instead of allocating two
+  // { time, delta } objects per Dialogue. End timestamps are processed before
+  // starts at equal times, preserving the half-open interval semantics.
+  const starts: number[] = [];
+  const ends: number[] = [];
   let eventCount = 0;
   let activeSeconds = 0;
   let characterSeconds = 0;
@@ -286,16 +290,29 @@ function analyzeAssWorkloadFromEvents(
     eventCount += 1;
     activeSeconds += end - start;
     characterSeconds += (end - start) * event.characters;
-    sweep.push({ time: start, delta: 1 }, { time: end, delta: -1 });
+    starts.push(start);
+    ends.push(end);
   }
 
   if (eventCount === 0) return emptyAssWorkload();
 
-  sweep.sort((a, b) => a.time - b.time || a.delta - b.delta);
+  starts.sort((a, b) => a - b);
+  ends.sort((a, b) => a - b);
+  let startIndex = 0;
+  let endIndex = 0;
   let active = 0;
   let maxActive = 0;
-  for (const point of sweep) {
-    active += point.delta;
+  while (startIndex < starts.length || endIndex < ends.length) {
+    if (
+      endIndex < ends.length &&
+      (startIndex >= starts.length || ends[endIndex] <= starts[startIndex])
+    ) {
+      active -= 1;
+      endIndex += 1;
+    } else {
+      active += 1;
+      startIndex += 1;
+    }
     if (active > maxActive) maxActive = active;
   }
 
