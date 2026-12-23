@@ -127,3 +127,89 @@ jobs:
           cd ffmpeg-src
           export PATH="/mingw64/bin:$PATH"
           python ../project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg.exe
+  windows-static-btb-build-and-parity:
+    name: Build app-compatible static Windows FFmpeg and test parity
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl-7.1:latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout project patch and parity test
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Fetch exact bundled FFmpeg 7.1.1 source
+        run: |
+          git clone --no-checkout --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+          git -C ffmpeg-src checkout --detach 276bd388f33b5071799691aee6e0cd99c7133d61
+          cd ffmpeg-src
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git -c core.whitespace=cr-at-eol diff --check
+
+      - name: Configure with the bundled FFmpeg feature set
+        run: |
+          cd ffmpeg-src
+          ./configure --prefix="$GITHUB_WORKSPACE/prefix" --pkg-config-flags="--static" $FFBUILD_TARGET_FLAGS \
+            --enable-gpl --enable-version3 --disable-debug --disable-w32threads --enable-pthreads \
+            --enable-iconv --enable-zlib --enable-libfreetype --enable-libfribidi --enable-gmp --enable-libxml2 \
+            --enable-lzma --enable-fontconfig --enable-libharfbuzz --enable-libvorbis --enable-opencl \
+            --disable-libpulse --enable-libvmaf --disable-libxcb --disable-xlib --enable-amf --enable-libaom \
+            --enable-libaribb24 --enable-avisynth --enable-chromaprint --enable-libdav1d --enable-libdavs2 \
+            --enable-libdvdread --enable-libdvdnav --disable-libfdk-aac --enable-ffnvcodec --enable-cuda-llvm \
+            --enable-frei0r --enable-libgme --enable-libkvazaar --enable-libaribcaption --enable-libass \
+            --enable-libbluray --enable-libjxl --enable-libmp3lame --enable-libopus --enable-librist \
+            --enable-libssh --enable-libtheora --enable-libvpx --enable-libwebp --enable-libzmq --enable-lv2 \
+            --enable-libvpl --enable-openal --enable-libopencore-amrnb --enable-libopencore-amrwb \
+            --enable-libopenh264 --enable-libopenjpeg --enable-libopenmpt --enable-librav1e --enable-librubberband \
+            --enable-schannel --enable-sdl2 --enable-libsnappy --enable-libsoxr --enable-libsrt --enable-libsvtav1 \
+            --enable-libtwolame --enable-libuavs3d --disable-libdrm --enable-vaapi --enable-libvidstab \
+            --enable-vulkan --enable-libshaderc --enable-libplacebo --disable-libvvenc --enable-libx264 \
+            --enable-libx265 --enable-libxavs2 --enable-libxvid --enable-libzimg --enable-libzvbi \
+            --extra-cflags="-DLIBTWOLAME_STATIC" --extra-libs="-lgomp" --extra-ldflags="-pthread" \
+            --cc="$CC" --cxx="$CXX" --ar="$AR" --ranlib="$RANLIB" --nm="$NM"
+
+      - name: Build static Windows FFmpeg and ffprobe
+        run: |
+          cd ffmpeg-src
+          make -j2
+          make install
+
+      - name: Verify feature parity and ASS AVX2/scalar output
+        run: |
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]'
+          for encoder in libx264 libx265 libsvtav1 h264_nvenc hevc_nvenc av1_nvenc h264_amf h264_qsv; do
+            wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -encoders | grep -F "$encoder" || (echo "Missing required encoder: $encoder" && exit 1)
+          done
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffprobe.exe" -version
+          cat > "$GITHUB_WORKSPACE/ffmpeg-wine" <<'EOF'
+          #!/bin/sh
+          exec wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" "$@"
+          EOF
+          chmod +x "$GITHUB_WORKSPACE/ffmpeg-wine"
+          python3 project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg-wine
+
+      - name: Package static app-compatible test build
+        run: |
+          mkdir -p static-ffmpeg-artifact
+          cp prefix/bin/ffmpeg.exe prefix/bin/ffprobe.exe static-ffmpeg-artifact/
+          wine prefix/bin/ffmpeg.exe -version > static-ffmpeg-artifact/BUILD-INFO.txt
+          wine prefix/bin/ffmpeg.exe -buildconf >> static-ffmpeg-artifact/BUILD-INFO.txt
+          wine prefix/bin/ffprobe.exe -version >> static-ffmpeg-artifact/BUILD-INFO.txt
+          wine prefix/bin/ffmpeg.exe -hide_banner -filters > static-ffmpeg-artifact/FILTERS.txt
+          wine prefix/bin/ffmpeg.exe -hide_banner -encoders > static-ffmpeg-artifact/ENCODERS.txt
+          wine prefix/bin/ffmpeg.exe -hide_banner -decoders > static-ffmpeg-artifact/DECODERS.txt
+          printf 'Source commit: 276bd388f33b5071799691aee6e0cd99c7133d61\n' >> static-ffmpeg-artifact/BUILD-INFO.txt
+          printf 'Build profile: FFmpeg-Builds win64-gpl-7.1\n' >> static-ffmpeg-artifact/BUILD-INFO.txt
+          cd static-ffmpeg-artifact
+          sha256sum ffmpeg.exe ffprobe.exe BUILD-INFO.txt FILTERS.txt ENCODERS.txt DECODERS.txt > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload static app-compatible test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-7.1.1-ass-avx2-static-win64-${{ github.sha }}
+          path: static-ffmpeg-artifact/
+          if-no-files-found: error
+          retention-days: 14
