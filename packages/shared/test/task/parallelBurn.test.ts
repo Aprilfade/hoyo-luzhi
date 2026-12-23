@@ -105,6 +105,22 @@ describe("analyzeAssWorkload", () => {
     expect(workload.charSecPerSec).toBe(4);
   });
 
+  it("ASS 时间戳扫描保留 1–3 位小数语义并拒绝超长小数", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0, 0:00:00.1 ,0:00:00.2,Default,,0,0,0,,A",
+      "Dialogue: 0,0:00:00.12,0:00:00.123,Default,,0,0,0,,B",
+      "Dialogue: 0,0:00:00.123,0:00:00.223,Default,,0,0,0,,C",
+      "Dialogue: 0,0:00:00.0001,0:00:00.5000,Default,,0,0,0,,INVALID",
+    ].join("\n");
+
+    const workload = analyzeAssWorkload(ass, 1);
+    expect(workload.eventCount).toBe(3);
+    expect(workload.maxActive).toBe(2);
+    expect(workload.characterSeconds).toBeCloseTo(0.203, 10);
+    expect(workload.avgActive).toBeCloseTo(0.203, 10);
+  });
   it("恰好结束于 duration 的事件保留，恰好从 duration 开始的事件忽略", () => {
     const boundaryAss = [
       "[Events]",
