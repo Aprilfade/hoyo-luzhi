@@ -56,6 +56,21 @@ foreach ($input in @($video, $ass, $FfmpegPath, $FfprobePath)) {
     throw "Required E2E input not found: $input"
   }
 }
+
+if ($CudaAss) {
+  $filterHelp = (& $FfmpegPath -hide_banner -h filter=subtitles 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $filterHelp -notmatch "cuda") {
+    throw "The selected FFmpeg does not expose subtitles=cuda=1. Use the CUDA-enabled FFmpeg test artifact."
+  }
+  $encoderList = (& $FfmpegPath -hide_banner -encoders 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $encoderList -notmatch "h264_nvenc") {
+    throw "The selected FFmpeg does not expose h264_nvenc."
+  }
+  $hwaccels = (& $FfmpegPath -hide_banner -hwaccels 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $hwaccels -notmatch "cuda") {
+    throw "The selected FFmpeg does not expose CUDA hardware acceleration."
+  }
+}
 foreach ($input in @($video, $ass)) {
   $stream = [System.IO.File]::OpenRead($input)
   try {
