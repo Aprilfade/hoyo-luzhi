@@ -651,7 +651,7 @@ index 0000000..2ddf125
 diff --git a/libavfilter/vf_subtitles.c b/libavfilter/vf_subtitles.c
 --- a/libavfilter/vf_subtitles.c
 +++ b/libavfilter/vf_subtitles.c
-@@ -1,517 +1,564 @@
+@@ -1,516 +1,563 @@
 -/*
 - * Copyright (c) 2011 Baptiste Coudurier
 - * Copyright (c) 2011 Stefano Sabatini
@@ -1168,7 +1168,6 @@ diff --git a/libavfilter/vf_subtitles.c b/libavfilter/vf_subtitles.c
 -    .priv_class    = &subtitles_class,
 -};
 -#endif
--
 +/*
 + * Copyright (c) 2011 Baptiste Coudurier
 + * Copyright (c) 2011 Stefano Sabatini
@@ -1732,4 +1731,3 @@ diff --git a/libavfilter/vf_subtitles.c b/libavfilter/vf_subtitles.c
 +    .priv_class    = &subtitles_class,
 +};
 +#endif
-+
