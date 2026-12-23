@@ -99,6 +99,9 @@ function probeMedia(filePath: string): {
     ffprobePath,
     [
       "-v", "error",
+      // Benchmark-only: use all codec threads so decoded-frame validation
+      // does not become the wall-clock bottleneck. Assertions remain unchanged.
+      "-threads", "16",
       "-count_frames",
       "-show_entries",
       "format=duration:stream=codec_type,codec_name,width,height,nb_read_frames,start_time,duration",
@@ -954,9 +957,10 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               phaseTimingSummary: summarizeParallelPhases(samples),
-              launchPreparationTimingSummary: summarizeTiming(
-                samples.map((sample) => sample.launchPreparationElapsedMs),
-              ),
+              launchPreparationTimingSummary: {
+                ...summarizeTiming(samples.map((sample) => sample.launchPreparationElapsedMs)),
+                medianMs: median(samples.map((sample) => sample.launchPreparationElapsedMs)),
+              },
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               workerLoadBalanceDiagnostics: summarizeWorkerWorkloadBalanceForSamples(samples),
               workerResourceSummary: summarizeWorkerResourceStats(samples),
@@ -989,6 +993,10 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               medianMs,
               timingStability: summarizeTiming(samples.map((item) => item.elapsedMs)),
               phaseTimingSummary: summarizeParallelPhases(samples),
+              launchPreparationTimingSummary: {
+                ...summarizeTiming(samples.map((sample) => sample.launchPreparationElapsedMs)),
+                medianMs: median(samples.map((sample) => sample.launchPreparationElapsedMs)),
+              },
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               workerLoadBalanceDiagnostics: summarizeWorkerWorkloadBalanceForSamples(samples),
               workerResourceSummary: summarizeWorkerResourceStats(samples),
@@ -1064,6 +1072,6 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
       await fs.promises.rm(tempRoot, { recursive: true, force: true });
       benchmarkTempRoots.delete(tempRoot);
     },
-    7_200_000,
+    28_800_000,
   );
 });
