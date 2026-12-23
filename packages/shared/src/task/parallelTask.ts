@@ -7,6 +7,7 @@ import { TaskType } from "../enum.js";
 import { isWin32 } from "../utils/index.js";
 import log from "../utils/log.js";
 import { AbstractTask } from "./core/index.js";
+import { parseFFmpegBenchmarkStats, type FFmpegBenchmarkStats } from "./ffmpegBenchmark.js";
 
 interface NtSuspend {
   suspend(pid: number): void;
@@ -43,6 +44,8 @@ export interface ParallelFFmpegTaskOptions {
   tempDir: string;
   /** 最终拼接 / 合入原始音轨的 ffmpeg 参数，工作目录为 tempDir */
   concatArgs: string[];
+  /** Benchmark-only: ask FFmpeg to report per-process CPU time and peak RSS. */
+  collectWorkerResourceStats?: boolean;
 }
 
 export interface ParallelFFmpegTaskCallbacks {
@@ -67,6 +70,8 @@ export interface ParallelWorkerTiming {
   elapsedMs: number;
   /** Final encoded frame count reported by FFmpeg's progress protocol. */
   frameCount: number;
+  /** Present only when benchmark-only FFmpeg -benchmark collection is enabled. */
+  benchmarkStats: FFmpegBenchmarkStats | null;
 }
 
 type WorkerState = {
@@ -96,6 +101,7 @@ export class ParallelFFmpegTask extends AbstractTask {
   private readonly tempDir: string;
   private readonly concatArgs: string[];
   private readonly callbacks: ParallelFFmpegTaskCallbacks;
+  private readonly collectWorkerResourceStats: boolean;
   private readonly activeChildren = new Set<ReturnType<typeof spawn>>();
   private cancelling = false;
   private cancelMessage = "";
@@ -112,6 +118,7 @@ export class ParallelFFmpegTask extends AbstractTask {
     this.totalDuration = Math.max(0.001, options.totalDuration);
     this.tempDir = options.tempDir;
     this.concatArgs = options.concatArgs;
+    this.collectWorkerResourceStats = options.collectWorkerResourceStats ?? false;
     this.callbacks = callbacks;
     this.workers = options.workers.map((spec, index) => ({
       spec,
@@ -219,7 +226,10 @@ export class ParallelFFmpegTask extends AbstractTask {
     return new Promise((resolve, reject) => {
       worker.startedAtIso = new Date().toISOString();
       worker.startedMonotonicNs = process.hrtime.bigint();
-      const child = spawn(this.ffmpegPath, worker.spec.args, {
+      const workerArgs = this.collectWorkerResourceStats
+        ? ["-benchmark", ...worker.spec.args]
+        : worker.spec.args;
+      const child = spawn(this.ffmpegPath, workerArgs, {
         windowsHide: true,
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -244,6 +254,9 @@ export class ParallelFFmpegTask extends AbstractTask {
             finishedAtIso: new Date().toISOString(),
             elapsedMs: Number(process.hrtime.bigint() - worker.startedMonotonicNs) / 1_000_000,
             frameCount: worker.frameCount,
+            benchmarkStats: this.collectWorkerResourceStats
+              ? parseFFmpegBenchmarkStats(stderrTail)
+              : null,
           };
         }
         if (error) reject(error);

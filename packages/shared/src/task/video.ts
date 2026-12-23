@@ -951,6 +951,8 @@ async function prepareParallelBurn(
     parallelBurnStrategy?: "uniform" | "workload";
     /** Benchmark/testing override for the minimum segment duration; production default remains 3s. */
     parallelBurnMinSegmentDuration?: number;
+    /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
+    collectParallelWorkerResourceStats?: boolean;
   },
   ffmpegOptions: FfmpegOptions,
 ): Promise<ParallelBurnLaunchPlan | null> {
@@ -1214,6 +1216,8 @@ export const mergeAssMp4 = async (
     parallelBurnStrategy?: "uniform" | "workload";
     /** Benchmark/testing override (1..60s); production default remains 3s. */
     parallelBurnMinSegmentDuration?: number;
+    /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
+    collectParallelWorkerResourceStats?: boolean;
   } = {
     removeOrigin: false,
     startTimestamp: 0,
@@ -1310,6 +1314,7 @@ export const mergeAssMp4 = async (
         workers: parallelPlan.workers,
         tempDir: parallelPlan.tempDir,
         concatArgs: parallelPlan.concatArgs,
+        collectWorkerResourceStats: options.collectParallelWorkerResourceStats ?? false,
       },
       taskCallbacks,
     );

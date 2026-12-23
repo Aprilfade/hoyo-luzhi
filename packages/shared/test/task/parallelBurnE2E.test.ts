@@ -520,6 +520,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             parallelBurnMaxWorkers: workerLimit,
             parallelBurnStrategy: mode === "parallel-workload" ? "workload" : "uniform",
             parallelBurnMinSegmentDuration: benchmarkMinSegmentSeconds,
+            collectParallelWorkerResourceStats: isParallel,
           },
           baseOptions,
         );
@@ -721,6 +722,38 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             })),
           ),
         );
+      const summarizeWorkerResourceStats = (
+        samples: Array<Awaited<ReturnType<typeof execute>>>,
+      ) => {
+        const values = samples.flatMap((sample) =>
+          sample.workerTimings.map((worker) => worker.benchmarkStats),
+        ).filter((stats): stats is NonNullable<typeof stats> => stats !== null);
+        const medianMetric = (metric: "cpuUserSeconds" | "cpuSystemSeconds" | "realSeconds" | "maxRssKb") => {
+          const sorted = values
+            .map((stats) => stats[metric])
+            .filter((value): value is number => value !== null)
+            .sort((left, right) => left - right);
+          if (sorted.length === 0) return null;
+          const middle = Math.floor(sorted.length / 2);
+          return sorted.length % 2 === 0
+            ? (sorted[middle - 1] + sorted[middle]) / 2
+            : sorted[middle];
+        };
+        return {
+          workerSampleCount: values.length,
+          cpuUserSecondsMedian: medianMetric("cpuUserSeconds"),
+          cpuSystemSecondsMedian: medianMetric("cpuSystemSeconds"),
+          realSecondsMedian: medianMetric("realSeconds"),
+          maxRssKbMedian: medianMetric("maxRssKb"),
+          maxRssKbPeak: values.reduce<number | null>(
+            (maximum, stats) => stats.maxRssKb === null
+              ? maximum
+              : maximum === null ? stats.maxRssKb : Math.max(maximum, stats.maxRssKb),
+            null,
+          ),
+          note: "FFmpeg process-level -benchmark metrics; CPU times and peak RSS are per worker process, not GPU utilization or pure libass cost.",
+        };
+      };
       const summarizeWorkerWorkloadBalanceForSamples = (
         samples: Array<Awaited<ReturnType<typeof execute>>>,
       ) =>
@@ -800,6 +833,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               ),
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               workerLoadBalanceDiagnostics: summarizeWorkerWorkloadBalanceForSamples(samples),
+              workerResourceSummary: summarizeWorkerResourceStats(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               speedupVsUniform: uniformMedianMs / medianMs,
               timeSavedVsUniformMs: uniformMedianMs - medianMs,
@@ -831,6 +865,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               phaseTimingSummary: summarizeParallelPhases(samples),
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               workerLoadBalanceDiagnostics: summarizeWorkerWorkloadBalanceForSamples(samples),
+              workerResourceSummary: summarizeWorkerResourceStats(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
@@ -842,7 +877,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         }),
       );
       const report = {
-        schemaVersion: 9,
+        schemaVersion: 10,
         generatedAt: new Date().toISOString(),
         strategyExecutionOrder: "counterbalanced-per-worker-across-iterations",
         environment: {
@@ -868,6 +903,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           minSegmentDurationSeconds: benchmarkMinSegmentSeconds,
           requestedEncoderThreads: benchmarkEncoderThreads,
           hardwareDecode: benchmarkHardwareDecode,
+          collectWorkerResourceStats: true,
           note: "Benchmark-only overrides; production defaults and automatic strategy are unchanged.",
         },
         workerLimits: workerCounts,
