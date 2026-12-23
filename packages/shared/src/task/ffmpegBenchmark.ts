@@ -18,10 +18,11 @@ export function parseFFmpegBenchmarkStats(stderr: string): FFmpegBenchmarkStats 
   const timingLine = lines.find((line) => /\bbench:\s*utime=/.test(line));
   const memoryLine = lines.find((line) => /\bbench:\s*maxrss=/.test(line));
   if (!timingLine && !memoryLine) return null;
-  return {
+  const stats = {
     cpuUserSeconds: timingLine ? parseMetric(timingLine, "utime", "s") : null,
     cpuSystemSeconds: timingLine ? parseMetric(timingLine, "stime", "s") : null,
     realSeconds: timingLine ? parseMetric(timingLine, "rtime", "s") : null,
     maxRssKb: memoryLine ? parseMetric(memoryLine, "maxrss", "kB") : null,
   };
+  return Object.values(stats).some((value) => value !== null) ? stats : null;
 }
