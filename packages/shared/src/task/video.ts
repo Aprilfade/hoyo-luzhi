@@ -1071,7 +1071,7 @@ function probeParallelBurnInput(
           "-show_format",
           "-show_frames",
           "-show_entries",
-          "format=duration:stream=codec_type,start_time:frame=best_effort_timestamp_time",
+          "format=duration:stream=codec_type,start_time,pix_fmt,width,height:frame=best_effort_timestamp_time",
           "-of",
           "json",
           input,
