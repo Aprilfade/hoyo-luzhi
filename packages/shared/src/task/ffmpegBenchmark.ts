@@ -14,9 +14,9 @@ function parseMetric(line: string, name: string, unit: string): number | null {
 
 /** Parse FFmpeg's opt-in -benchmark summary from stderr. */
 export function parseFFmpegBenchmarkStats(stderr: string): FFmpegBenchmarkStats | null {
-  const lines = stderr.split(/\\r?\\n/);
-  const timingLine = lines.find((line) => /\\bbench:\\s*utime=/.test(line));
-  const memoryLine = lines.find((line) => /\\bbench:\\s*maxrss=/.test(line));
+  const lines = stderr.split(/\r?\n/);
+  const timingLine = lines.find((line) => /\bbench:\s*utime=/.test(line));
+  const memoryLine = lines.find((line) => /\bbench:\s*maxrss=/.test(line));
   if (!timingLine && !memoryLine) return null;
   return {
     cpuUserSeconds: timingLine ? parseMetric(timingLine, "utime", "s") : null,
