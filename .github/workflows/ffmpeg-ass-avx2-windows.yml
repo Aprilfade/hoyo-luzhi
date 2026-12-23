@@ -60,7 +60,8 @@ jobs:
           PY
           git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
           git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
-          git diff --check
+          # FFmpeg's checkout can use CRLF on Windows; treat CR as line ending, not trailing whitespace.
+          git -c core.whitespace=cr-at-eol diff --check
 
       - name: Configure and compile Windows FFmpeg
         run: |
