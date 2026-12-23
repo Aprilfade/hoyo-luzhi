@@ -130,7 +130,7 @@ jobs:
           export PATH="/mingw64/bin:$PATH"
           python ../project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg.exe
   windows-static-btb-build-and-parity:
-    name: Build app-compatible static Windows FFmpeg and test parity
+    name: Build static Windows FFmpeg with matching app profile and test parity
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl-7.1:latest
@@ -152,7 +152,7 @@ jobs:
           git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
           git -c core.whitespace=cr-at-eol diff --check
 
-      - name: Configure with the bundled FFmpeg feature set
+      - name: Configure with app-matching codec and filter profile
         run: |
           cd ffmpeg-src
           ./configure --prefix="$GITHUB_WORKSPACE/prefix" --pkg-config-flags="--static" $FFBUILD_TARGET_FLAGS \
