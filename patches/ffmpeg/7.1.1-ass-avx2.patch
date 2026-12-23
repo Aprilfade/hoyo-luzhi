@@ -1,7 +1,7 @@
 diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 --- a/libavfilter/drawutils.c
 +++ b/libavfilter/drawutils.c
-@@ -18,7 +18,9 @@
+@@ -21,7 +21,9 @@
  
  #include <string.h>
  
@@ -11,12 +11,15 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
  #include "libavutil/avutil.h"
  #include "libavutil/csp.h"
  #include "libavutil/intreadwrite.h"
-@@ -510,1 +512,49 @@
+@@ -507,11 +509,59 @@
+                       right, hband, hsub + vsub, xm);
+ }
+ 
 +#if ARCH_X86_64 && HAVE_AVX2 && (defined(__GNUC__) || defined(__clang__))
 +#include <immintrin.h>
 +#define DRAW_MASK_AVX2 1
 +
-+/* Eight planar samples per iteration. Preserve scalar arithmetic and rounding. */
++/* Eight planar samples per iteration; preserve scalar arithmetic and rounding. */
 +__attribute__((target("avx2")))
 +static void blend_blocks_avx2(uint8_t *dst, const uint8_t *mask, int stride,
 +                              unsigned src, unsigned alpha, int n, int chroma)
@@ -31,8 +34,8 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 +        __m256i v, a, d, value;
 +
 +        if (chroma) {
-+            __m128i lo = _mm_loadu_si128((const __m128i *)(mask + 2*i));
-+            __m128i hi = _mm_loadu_si128((const __m128i *)(mask + stride + 2*i));
++            __m128i lo = _mm_loadu_si128((const __m128i *)(mask + 2 * i));
++            __m128i hi = _mm_loadu_si128((const __m128i *)(mask + stride + 2 * i));
 +            m = _mm_or_si128(lo, hi);
 +            if (_mm_testz_si128(m, m))
 +                continue;
@@ -61,58 +64,79 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 +#endif
 +
  static void blend_line_hv(uint8_t *dst, int dst_delta,
-@@ -514,2 +564,2 @@
--                          int xm, int left, int right, int hband)
+                           unsigned src, unsigned alpha,
+                           const uint8_t *mask, int mask_linesize, int l2depth, int w,
+                           unsigned hsub, unsigned vsub,
 +                          int xm, int left, int right, int hband, int use_avx2)
+-                          int xm, int left, int right, int hband)
  {
-@@ -521,5 +571,14 @@
+     int x;
+ 
+@@ -521,6 +571,15 @@
          dst += dst_delta;
          xm += left;
      }
--    for (x = 0; x < w; x++) {
 +#if DRAW_MASK_AVX2
 +    if (use_avx2 && w >= 8) {
-+        int n = w & ~7;
++        const int n = w & ~7;
 +        blend_blocks_avx2(dst, mask + xm, mask_linesize, src, alpha, n, hsub);
 +        dst += n;
 +        xm += n << hsub;
 +        w -= n;
 +    }
 +#endif
-+    for (x = 0; x < w; x++) {
+     for (x = 0; x < w; x++) {
          blend_pixel(dst, src, alpha, mask, mask_linesize, l2depth,
-@@ -540,4 +590,5 @@
+                     1 << hsub, hband, hsub + vsub, xm);
+@@ -539,6 +598,7 @@
+ {
      unsigned alpha, nb_planes, nb_comp, plane, comp;
      int xm0, ym0, w_sub, h_sub, x_sub, y_sub, left, right, top, bottom, y;
 +    int avx2 = 0;
      uint8_t *p0, *p;
      const uint8_t *m;
-@@ -551,3 +601,6 @@
+ 
+@@ -550,6 +610,9 @@
+     mask += ym0 * mask_linesize;
      if (mask_w <= 0 || mask_h <= 0 || !color->rgba[3])
          return;
 +#if DRAW_MASK_AVX2
 +    avx2 = l2depth == 3 && (av_get_cpu_flags() & AV_CPU_FLAG_AVX2);
 +#endif
      if (draw->desc->comp[0].depth <= 8) {
-@@ -583,3 +633,3 @@
-                     m, mask_linesize, l2depth, w_sub,
-                     draw->hsub[plane], draw->vsub[plane],
--                    xm0, left, right, top);
-+                    xm0, left, right, top, 0);
-@@ -595,3 +645,6 @@
+         /* alpha is in the [ 0 ; 0x10203 ] range,
+            alpha * mask is in the [ 0 ; 0x1010101 - 4 ] range */
+@@ -582,7 +645,7 @@
+                                   color->comp[plane].u8[index], alpha,
+                                   m, mask_linesize, l2depth, w_sub,
+                                   draw->hsub[plane], draw->vsub[plane],
++                                  xm0, left, right, top, 0);
+-                                  xm0, left, right, top);
+                 } else {
+                     blend_line_hv16(p, draw->pixelstep[plane],
+                                     color->comp[plane].u16[index], alpha,
+@@ -595,11 +658,14 @@
              }
              if (depth <= 8) {
-+                const int fast = avx2 && draw->pixelstep[plane] == 1 &&
-+                                 draw->hsub[plane] == draw->vsub[plane] &&
-+                                 draw->hsub[plane] <= 1;
                  for (y = 0; y < h_sub; y++) {
-@@ -599,3 +649,3 @@
++                    const int fast = avx2 && draw->pixelstep[plane] == 1 &&
++                                     draw->hsub[plane] == draw->vsub[plane] &&
++                                     draw->hsub[plane] <= 1;
+                     blend_line_hv(p, draw->pixelstep[plane],
+                                   color->comp[plane].u8[index], alpha,
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
--                                  xm0, left, right, 1 << draw->vsub[plane]);
 +                                  xm0, left, right, 1 << draw->vsub[plane], fast);
-@@ -620,3 +670,3 @@
+-                                  xm0, left, right, 1 << draw->vsub[plane]);
+                     p += dst_linesize[plane];
+                     m += mask_linesize << draw->vsub[plane];
+                 }
+@@ -620,7 +686,7 @@
+                                   color->comp[plane].u8[index], alpha,
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
--                                  xm0, left, right, bottom);
 +                                  xm0, left, right, bottom, 0);
+-                                  xm0, left, right, bottom);
+                 } else {
+                     blend_line_hv16(p, draw->pixelstep[plane],
+                                     color->comp[plane].u16[index], alpha,
