@@ -458,6 +458,7 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
         },
         {
           encoder: "h264_nvenc",
+          decode: benchmarkHardwareDecode,
           bitrateControl: "VBR",
           bitrate: 5000,
           preset: "p1",
