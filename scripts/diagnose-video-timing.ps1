@@ -24,7 +24,7 @@ function Get-PacketEvidence([string]$MediaPath, [string]$StreamSelector, [string
     "-show_entries", "packet=pts_time,dts_time,duration_time,flags", "-of", "csv=p=0", $MediaPath)
   $lines = & $FfprobePath @args 2>&1
   if ($LASTEXITCODE -ne 0) { throw "ffprobe packet scan failed for $Label (exit $LASTEXITCODE): $($lines -join [Environment]::NewLine)" }
-  $packets = @()
+  $packets = [System.Collections.Generic.List[object]]::new()
   foreach ($line in $lines) {
     if ([string]::IsNullOrWhiteSpace([string]$line)) { continue }
     $parts = ([string]$line).Split(",")
@@ -33,18 +33,18 @@ function Get-PacketEvidence([string]$MediaPath, [string]$StreamSelector, [string
     $hasPts = [double]::TryParse($parts[0], [System.Globalization.NumberStyles]::Float, $culture, [ref]$pts)
     $hasDts = [double]::TryParse($parts[1], [System.Globalization.NumberStyles]::Float, $culture, [ref]$dts)
     $hasDuration = [double]::TryParse($parts[2], [System.Globalization.NumberStyles]::Float, $culture, [ref]$duration)
-    $packets += [pscustomobject]@{
+    $packets.Add([pscustomobject]@{
       ptsTime = if ($hasPts) { $pts } else { $null }
       dtsTime = if ($hasDts) { $dts } else { $null }
       durationTime = if ($hasDuration) { $duration } else { $null }
       flags = $parts[3]
-    }
+    })
   }
   if ($packets.Count -eq 0) { throw "No packets found for $Label ($StreamSelector)." }
-  $deltas = @()
+  $deltas = [System.Collections.Generic.List[double]]::new()
   for ($i = 1; $i -lt $packets.Count; $i++) {
     if ($null -ne $packets[$i].ptsTime -and $null -ne $packets[$i - 1].ptsTime) {
-      $deltas += [double]($packets[$i].ptsTime - $packets[$i - 1].ptsTime)
+      $deltas.Add([double]($packets[$i].ptsTime - $packets[$i - 1].ptsTime))
     }
   }
   $sortedDeltas = @($deltas | Sort-Object)
