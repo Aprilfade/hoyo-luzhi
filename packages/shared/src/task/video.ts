@@ -1017,8 +1017,6 @@ async function prepareParallelBurn(
     parallelBurnMinSegmentDuration?: number;
     /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
     parallelBurnFilterComplexThreads?: number;
-    /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
-    parallelBurnFilterComplexThreads?: number;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   },
@@ -1286,6 +1284,8 @@ export const mergeAssMp4 = async (
     parallelBurnStrategy?: "uniform" | "workload";
     /** Benchmark/testing override (1..60s); production default remains 3s. */
     parallelBurnMinSegmentDuration?: number;
+    /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
+    parallelBurnFilterComplexThreads?: number;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   } = {
