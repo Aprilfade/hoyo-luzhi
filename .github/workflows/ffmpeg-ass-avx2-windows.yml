@@ -152,6 +152,13 @@ jobs:
           git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
           git -c core.whitespace=cr-at-eol diff --check
 
+      - name: Pin FFmpeg 7.1.1-compatible NVIDIA codec headers
+        run: |
+          git clone --depth 1 --branch n12.2.72.0 https://github.com/FFmpeg/nv-codec-headers.git nv-codec-headers
+          cd nv-codec-headers
+          make PREFIX=/opt/ffbuild install
+          pkg-config --modversion ffnvcodec
+
       - name: Configure with app-matching codec and filter profile
         run: |
           cd ffmpeg-src
