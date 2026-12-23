@@ -598,3 +598,17 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 - 新增 5,000 条 Comment 行的回归测试，确认它们不会进入事件统计，且真实 Dialogue 结果不变。
 
 这是减少非事件行字符串分配的优化。实际收益取决于真实 ASS 中元数据/样式/注释占比，仍需在同一真实素材上运行 `benchmark:ass-workload`，观察解析中位数与 RSS；不把理论分配减少直接等同于端到端加速。
+### P0 补充：并行压制准备阶段合并 ffprobe 进程
+
+此前并行压制启动准备会并发启动两个 ffprobe：一个由 fluent-ffmpeg 读取容器/流元数据，另一个只扫描关键帧时间戳。它们读取同一个视频文件，虽然并发执行，但仍承担两次子进程启动、文件探测与容器解析开销。
+
+现在改为单次 ffprobe JSON 输出，同时请求：
+- format duration；
+- stream codec_type / start_time；
+- 通过 `-skip_frame nokey -show_frames` 获取关键帧时间戳。
+
+ASS 文件读取仍与 ffprobe 并发。新增纯解析测试，覆盖流信息、音视频起始时间、关键帧乱序/重复、N/A 时间戳及损坏/不完整 JSON。
+
+这项改动只减少准备阶段重复探测，不改变分片算法、FFmpeg worker 参数、编码器设置或生产准入条件。若 ffprobe 输出不完整或失败，并行路径安全回退到原有串行路径。
+
+验证要求：先通过 CI；随后在 RTX 4060 Laptop 上用同一 normal/dense 素材对比合并前后的 `launchPreparationElapsedMs` 中位数与端到端压制中位数。关键帧数量较大时，JSON 输出和解析本身也有成本，因此不能预先承诺端到端加速。
