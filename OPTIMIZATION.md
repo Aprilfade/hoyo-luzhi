@@ -425,6 +425,18 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 
 这项改动的预期收益是把原先相加的等待时间压缩为接近最慢单项的耗时。是否在 RTX 4060 Laptop 实机上取得净收益，必须用 schema v8 的 `launchPreparationElapsedMs` 对照验证；并发 I/O 也可能受到磁盘争用影响，因此不提前宣称具体加速比例。
 
+### P0 补充：FFmpeg Worker 进程级 CPU / 内存诊断（benchmark-only）
+
+此前 GPU 遥测只能观察整张 RTX 4060 在任务窗口内的利用率、功耗、温度和显存；不能把这些数据归因到某一个 Worker。本轮增加独立的 FFmpeg 进程级观测，不伪造 per-worker GPU 数据：
+
+- 手动 E2E 基准对并行 Worker 单独追加 FFmpeg 全局参数 `-benchmark`；生产任务默认不开启，不改变编码器、滤镜或分片策略。
+- 从每个 Worker 的 stderr 末尾解析 FFmpeg 输出的 user CPU time、system CPU time、real time 和 max RSS（FFmpeg/平台未提供的指标保持 null）。
+- 原始指标写入每个 Worker 的 `benchmarkStats`，每个 Worker 档位另汇总 CPU 时间中位数、real time 中位数、RSS 中位数与峰值。
+- 报告 schema 升至 10；Windows 完整性检查器在启用该采集标记时，要求每个实际 Worker 都有 CPU/real-time 观测。max RSS 可能因 FFmpeg 构建/平台差异缺失，不会伪造为 0。
+- 这些 CPU/RSS 数据属于 FFmpeg 子进程级指标；real time 是 FFmpeg 自己的计时，不等同于 libass 独占耗时。GPU 利用率/功耗仍是整个 GPU 任务窗口共享数据，不可按 Worker 分摊。
+
+该诊断帮助判断 Worker 是否受 CPU 资源、进程内存或编码执行时间影响，但仍不能单凭 CPU time 推导纯字幕渲染成本。必须结合同一轮的 worker-batch、concat、端到端耗时、GPU 遥测、SSIM 与帧数检查解释。采集仅作用于手动基准，生产默认不变。
+
 ### P0 补充：Worker 负载预测与实际耗时的逐轮偏差诊断
 
 此前 Worker 相关性汇总把不同重复运行中的 Worker 观测合并计算 Pearson 相关。该数值可能混合运行间温度/系统负载差异与同一轮内部的负载均衡效果，不足以直接判断一次分片是否均衡。
