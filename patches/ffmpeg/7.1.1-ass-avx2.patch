@@ -11,7 +11,7 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
  #include "libavutil/avutil.h"
  #include "libavutil/csp.h"
  #include "libavutil/intreadwrite.h"
-@@ -508,3 +510,56 @@
+@@ -508,3 +510,51 @@
  }
  
 +#if ARCH_X86_64 && HAVE_AVX2 && (defined(__GNUC__) || defined(__clang__))
@@ -63,7 +63,7 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 +#endif
 +
  static void blend_line_hv(uint8_t *dst, int dst_delta,
-@@ -510,5 +563,5 @@
+@@ -510,6 +560,6 @@
  static void blend_line_hv(uint8_t *dst, int dst_delta,
                            unsigned src, unsigned alpha,
                            const uint8_t *mask, int mask_linesize, int l2depth, int w,
@@ -71,7 +71,7 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 -                          int xm, int left, int right, int hband)
 +                          int xm, int left, int right, int hband, int use_avx2)
  {
-@@ -521,10 +574,19 @@
+@@ -521,5 +571,14 @@
          dst += dst_delta;
          xm += left;
      }
@@ -87,37 +87,37 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 +#endif
 +    for (x = 0; x < w; x++) {
          blend_pixel(dst, src, alpha, mask, mask_linesize, l2depth,
-@@ -540,4 +602,5 @@
+@@ -540,4 +590,5 @@
      unsigned alpha, nb_planes, nb_comp, plane, comp;
      int xm0, ym0, w_sub, h_sub, x_sub, y_sub, left, right, top, bottom, y;
 +    int avx2 = 0;
      uint8_t *p0, *p;
      const uint8_t *m;
-@@ -548,3 +611,6 @@
+@@ -551,3 +601,6 @@
      if (mask_w <= 0 || mask_h <= 0 || !color->rgba[3])
          return;
 +#if DRAW_MASK_AVX2
 +    avx2 = l2depth == 3 && (av_get_cpu_flags() & AV_CPU_FLAG_AVX2);
 +#endif
      if (draw->desc->comp[0].depth <= 8) {
-@@ -579,4 +645,4 @@
+@@ -583,3 +633,3 @@
                      m, mask_linesize, l2depth, w_sub,
                      draw->hsub[plane], draw->vsub[plane],
 -                    xm0, left, right, top);
 +                    xm0, left, right, top, 0);
-@@ -594,4 +660,7 @@
+@@ -595,3 +645,6 @@
              }
              if (depth <= 8) {
 +                const int fast = avx2 && draw->pixelstep[plane] == 1 &&
 +                                 draw->hsub[plane] == draw->vsub[plane] &&
 +                                 draw->hsub[plane] <= 1;
                  for (y = 0; y < h_sub; y++) {
-@@ -598,4 +667,4 @@
+@@ -599,3 +649,3 @@
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
 -                                  xm0, left, right, 1 << draw->vsub[plane]);
 +                                  xm0, left, right, 1 << draw->vsub[plane], fast);
-@@ -619,4 +688,4 @@
+@@ -620,3 +670,3 @@
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
 -                                  xm0, left, right, bottom);
