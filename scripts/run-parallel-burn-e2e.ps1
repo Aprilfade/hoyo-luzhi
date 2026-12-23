@@ -100,6 +100,7 @@ foreach ($name in $envNames) {
 
 $startedAt = [DateTimeOffset]::UtcNow
 $testExitCode = 1
+$gpuDetails = $null
 try {
   $env:BILI_E2E = "1"
   $env:BILI_E2E_BENCHMARK = "0"
@@ -109,7 +110,8 @@ try {
   $env:BILI_E2E_OUTPUT = $output
   $env:BILI_E2E_FFMPEG = $FfmpegPath
   $env:BILI_E2E_FFPROBE = $FfprobePath
-  $env:BILI_E2E_GPU_INFO = (& $nvidiaSmi.Source --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,power.draw,power.limit,clocks.gr,temperature.gpu --format=csv,noheader 2>$null | Select-Object -First 1)
+  $gpuDetails = (& $nvidiaSmi.Source --query-gpu=name,driver_version,memory.total,memory.used,utilization.gpu,power.draw,power.limit,clocks.gr,temperature.gpu --format=csv,noheader 2>$null | Select-Object -First 1)
+  $env:BILI_E2E_GPU_INFO = $gpuDetails
   $env:BILI_E2E_SYSTEM_INFO = $systemInfo | ConvertTo-Json -Depth 6 -Compress
 
   Write-Host "Running one compatibility E2E only; performance benchmark remains disabled."
@@ -144,7 +146,7 @@ $summary = [ordered]@{
   elapsedMs = [math]::Round(($finishedAt - $startedAt).TotalMilliseconds, 3)
   exitCode = $testExitCode
   gpu = $gpuIdentity
-  gpuDetails = $env:BILI_E2E_GPU_INFO
+  gpuDetails = $gpuDetails
   system = $systemInfo
   fixtureVideo = [System.IO.Path]::GetFileName($video)
   fixtureAss = [System.IO.Path]::GetFileName($ass)
