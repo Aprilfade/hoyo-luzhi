@@ -120,7 +120,7 @@ pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -Ffmp
 pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss
 ```
 
-The runner refuses the CUDA mode unless the subtitles filter exposes cuda=1,
+The runner first compares 10 seconds of NVDEC + software subtitles against NVDEC + CUDA ASS using per-frame hashes; it refuses to continue if the frames differ. It also requires the subtitles filter to expose cuda=1,
 CUDA hwaccel and h264_nvenc are present. The CUDA path is deliberately not
 enabled for the hot-progress overlay variant yet.
 
