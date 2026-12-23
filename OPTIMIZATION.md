@@ -425,6 +425,20 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 
 这项改动的预期收益是把原先相加的等待时间压缩为接近最慢单项的耗时。是否在 RTX 4060 Laptop 实机上取得净收益，必须用 schema v8 的 `launchPreparationElapsedMs` 对照验证；并发 I/O 也可能受到磁盘争用影响，因此不提前宣称具体加速比例。
 
+### P0 补充：ASS 固定时间窗扫描减少对象分配
+
+并行调度准备阶段除全片负载外，还会计算每 30 秒窗口的局部负载。此前每个事件与窗口的交集都会向 sweep 数组创建两个对象（开始/结束事件），随后按时间与 delta 排序。高密度 ASS 在多个窗口累计时，会产生较多短命对象。
+
+现在每个窗口分别保存原始开始时间与结束时间的数字数组，排序后用双指针合并：
+- 不再为每个事件/窗口交集创建两个 `{ time, delta }` 对象。
+- 相同时间戳仍先处理结束事件、再处理开始事件，保持半开区间语义和原峰值并发结果。
+- eventCount、activeSeconds、characterSeconds 的累计方式不变。
+- 只改变内部临时数据结构，不改变窗口边界、负载值或分片策略。
+
+真实素材微基准同步扩展：设置 `ASS_BENCH_DURATION_SECONDS` 后，除全片 `analyzeAssWorkload` 外，还会测量生产准备路径使用的 `analyzeAssWorkloadAndWindows`（默认窗口 30 秒），并验证组合结果中的全片统计与独立结果一致。normal/dense 素材的 duration 应分别按 manifest 中的 240.166 / 900.166 秒设置；为避免误用，建议分开运行。
+
+该优化预计减少窗口 sweep 的对象分配，但排序数字数组是否在目标 Node/V8 与真实素材上更快，必须通过 RTX 4060 实机基准确认。不能将 CI 通过或理论分配减少当作速度收益证明。
+
 ### P0 补充：ASS 负载分析器真实素材微基准
 
 新增手动命令 `pnpm --filter @biliLive-tools/shared run benchmark:ass-workload`，直接测量应用实际导出的 `analyzeAssWorkload`，不经过 FFmpeg 或视频编码。

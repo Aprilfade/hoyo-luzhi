@@ -3,7 +3,7 @@ import { basename, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 
-import { analyzeAssWorkload } from "../src/task/parallelBurn.js";
+import { analyzeAssWorkload, analyzeAssWorkloadAndWindows } from "../src/task/parallelBurn.js";
 
 const fixturePaths = (process.env.ASS_BENCH_FIXTURES ?? process.env.ASS_BENCH_FIXTURE ?? "")
   .split(";")
@@ -12,6 +12,8 @@ const fixturePaths = (process.env.ASS_BENCH_FIXTURES ?? process.env.ASS_BENCH_FI
   .map((value) => resolve(value));
 const warmupRuns = Math.max(0, Number(process.env.ASS_BENCH_WARMUPS ?? 2));
 const measuredRuns = Math.max(3, Number(process.env.ASS_BENCH_ITERATIONS ?? 7));
+const durationSeconds = Number(process.env.ASS_BENCH_DURATION_SECONDS ?? 0);
+const windowSeconds = Math.max(1, Number(process.env.ASS_BENCH_WINDOW_SECONDS ?? 30));
 
 function median(values: number[]): number {
   const sorted = [...values].sort((left, right) => left - right);
@@ -69,6 +71,31 @@ describe("manual ASS workload parser benchmark", () => {
       expect(lastResult.eventCount).toBe(baseline.eventCount);
       expect(lastResult.characterSeconds).toBe(baseline.characterSeconds);
 
+      let combinedWindowReport: Record<string, unknown> | null = null;
+      if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+        const durationBoundedBaseline = analyzeAssWorkload(assContent, durationSeconds);
+        const combinedWarmup = analyzeAssWorkloadAndWindows(assContent, durationSeconds, windowSeconds);
+        for (let run = 0; run < warmupRuns; run += 1) {
+          analyzeAssWorkloadAndWindows(assContent, durationSeconds, windowSeconds);
+        }
+        const combinedDurations: number[] = [];
+        let combinedResult = combinedWarmup;
+        for (let run = 0; run < measuredRuns; run += 1) {
+          const started = performance.now();
+          combinedResult = analyzeAssWorkloadAndWindows(assContent, durationSeconds, windowSeconds);
+          combinedDurations.push(performance.now() - started);
+        }
+        expect(combinedResult.workload).toEqual(durationBoundedBaseline);
+        combinedWindowReport = {
+          durationSeconds,
+          windowSeconds,
+          windowCount: combinedResult.windows.length,
+          combinedParseAndWindowsMedianMs: Number(median(combinedDurations).toFixed(3)),
+          combinedParseAndWindowsP95Ms: Number(percentile(combinedDurations, 0.95).toFixed(3)),
+          peakWindowConcurrent: Math.max(0, ...combinedResult.windows.map((window) => window.workload.maxActive)),
+        };
+      }
+
       reports.push({
         fixture: basename(fixturePath),
         inputBytes: fileStat.size,
@@ -84,6 +111,7 @@ describe("manual ASS workload parser benchmark", () => {
         heapUsedDeltaBytes: memoryAfter.heapUsed - memoryBefore.heapUsed,
         rssDeltaBytes: memoryAfter.rss - memoryBefore.rss,
         explicitGcAvailable: typeof gc === "function",
+        combinedParseAndWindows: combinedWindowReport,
       });
     }
 

@@ -317,6 +317,24 @@ describe("analyzeAssWorkloadWindows", () => {
     ).toBe(4);
   });
 
+  it("window sweep processes simultaneous ends before starts at equal timestamps", () => {
+    const ass = [
+      "[Events]",
+      ASS_FORMAT,
+      "Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,A",
+      "Dialogue: 0,0:00:00.00,0:00:05.00,Default,,0,0,0,,B",
+      "Dialogue: 0,0:00:05.00,0:00:10.00,Default,,0,0,0,,C",
+      "Dialogue: 0,0:00:05.00,0:00:10.00,Default,,0,0,0,,D",
+      "Dialogue: 0,0:00:10.00,0:00:15.00,Default,,0,0,0,,E",
+      "Dialogue: 0,0:00:10.00,0:00:15.00,Default,,0,0,0,,F",
+    ].join("\n");
+
+    const windows = analyzeAssWorkloadWindows(ass, 20, 10);
+    expect(windows.map((window) => window.workload.maxActive)).toEqual([2, 2]);
+    expect(windows.map((window) => window.workload.eventCount)).toEqual([4, 2]);
+    expect(windows.map((window) => window.workload.characterSeconds)).toEqual([20, 10]);
+  });
+
   it("空事件保留零负载窗口，并拒绝非法时间窗参数", () => {
     expect(analyzeAssWorkloadWindows("[Events]", 21, 10)).toEqual([
       { start: 0, end: 10, workload: ZERO_WORKLOAD },
