@@ -142,6 +142,14 @@ Run it once with `-HardwareDecode` for NVDEC + software subtitles and once with
 per strategy/worker limit plus warmups, process CPU time, peak RSS, phase timing,
 and output compatibility checks. It is intentionally a long-running test; start
 with four workers before testing higher concurrency.
+
+```powershell
+# NVDEC + software subtitles
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -HardwareDecode -Benchmark -WorkerCounts "4" -MaxWorkers 4
+
+# NVDEC + CUDA ASS
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss -Benchmark -WorkerCounts "4" -MaxWorkers 4
+```
 The runner first compares 10 seconds of software-decoded software subtitles
 against software-decoded NV12-uploaded CUDA ASS using per-frame hashes. This
 isolates compositor correctness from NVDEC differences and refuses to continue
