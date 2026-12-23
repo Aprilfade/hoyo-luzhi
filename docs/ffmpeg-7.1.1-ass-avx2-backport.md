@@ -64,9 +64,12 @@ proof and must not be installed over the application's bundled FFmpeg.
 A second CI job now builds the exact same FFmpeg source commit with the
 FFmpeg-Builds Windows GPL 7.1 cross-toolchain image and mirrors the recorded
 application's relevant codec/filter configuration. The container lacks the
-optional `libzvbi` dependency, so that non-core feature is explicitly disabled;
-the image's third-party library versions are also not claimed to be identical
-to the 2025 bundle build. The job asserts the ASS/CUDA filters and important
+optional `libzvbi` dependency, so that non-core feature is explicitly disabled.
+The image also carries a newer SVT-AV1 API than FFmpeg 7.1.1 supports, so
+`libsvtav1` is disabled in this test build; the image's third-party library
+versions are not claimed to be identical to the 2025 bundle build. The target
+RTX 4060 burn benchmark uses H.264 NVENC, so these unrelated optional encoders
+are not required to validate the ASS compositor. The job asserts the ASS/CUDA filters and important
 software/hardware encoders, runs the five-case AVX2/scalar parity suite under
 Wine, and packages a static test build with a feature manifest and verified
 checksums. It is a matching-profile test candidate, not a drop-in replacement;
