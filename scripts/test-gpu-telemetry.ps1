@@ -1,6 +1,12 @@
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "gpu-telemetry.ps1")
 
+function Assert-Equal($Actual, $Expected, [string]$Message) {
+  if ($Actual -ne $Expected) {
+    throw "$Message Expected '$Expected', got '$Actual'."
+  }
+}
+
 $filterMatrix = @(ConvertTo-ValidatedIntegerMatrix "0, 1,2,4" 0 32 "FilterComplexThreadMatrix")
 Assert-Equal ($filterMatrix -join ",") "0,1,2,4" "Filter thread matrix parsing accepts zero/default and explicit values"
 $singleFilterMatrix = @(ConvertTo-ValidatedIntegerMatrix "0" 0 32 "FilterComplexThreadMatrix")
@@ -11,11 +17,6 @@ foreach ($invalidMatrix in @("", "33", "-1", "1.5", "1,1", "0,abc")) {
   Assert-Equal $matrixRejected $true "Invalid filter thread matrix '$invalidMatrix' must be rejected"
 }
 
-function Assert-Equal($Actual, $Expected, [string]$Message) {
-  if ($Actual -ne $Expected) {
-    throw "$Message Expected '$Expected', got '$Actual'."
-  }
-}
 
 $phaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{
   phaseTimingSummary = @{
