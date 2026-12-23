@@ -59,7 +59,7 @@
 - 规划器对候选最大负载执行有界二分可行性搜索；每轮通过单调双指针和可达前缀计数在线性时间内判断是否存在合法分区。最终回溯使用排序后的可达索引二分选择前驱，避免对每个关键帧扫描全部前驱。
 - 新增回归样本：旧贪心方案在一个不均匀负载序列中会产生 40 单位的最重分片；全局最优关键帧分区可将最重分片降至 26 单位。该数值是合成估算负载，不是 GPU 实测加速比。
 - 空/零负载、重叠窗口和不可行输入仍回退到原均匀规划；生产 worker 上限、编码参数和准入阈值没有变化。
-- GitHub Windows CI 已通过 shared 包全量测试；真实 RTX 4060 E2E 对照仍需在目标机器上运行，不能由无 GPU 的托管 runner 代替。
+- GitHub Windows CI 已通过 shared 包全量测试；PR #67 的 15 分钟 dense 素材已在目标 RTX 4060 Laptop 完成真实 NVENC E2E（音轨、27,005 帧和 packet presentation timing 全部通过）。性能矩阵仍需在目标机器运行，不能由无 GPU 的托管 runner 代替。
 ## 3. 验证记录
 
 已执行的验证（本地 Windows、直播录制同时运行，负载有波动）：
@@ -667,39 +667,56 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 这只是 benchmark harness 的首轮默认设置，不会更改生产压制参数。性能结论仍以目标 RTX 4060 Laptop 的本机实测报告为准。
 
 
-## 音视频结束时间误差：PTS/DTS 时间轴修正（2026-12-23）
+## 音视频结束时间误差与 RTX 4060 兼容性验收（2026-12-23）
+
+### PTS/DTS 时间轴诊断结论
 
 已确认并修复一次 RTX 4060 实机兼容性测试中的误报。原测试把 FFprobe 的流级 `start_time + duration` 当作展示结束时间；对存在 B 帧重排和尾部 PTS 间隙的源视频，这会混合 PTS 起点与非展示时间轴时长。
 
-### 数据结论
-
 - 源视频 27,005 个包中，25,982 个包的 PTS 与 DTS 不同；demux 顺序存在 13,317 次 PTS 倒退。
 - 源视频流级计算得到 900.299 s，但 packet 级最大 `PTS + duration` 得到 900.666313 s，少算 367.313 ms。
-- 源/输出视频 packet presentation end 只差 28 μs；源/输出音频包数量和 cadence 一致，音频时间戳整体平移约 −2 ms。
-- 修正前报告 371.341 ms 漂移；按 packet presentation end 重新计算，实际音视频结束偏移变化为 2.028 ms，低于原有 250 ms 阈值。
-- 结论是测试计算方式缺陷，不是 NVENC 编码、音频复制或 MP4 封装造成的 371 ms 漂移。编码参数、生产路径和 250 ms 阈值均未修改。
+- 源/输出视频 packet presentation end 只差 28 μs；按 packet presentation end 计算，修正前误报的 371.341 ms 实际为 2.028 ms，低于原有 250 ms 阈值。
+- 结论是测试计算方式缺陷，不是 NVENC 编码、音频复制或 MP4 封装造成的漂移。编码参数、生产路径和 250 ms 阈值均未修改。
 
-### 已合并的修复
+### PR #67 已合并：真实 RTX 4060 E2E 通过
 
-- PR #64：新增 `scripts/diagnose-video-timing.ps1`，按展示顺序分析 PTS cadence，另行记录 demux 顺序 PTS 倒退和 packet presentation end。CI 已验证 Windows PowerShell 5.1 语法；诊断脚本已在目标 Windows 机器对既有失败输出运行成功。
-- PR #65：`parallelBurnE2E.test.ts` 的音视频结束偏移断言改为 packet 级最大 `PTS + duration`；保留 DTS 单调性、音频包 cadence、AAC packet duration 和既有容差，并增加 B 帧重排、尾部 PTS 间隙及 2.028 ms 回归测试。
-- 诊断证据保存在私有素材仓库 `Aprilfade/biliLive-test-fixtures` 的 `diagnostics/video-timestamp-drift-20261223` 分支；仅上传 JSON/CSV，没有上传视频。
+- 合并提交：`3eec921a9aa5a1af294e91df42a0ef88f56094c9`。
+- 真实验收证据：私有仓库 `Aprilfade/biliLive-test-fixtures`，分支 `acceptance/rtx4060-e2e-pr67-pass-20261223`，报告提交 `edf3c6dad76cd8e0621d0aaed92808343227faf5`。
+- 15 分钟 dense 源素材、8 个 Worker：源帧数 / Worker 编码帧总和 / 输出解码帧数均为 **27,005**；最后一个 Worker 从 3,334 帧修正为 3,335 帧。
+- 输出保留 **1 条 AAC 音轨、42,194 个音频包**。
+- packet presentation-end drift 为 **0.967 ms**，远低于未修改的 **250 ms** 阈值。
+- 实机 E2E 退出码 0，耗时 262.7 秒。此轮明确没有运行性能矩阵，不能把 8 Worker 当作最佳并发结论。
+- 584,546,909 字节输出 MP4 保留在本机，没有上传；私有验收分支只包含报告和诊断材料，不包含 MP4。
+- GitHub Actions run `51247158249`：Shared package typecheck/unit tests 与 Rust engine tests 通过；XML 性能 profile 按预期跳过。
 
-### 下一步：目标机器真实 E2E 验收
+### 下一步：RTX 4060 首轮性能基准
 
-Hosted Windows CI 可以验证 TypeScript、单元测试和 Rust 测试，但没有目标 RTX 4060 Laptop GPU。仍需在目标机器使用当前 main 运行一次真实 NVENC E2E，确认新的 packet 级断言能通过。该步骤是修复后的兼容性验收，不是重新复现旧误报；不启动性能矩阵，也不修改任何默认参数。
+兼容性门槛已经通过，接下来恢复性能优化。先固定变量，测 Worker 数和 Uniform / Workload 分片策略；暂时不要同时扫分段长度、编码线程和滤镜线程，避免变量混杂。
 
-PowerShell（路径按本机实际素材和 FFmpeg 二进制调整）：
+在仓库根目录的 Windows PowerShell 执行：
 
 ```powershell
-$env:BILI_E2E = "1"
-$env:BILI_E2E_VIDEO = "..\\biliLive-test-fixtures\\video-burn\\dense\\dense-1080p.mp4"
-$env:BILI_E2E_ASS = "..\\biliLive-test-fixtures\\video-burn\\dense\\dense-1080p.ass"
-$env:BILI_E2E_OUTPUT = "$env:TEMP\\bililive-e2e\\dense-timing-fixed.mp4"
-$env:BILI_E2E_FFMPEG = ".\\resources\\ffmpeg.exe"
-$env:BILI_E2E_FFPROBE = ".\\resources\\ffprobe.exe"
-pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.test.ts
-Remove-Item Env:BILI_E2E, Env:BILI_E2E_VIDEO, Env:BILI_E2E_ASS, Env:BILI_E2E_OUTPUT, Env:BILI_E2E_FFMPEG, Env:BILI_E2E_FFPROBE
+.\scripts\benchmark-video-burn.ps1 `
+  -FixtureRoot "D:\\biliLive-toools\\biliLive-test-fixtures" `
+  -FfmpegPath "D:\\biliLive-toools\\biliLive-tools\\resources\\app.asar.unpacked\\resources\\bin\\ffmpeg.exe" `
+  -FfprobePath "D:\\biliLive-toools\\biliLive-tools\\resources\\app.asar.unpacked\\resources\\bin\\ffprobe.exe" `
+  -Case dense `
+  -WorkerCounts "2,4,6,8,10" `
+  -MinSegmentSeconds 3 `
+  -EncoderThreads 6 `
+  -FilterComplexThreads 0 `
+  -TelemetryIntervalMs 250
 ```
 
-不要设置 `BILI_E2E_BENCHMARK=1`：本阶段只运行单次兼容性 E2E。验收通过后，再恢复 RTX 4060 性能矩阵；性能结论必须基于新 schema 报告、SSIM、帧数/时长和 GPU 遥测，不用 CI 结果代替实机数据。
+首轮固定条件：
+
+- 目标 GPU：NVIDIA GeForce RTX 4060 Laptop GPU 8GB。
+- 素材：私有 fixture 的 15 分钟 dense 1080p 视频与 ASS。
+- 编码：应用实际使用的 FFmpeg、H.264 NVENC、VBR 5 Mbps、preset p1、AAC copy。
+- Worker 上限：2 / 4 / 6 / 8 / 10；10 仅作 planner saturation probe，不直接作为默认推荐。
+- 最小分段 3 秒、encoderThreads 6、filterComplexThreads 0（保留 FFmpeg 默认）、默认软件解码。
+- Uniform 与 Workload 两种策略各执行 1 次预热 + 3 次正式测量。
+- 同步采集 250 ms GPU 功耗、利用率、显存、时钟和温度；记录每个 Worker 的 FFmpeg CPU / real / RSS 指标、启动准备时间、worker-batch、concat、SSIM、帧数及输出体积。
+
+先完成这轮基线，再根据中位数、波动、GPU 遥测覆盖率、SSIM 和完整性结果选择候选 Worker 档位。第二轮才比较滤镜线程、最小分段时长及 NVDEC；所有实验参数仅作用于 benchmark，不自动修改生产默认值。不要把 CI 或单次兼容性 E2E 的耗时当作性能结论。
+
