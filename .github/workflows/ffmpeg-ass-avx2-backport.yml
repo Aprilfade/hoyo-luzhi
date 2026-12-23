@@ -15,17 +15,20 @@ jobs:
   linux-build-and-parity:
     name: Build exact FFmpeg baseline and compare AVX2/scalar output
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y             build-essential pkg-config nasm yasm             libass-dev libfreetype6-dev libfontconfig1-dev libfribidi-dev             fonts-dejavu-core python3
+          sudo apt-get install -y build-essential pkg-config nasm yasm libass-dev libfreetype6-dev libfontconfig1-dev libfribidi-dev fonts-dejavu-core python3
 
-      - name: Checkout FFmpeg baseline
+      - name: Fetch exact FFmpeg baseline (shallow)
         run: |
-          git clone --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
-          git -C ffmpeg-src checkout 276bd388f33b5071799691aee6e0cd99c7133d61
+          mkdir ffmpeg-src
+          git -C ffmpeg-src init
+          git -C ffmpeg-src remote add origin https://github.com/FFmpeg/FFmpeg.git
+          git -C ffmpeg-src fetch --depth=1 origin 276bd388f33b5071799691aee6e0cd99c7133d61
+          git -C ffmpeg-src checkout --detach FETCH_HEAD
 
       - name: Checkout project patch and test
         uses: actions/checkout@v4
@@ -42,7 +45,7 @@ jobs:
       - name: Configure and compile FFmpeg
         working-directory: ffmpeg-src
         run: |
-          ./configure             --enable-libass             --disable-doc             --disable-ffplay             --disable-ffprobe
+          ./configure --enable-libass --disable-doc --disable-ffplay --disable-ffprobe
           make -j2 ffmpeg
 
       - name: Verify AVX2/scalar frame parity
