@@ -103,6 +103,8 @@ export class ParallelFFmpegTask extends AbstractTask {
   private readonly callbacks: ParallelFFmpegTaskCallbacks;
   private readonly collectWorkerResourceStats: boolean;
   private readonly activeChildren = new Set<ReturnType<typeof spawn>>();
+  /** Cached aggregate avoids scanning every worker for each FFmpeg progress update. */
+  private processedSeconds = 0;
   private cancelling = false;
   private cancelMessage = "";
   private workerFailure?: Error;
@@ -283,8 +285,7 @@ export class ParallelFFmpegTask extends AbstractTask {
       });
       child.on("close", (code) => {
         if (code === 0) {
-          worker.progressSeconds = worker.spec.duration;
-          this.refreshProgress();
+          this.setWorkerProgress(worker, worker.spec.duration);
           settle();
         } else {
           // 其他 worker 可能因首个失败而被 SIGKILL，exit=null 且没有 stderr。
@@ -316,13 +317,19 @@ export class ParallelFFmpegTask extends AbstractTask {
     // 分片使用 -copyts 时 out_time 是源时间线上的绝对时间；兼容 ffmpeg 回报相对时间的版本。
     const seconds =
       rawSeconds >= Math.max(0, worker.spec.start - 0.25) ? rawSeconds - worker.spec.start : rawSeconds;
-    worker.progressSeconds = Math.min(Math.max(seconds, 0), worker.spec.duration);
+    this.setWorkerProgress(worker, seconds);
+  }
+
+  private setWorkerProgress(worker: WorkerState, seconds: number) {
+    const next = Math.min(Math.max(seconds, 0), worker.spec.duration);
+    this.processedSeconds += next - worker.progressSeconds;
+    worker.progressSeconds = next;
     this.refreshProgress();
   }
 
   private refreshProgress() {
     if (this.cancelling || this.status === "completed" || this.status === "error") return;
-    const processed = this.workers.reduce((sum, worker) => sum + worker.progressSeconds, 0);
+    const processed = this.processedSeconds;
     const percentage = Math.min(99, Math.max(0, Math.round((processed / this.totalDuration) * 100)));
     if (percentage !== this.progress) {
       this.progress = percentage;

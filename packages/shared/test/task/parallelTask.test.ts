@@ -98,6 +98,33 @@ describe("ParallelFFmpegTask", () => {
     expect(task.custsomProgressMsg).toContain("并行 2 路");
   });
 
+  it("多 Worker 交错更新进度时保持有效范围且最终完成", async () => {
+    const root = await makeWorkspace();
+    const tempDir = path.join(root, "work");
+    const output = path.join(root, "final.mp4");
+    const workerCount = 8;
+    const workers = Array.from({ length: workerCount }, (_, index) => ({
+      output: path.join(tempDir, `${index}.mp4`),
+      start: index * 2,
+      duration: 2,
+    }));
+    const task = createTask({ tempDir, output, workers });
+    const progress: number[] = [];
+    task.on("task-progress", () => progress.push(task.progress));
+    const ended = new Promise<void>((resolve) => task.on("task-end", resolve));
+
+    task.exec();
+    await ended;
+
+    expect(task.status).toBe("completed");
+    expect(task.progress).toBe(100);
+    expect(progress.length).toBeGreaterThan(0);
+    expect(progress.every((value) => Number.isInteger(value) && value >= 0 && value <= 99)).toBe(true);
+    expect(task.getWorkerTimings()).toHaveLength(workerCount);
+    expect(await fs.promises.readFile(output, "utf8")).toBe("2|2|2|2|2|2|2|2");
+    await fs.promises.rm(root, { recursive: true, force: true });
+  });
+
   it("任一分片失败时报告错误、触发回调并清理临时目录", async () => {
     const root = await makeWorkspace();
     const tempDir = path.join(root, "work");
