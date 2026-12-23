@@ -160,7 +160,7 @@ function probePacketTiming(
     [
       "-v", "error",
       "-select_streams", selector,
-      "-show_entries", "packet=dts_time,duration_time",
+      "-show_entries", "packet=pts_time,dts_time,duration_time",
       "-of", "csv=p=0",
       filePath,
     ],
@@ -171,19 +171,21 @@ function probePacketTiming(
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [rawDts, rawDuration] = line.split(",");
+      const [rawPts, rawDts, rawDuration] = line.split(",");
+      const pts = Number(rawPts);
       const dts = Number(rawDts);
       const duration = rawDuration === undefined || rawDuration === "N/A"
         ? null
         : Number(rawDuration);
       return {
+        pts,
         dts,
         duration: duration !== null && Number.isFinite(duration) && duration > 0
           ? duration
           : null,
       };
     });
-  if (packets.length === 0 || packets.some((packet) => !Number.isFinite(packet.dts))) {
+  if (packets.length === 0 || packets.some((packet) => !Number.isFinite(packet.pts) || !Number.isFinite(packet.dts))) {
     throw new Error(`ffprobe found missing or invalid ${streamLabel} packet timing values: ${filePath}`);
   }
   for (let index = 1; index < packets.length; index++) {
@@ -199,6 +201,48 @@ function probePacketTiming(
 function probePacketDts(filePath: string, selector: string, streamLabel: string): number[] {
   return probePacketTiming(filePath, selector, streamLabel).map((packet) => packet.dts);
 }
+
+function getPacketPresentationEndTime(
+  packets: Array<{ pts: number; duration: number | null }>,
+  streamLabel: string,
+): number {
+  if (packets.length === 0 || packets.some((packet) =>
+    !Number.isFinite(packet.pts) || packet.duration === null ||
+    !Number.isFinite(packet.duration) || packet.duration <= 0
+  )) {
+    throw new Error("ffprobe found missing or invalid " + streamLabel + " presentation timing values");
+  }
+  return packets.reduce(
+    (end, packet) => Math.max(end, packet.pts + (packet.duration ?? 0)),
+    Number.NEGATIVE_INFINITY,
+  );
+}
+
+describe("packet presentation timing", () => {
+  it("uses the maximum PTS plus packet duration rather than demux-order DTS", () => {
+    const reorderedBFramePackets = [
+      { pts: 0.08, duration: 0.04 },
+      { pts: 0, duration: 0.04 },
+      { pts: 0.04, duration: 0.04 },
+    ];
+    expect(getPacketPresentationEndTime(reorderedBFramePackets, "video")).toBeCloseTo(0.12, 6);
+  });
+
+  it("preserves a real tail PTS gap when calculating presentation end", () => {
+    const packets = [
+      { pts: 900.4, duration: 0.133 },
+      { pts: 900.633, duration: 0.033313 },
+    ];
+    expect(getPacketPresentationEndTime(packets, "video")).toBeCloseTo(900.666313, 6);
+  });
+
+  it("rejects packet streams without presentation timestamps or durations", () => {
+    expect(() => getPacketPresentationEndTime(
+      [{ pts: 1, duration: null }],
+      "audio",
+    )).toThrow(/missing or invalid audio presentation timing/);
+  });
+});
 
 function probeVideoPacketDts(filePath: string): number[] {
   return probePacketDts(filePath, "v:0", "video");
@@ -270,8 +314,17 @@ function expectCompatibleOutput(
     .toBeLessThanOrEqual(1);
   expect(output.audio.map((stream) => stream.codec), `${filePath}: audio streams`)
     .toEqual(source.audio.map((stream) => stream.codec));
-  const videoPacketDts = probeVideoPacketDts(filePath);
-  expect(videoPacketDts.length, `${filePath}: video packet count`).toBeGreaterThan(0);
+  const sourceVideoPackets = probePacketTiming(sourceFilePath, "v:0", "source video");
+  const outputVideoPackets = probePacketTiming(filePath, "v:0", "output video");
+  expect(outputVideoPackets.length, "output video packet count").toBeGreaterThan(0);
+  const sourceVideoPresentationEnd = getPacketPresentationEndTime(
+    sourceVideoPackets,
+    "source video",
+  );
+  const outputVideoPresentationEnd = getPacketPresentationEndTime(
+    outputVideoPackets,
+    "output video",
+  );
   const sourceAudioVideoOffsets = source.audio.map(
     (stream) => stream.startTime - source.video.startTime,
   );
@@ -319,15 +372,19 @@ function expectCompatibleOutput(
       Math.abs(offset - sourceAudioVideoOffsets[index]),
       `${filePath}: audio/video start offset drift for audio stream ${index}`,
     ).toBeLessThanOrEqual(0.1);
-    const sourceAudioEndOffset =
-      source.audio[index].startTime + source.audio[index].durationSeconds -
-      (source.video.startTime + source.video.durationSeconds);
-    const outputAudioEndOffset =
-      output.audio[index].startTime + output.audio[index].durationSeconds -
-      (output.video.startTime + output.video.durationSeconds);
+    const sourceAudioPresentationEnd = getPacketPresentationEndTime(
+      sourceAudioPackets,
+      "source audio stream " + index,
+    );
+    const outputAudioPresentationEnd = getPacketPresentationEndTime(
+      outputAudioPackets,
+      "output audio stream " + index,
+    );
+    const sourceAudioEndOffset = sourceAudioPresentationEnd - sourceVideoPresentationEnd;
+    const outputAudioEndOffset = outputAudioPresentationEnd - outputVideoPresentationEnd;
     expect(
       Math.abs(outputAudioEndOffset - sourceAudioEndOffset),
-      `${filePath}: audio/video end offset drift for audio stream ${index}`,
+      `${filePath}: packet presentation end offset drift for audio stream ${index}`,
     ).toBeLessThanOrEqual(0.25);
   });
 }
