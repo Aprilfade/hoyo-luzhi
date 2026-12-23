@@ -875,6 +875,39 @@ interface ParallelBurnLaunchPlan {
 }
 
 /**
+ * 解析合并探测的 ffprobe JSON，确保缺少关键字段时安全回退。
+ */
+export function parseParallelBurnProbeOutput(
+  stdout: string,
+): { videoMeta: Ffmpeg.FfprobeData; keyframeTimes: number[] } | null {
+  try {
+    const parsed = JSON.parse(stdout) as {
+      format?: Ffmpeg.FfprobeData["format"];
+      streams?: Ffmpeg.FfprobeData["streams"];
+      frames?: Array<{ best_effort_timestamp_time?: string }>;
+    };
+    if (!parsed.format || !Array.isArray(parsed.streams) || !Array.isArray(parsed.frames)) {
+      return null;
+    }
+    const timestamps: number[] = [];
+    for (const frame of parsed.frames) {
+      const timestamp = Number(frame.best_effort_timestamp_time);
+      if (Number.isFinite(timestamp)) timestamps.push(timestamp);
+    }
+    timestamps.sort((a, b) => a - b);
+    const keyframeTimes: number[] = [];
+    for (const timestamp of timestamps) {
+      if (keyframeTimes.length === 0 || timestamp !== keyframeTimes[keyframeTimes.length - 1]) {
+        keyframeTimes.push(timestamp);
+      }
+    }
+    return { videoMeta: parsed as Ffmpeg.FfprobeData, keyframeTimes };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 单次 ffprobe 同时读取媒体元数据与关键帧时间戳。
  * 将原本两个独立探测进程合并，减少重复启动与容器扫描。
  */
@@ -941,35 +974,7 @@ function probeParallelBurnInput(
         finish(null);
         return;
       }
-      try {
-        const parsed = JSON.parse(stdout) as {
-          format?: Ffmpeg.FfprobeData["format"];
-          streams?: Ffmpeg.FfprobeData["streams"];
-          frames?: Array<{ best_effort_timestamp_time?: string }>;
-        };
-        if (!parsed.format || !Array.isArray(parsed.streams) || !Array.isArray(parsed.frames)) {
-          finish(null);
-          return;
-        }
-        const timestamps: number[] = [];
-        for (const frame of parsed.frames) {
-          const timestamp = Number(frame.best_effort_timestamp_time);
-          if (Number.isFinite(timestamp)) timestamps.push(timestamp);
-        }
-        timestamps.sort((a, b) => a - b);
-        const keyframeTimes: number[] = [];
-        for (const timestamp of timestamps) {
-          if (keyframeTimes.length === 0 || timestamp !== keyframeTimes[keyframeTimes.length - 1]) {
-            keyframeTimes.push(timestamp);
-          }
-        }
-        finish({
-          videoMeta: parsed as Ffmpeg.FfprobeData,
-          keyframeTimes,
-        });
-      } catch {
-        finish(null);
-      }
+      finish(parseParallelBurnProbeOutput(stdout));
     });
   });
 }
