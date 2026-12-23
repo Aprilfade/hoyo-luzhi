@@ -22,6 +22,9 @@ param(
 
   [switch]$HardwareDecode,
 
+  [ValidateRange(0, 32)]
+  [int]$FilterComplexThreads = 0,
+
   [switch]$IncludeHotProgress,
 
   [string]$ReportDirectory = "",
@@ -130,6 +133,7 @@ try {
       $env:BILI_E2E_MIN_SEGMENT_SECONDS = [string]$MinSegmentSeconds
       $env:BILI_E2E_ENCODER_THREADS = [string]$EncoderThreads
       $env:BILI_E2E_HARDWARE_DECODE = if ($HardwareDecode) { "1" } else { "0" }
+      $env:BILI_E2E_FILTER_COMPLEX_THREADS = [string]$FilterComplexThreads
       $env:BILI_E2E_REPORT_PATH = $report
       $gpuInfo = $null
       if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
@@ -164,6 +168,7 @@ try {
       Write-Host "Minimum segment: $MinSegmentSeconds seconds"
       Write-Host "Encoder threads: $EncoderThreads"
       Write-Host "Hardware decode (NVDEC): $([bool]$HardwareDecode)"
+      Write-Host "Complex filter threads: $(if ($FilterComplexThreads -eq 0) { 'FFmpeg default' } else { $FilterComplexThreads })"
       Write-Host "Report: $report"
 
       try {
@@ -215,10 +220,15 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      $reportedFilterComplexThreads = 0
+      if ($null -ne $result.benchmarkTuning.filterComplexThreads) {
+        $reportedFilterComplexThreads = [int]$result.benchmarkTuning.filterComplexThreads
+      }
       if ($null -eq $result.benchmarkTuning -or
           [int]$result.benchmarkTuning.minSegmentDurationSeconds -ne $MinSegmentSeconds -or
           [int]$result.benchmarkTuning.requestedEncoderThreads -ne $EncoderThreads -or
-          [bool]$result.benchmarkTuning.hardwareDecode -ne [bool]$HardwareDecode) {
+          [bool]$result.benchmarkTuning.hardwareDecode -ne [bool]$HardwareDecode -or
+          $reportedFilterComplexThreads -ne $FilterComplexThreads) {
         throw "Benchmark report tuning values do not match the requested harness configuration."
       }
       if ([int]$result.encoder.encoderThreads -ne $EncoderThreads -or
@@ -234,6 +244,7 @@ try {
         minSegmentDurationSeconds = $MinSegmentSeconds
         requestedEncoderThreads = $EncoderThreads
         hardwareDecode = [bool]$HardwareDecode
+        filterComplexThreads = $FilterComplexThreads
         plannerSaturationProbeLimit = 10
         note = "Worker limit 10 is a planner saturation probe and is not eligible for a default recommendation."
       }) -Force

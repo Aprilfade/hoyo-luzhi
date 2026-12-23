@@ -18,6 +18,9 @@ param(
 
   [switch]$HardwareDecode,
 
+  [ValidateRange(0, 32)]
+  [int]$FilterComplexThreads = 0,
+
   [string]$MinSegmentMatrix = "",
 
   [ValidateRange(1, 60)]
@@ -105,6 +108,7 @@ foreach ($segmentSeconds in $segmentValues) {
     MinSegmentSeconds = $segmentSeconds
     EncoderThreads = $threads
     HardwareDecode = [bool]$HardwareDecode
+    FilterComplexThreads = $FilterComplexThreads
     ReportDirectory = $threadDirectory
     TelemetryIntervalMs = $TelemetryIntervalMs
   }
@@ -128,10 +132,15 @@ foreach ($segmentSeconds in $segmentValues) {
 
   foreach ($reportFile in $reports) {
     $report = Get-Content -LiteralPath $reportFile.FullName -Raw | ConvertFrom-Json
+    $reportedFilterComplexThreads = 0
+    if ($null -ne $report.benchmarkTuning.filterComplexThreads) {
+      $reportedFilterComplexThreads = [int]$report.benchmarkTuning.filterComplexThreads
+    }
     if ($null -eq $report.benchmarkTuning -or
         [int]$report.benchmarkTuning.requestedEncoderThreads -ne $threads -or
         [int]$report.encoder.encoderThreads -ne $threads -or
-        [int]$report.benchmarkTuning.minSegmentDurationSeconds -ne $segmentSeconds) {
+        [int]$report.benchmarkTuning.minSegmentDurationSeconds -ne $segmentSeconds -or
+        $reportedFilterComplexThreads -ne $FilterComplexThreads) {
       throw "Benchmark report tuning mismatch for minSegmentSeconds=${segmentSeconds} / encoderThreads=${threads}: $($reportFile.FullName)"
     }
 
@@ -168,6 +177,7 @@ foreach ($segmentSeconds in $segmentValues) {
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
           hardwareDecode = [bool]$HardwareDecode
+          filterComplexThreads = $FilterComplexThreads
           parallelWorkerThreads = $parallelWorkerThreads
           minSegmentSeconds = $segmentSeconds
           case = $report.benchmarkContext.case
@@ -219,5 +229,5 @@ Write-Host "Segment × encoder thread matrix completed."
 Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
-  Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads, hardwareDecode |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, launchPreparationMedianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, workerCpuUserSecondsMedian, workerCpuSystemSecondsMedian, workerMaxRssPeakKb, speedupVsSerial, telemetryReliability -AutoSize
+  Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads, filterComplexThreads, hardwareDecode |
+  Format-Table minSegmentSeconds, requestedEncoderThreads, filterComplexThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, launchPreparationMedianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, workerCpuUserSecondsMedian, workerCpuSystemSecondsMedian, workerMaxRssPeakKb, speedupVsSerial, telemetryReliability -AutoSize

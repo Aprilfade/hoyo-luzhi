@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
-import { buildConcatFileList, parseMeta, parseParallelBurnProbeOutput } from "../../src/task/video.js";
+import { buildConcatFileList, parseMeta, parseParallelBurnProbeOutput, resolveParallelBurnFilterComplexThreads } from "../../src/task/video.js";
 import {
   matchDanmaTimestamp,
   matchPlatform,
@@ -10,6 +10,20 @@ import {
   matchTitle,
   matchUser,
 } from "../../src/task/videoMetadata.js";
+
+describe("resolveParallelBurnFilterComplexThreads", () => {
+  it("accepts integer overrides from 1 through 32", () => {
+    expect(resolveParallelBurnFilterComplexThreads(1)).toBe(1);
+    expect(resolveParallelBurnFilterComplexThreads(2)).toBe(2);
+    expect(resolveParallelBurnFilterComplexThreads(32)).toBe(32);
+  });
+
+  it("keeps FFmpeg defaults for missing or invalid overrides", () => {
+    for (const value of [undefined, 0, -1, 1.5, 33, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(resolveParallelBurnFilterComplexThreads(value)).toBeUndefined();
+    }
+  });
+});
 
 describe("parseParallelBurnProbeOutput", () => {
   it("extracts stream metadata and sorted unique keyframe timestamps", () => {

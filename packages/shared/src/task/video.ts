@@ -875,6 +875,21 @@ interface ParallelBurnLaunchPlan {
 }
 
 /**
+ * Validate the benchmark-only filter-complex thread override.
+ * Undefined keeps FFmpeg's native default; invalid values are ignored.
+ */
+export function resolveParallelBurnFilterComplexThreads(
+  value: number | undefined,
+): number | undefined {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 32
+    ? value
+    : undefined;
+}
+
+/**
  * 解析合并探测的 ffprobe JSON，确保缺少关键字段时安全回退。
  */
 export function parseParallelBurnProbeOutput(
@@ -1000,6 +1015,8 @@ async function prepareParallelBurn(
     parallelBurnStrategy?: "uniform" | "workload";
     /** Benchmark/testing override for the minimum segment duration; production default remains 3s. */
     parallelBurnMinSegmentDuration?: number;
+    /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
+    parallelBurnFilterComplexThreads?: number;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   },
@@ -1150,6 +1167,9 @@ async function prepareParallelBurn(
     extraOptions: "",
   }).flatMap((param) => param.trim().split(/\s+/));
   const tempDir = path.resolve(join(getTempPath(), `parallel-${uuid()}`));
+  const filterComplexThreads = resolveParallelBurnFilterComplexThreads(
+    options.parallelBurnFilterComplexThreads,
+  );
   const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}`;
   const workers: ParallelBurnLaunchPlan["workers"] = [];
 
@@ -1183,6 +1203,9 @@ async function prepareParallelBurn(
       graph = `${subtitleInput}[sub];[1:v]trim=end=${trimEnd.toFixed(3)},colorkey=black:0.1:0.1[hp];[sub][hp]overlay=W-w-0:H-h-0[v]`;
     } else {
       graph = `${subtitleInput}[v]`;
+    }
+    if (filterComplexThreads !== undefined) {
+      args.push("-filter_complex_threads", String(filterComplexThreads));
     }
     args.push("-filter_complex", graph, "-map", "[v]", "-an");
     args.push(...encoderParams, "-threads", String(workerThreads));
@@ -1261,6 +1284,8 @@ export const mergeAssMp4 = async (
     parallelBurnStrategy?: "uniform" | "workload";
     /** Benchmark/testing override (1..60s); production default remains 3s. */
     parallelBurnMinSegmentDuration?: number;
+    /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
+    parallelBurnFilterComplexThreads?: number;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   } = {
