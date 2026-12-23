@@ -67,8 +67,8 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
                            unsigned src, unsigned alpha,
                            const uint8_t *mask, int mask_linesize, int l2depth, int w,
                            unsigned hsub, unsigned vsub,
-+                          int xm, int left, int right, int hband, int use_avx2)
 -                          int xm, int left, int right, int hband)
++                          int xm, int left, int right, int hband, int use_avx2)
  {
      int x;
  
@@ -110,8 +110,8 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
                                    color->comp[plane].u8[index], alpha,
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
-+                                  xm0, left, right, top, 0);
 -                                  xm0, left, right, top);
++                                  xm0, left, right, top, 0);
                  } else {
                      blend_line_hv16(p, draw->pixelstep[plane],
                                      color->comp[plane].u16[index], alpha,
@@ -126,8 +126,8 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
                                    color->comp[plane].u8[index], alpha,
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
-+                                  xm0, left, right, 1 << draw->vsub[plane], fast);
 -                                  xm0, left, right, 1 << draw->vsub[plane]);
++                                  xm0, left, right, 1 << draw->vsub[plane], fast);
                      p += dst_linesize[plane];
                      m += mask_linesize << draw->vsub[plane];
                  }
@@ -135,8 +135,8 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
                                    color->comp[plane].u8[index], alpha,
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
-+                                  xm0, left, right, bottom, 0);
 -                                  xm0, left, right, bottom);
++                                  xm0, left, right, bottom, 0);
                  } else {
                      blend_line_hv16(p, draw->pixelstep[plane],
                                      color->comp[plane].u16[index], alpha,
