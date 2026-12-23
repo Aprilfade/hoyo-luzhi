@@ -26,7 +26,12 @@ def run(
         "-f", "framemd5",
         "-",
     ]
-    result = subprocess.run(args, check=True, capture_output=True, text=True, timeout=120)
+    result = subprocess.run(args, capture_output=True, text=True, timeout=120)
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"FFmpeg failed ({result.returncode}) for {pixel_format} {width}x{height}; "
+            f"command={args!r}\\nstdout:\\n{result.stdout}\\nstderr:\\n{result.stderr}"
+        )
     return [line for line in result.stdout.splitlines() if line and not line.startswith("#")]
 
 
