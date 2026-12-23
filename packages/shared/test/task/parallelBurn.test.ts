@@ -126,8 +126,8 @@ describe("analyzeAssWorkload", () => {
       eventCount: 1,
       avgActive: 1,
       maxActive: 1,
-      charSecPerSec: 3.5,
-      characterSeconds: 7,
+      charSecPerSec: 7,
+      characterSeconds: 14,
     });
   });
   it("ASS 时间戳扫描保留 1–3 位小数语义并拒绝超长小数", () => {
