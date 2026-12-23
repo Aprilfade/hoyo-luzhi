@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
-import { buildConcatFileList, parseMeta } from "../../src/task/video.js";
+import { buildConcatFileList, parseMeta, parseParallelBurnProbeOutput } from "../../src/task/video.js";
 import {
   matchDanmaTimestamp,
   matchPlatform,
@@ -10,6 +10,40 @@ import {
   matchTitle,
   matchUser,
 } from "../../src/task/videoMetadata.js";
+
+describe("parseParallelBurnProbeOutput", () => {
+  it("extracts stream metadata and sorted unique keyframe timestamps", () => {
+    const result = parseParallelBurnProbeOutput(
+      JSON.stringify({
+        streams: [
+          { codec_type: "video", start_time: "0.000000" },
+          { codec_type: "audio", start_time: "0.021333" },
+        ],
+        format: { duration: "240.166000" },
+        frames: [
+          { best_effort_timestamp_time: "6.000000" },
+          { best_effort_timestamp_time: "0.000000" },
+          { best_effort_timestamp_time: "6.000000" },
+          { best_effort_timestamp_time: "12.000000" },
+          { best_effort_timestamp_time: "N/A" },
+        ],
+      }),
+    );
+
+    expect(result?.videoMeta.format?.duration).toBe("240.166000");
+    expect(result?.videoMeta.streams.map((stream) => stream.codec_type)).toEqual([
+      "video",
+      "audio",
+    ]);
+    expect(result?.keyframeTimes).toEqual([0, 6, 12]);
+  });
+
+  it("rejects malformed or incomplete ffprobe JSON", () => {
+    expect(parseParallelBurnProbeOutput("{")).toBeNull();
+    expect(parseParallelBurnProbeOutput(JSON.stringify({ streams: [], format: {} }))).toBeNull();
+    expect(parseParallelBurnProbeOutput(JSON.stringify({ frames: [], format: {} }))).toBeNull();
+  });
+});
 
 describe("buildConcatFileList", () => {
   it("转义目录名和文件名中的所有单引号，保留 Windows 路径分隔符", () => {
