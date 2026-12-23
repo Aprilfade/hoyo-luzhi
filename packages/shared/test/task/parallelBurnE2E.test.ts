@@ -461,10 +461,25 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
       expect(fs.existsSync(output)).toBe(true);
       expect(fs.statSync(output).size).toBeGreaterThan(100_000);
 
+      // Preserve per-worker frame totals in the log so a frame loss can be attributed
+      // to segment encoding or the concat stage on the next real hardware run.
+      const workerTimings = task.getWorkerTimings();
+      // eslint-disable-next-line no-console
+      console.log("E2E worker frame counts:", workerTimings.map((worker) => ({
+        workerIndex: worker.workerIndex,
+        sourceStartSeconds: worker.sourceStartSeconds,
+        sourceDurationSeconds: worker.sourceDurationSeconds,
+        frameCount: worker.frameCount,
+      })));
+
       // The non-benchmark E2E must validate the actual media, not only task completion.
       // This exercises audio presence, decoded frame count, packet cadence and packet PTS end offsets.
       const sourceMedia = probeMedia(video);
       const outputMedia = probeMedia(output);
+      expect(
+        workerTimings.reduce((sum, worker) => sum + worker.frameCount, 0),
+        "sum of parallel worker encoded frames",
+      ).toBe(sourceMedia.video.frameCount);
       expectCompatibleOutput(sourceMedia, outputMedia, video, output);
     },
     180_000,
