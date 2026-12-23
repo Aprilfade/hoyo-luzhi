@@ -54,11 +54,10 @@ $firstMismatch = $null
 try {
   Push-Location $tempRoot
   try {
-    # Same NVDEC decoder for both paths. The reference path downloads frames
-    # for the software subtitles filter; the candidate keeps NV12 CUDA frames.
+    # Decode the same source in software for both paths. The reference keeps
+    # the software subtitles filter; the candidate uploads NV12 and composites on CUDA.
     $cpuArgs = @(
       "-hide_banner", "-loglevel", "error", "-y",
-      "-hwaccel", "cuda",
       "-i", $Video,
       "-t", [string]$Seconds,
       "-vf", "subtitles=dense.ass,format=yuv420p",
@@ -74,10 +73,9 @@ try {
 
     $cudaArgs = @(
       "-hide_banner", "-loglevel", "error", "-y",
-      "-hwaccel", "cuda", "-hwaccel_output_format", "cuda",
       "-i", $Video,
       "-t", [string]$Seconds,
-      "-vf", "subtitles=dense.ass:cuda=1,hwdownload,format=nv12,format=yuv420p",
+      "-vf", "format=nv12,hwupload_cuda,subtitles=dense.ass:cuda=1,hwdownload,format=nv12,format=yuv420p",
       "-an", "-sn", "-dn",
       "-fps_mode", "passthrough",
       "-f", "framemd5", $cudaHash
@@ -114,7 +112,7 @@ try {
   $finishedAt = [DateTimeOffset]::UtcNow
   $summary = [ordered]@{
     schemaVersion = 1
-    purpose = "nvdec-software-subtitles-vs-cuda-ass-pixel-parity"
+    purpose = "software-subtitles-vs-uploaded-cuda-ass-pixel-parity"
     startedAtIso = $startedAt.ToString("o")
     finishedAtIso = $finishedAt.ToString("o")
     elapsedMs = [math]::Round(($finishedAt - $startedAt).TotalMilliseconds, 3)
