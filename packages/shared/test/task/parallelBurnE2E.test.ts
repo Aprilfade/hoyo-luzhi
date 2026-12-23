@@ -46,7 +46,7 @@ afterAll(async () => {
       fs.promises.rm(root, { recursive: true, force: true }),
     ),
   );
-});
+}, 60_000);
 const configuredEncoderThreads = Number(process.env.BILI_E2E_ENCODER_THREADS ?? "6");
 const benchmarkEncoderThreads =
   Number.isInteger(configuredEncoderThreads) && configuredEncoderThreads >= 1 && configuredEncoderThreads <= 16
