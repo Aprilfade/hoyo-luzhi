@@ -106,9 +106,9 @@ function Assert-BenchmarkReportCompleteness(
   [int]$ExpectedRunCount = 3,
   [int[]]$ExpectedWorkerLimits = @(2, 4, 6, 8, 10)
 ) {
-  # Schema v5-v8 add diagnostics while retaining the v4 report fields used here.
-  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 8) {
-    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 8."
+  # Schema v5-v9 add diagnostics while retaining the v4 report fields used here.
+  if ($Report.schemaVersion -lt 4 -or $Report.schemaVersion -gt 9) {
+    throw "Unsupported benchmark report schemaVersion '$($Report.schemaVersion)'; supported versions are 4 through 9."
   }
   if ($ExpectedRunCount -le 0 -or $ExpectedWorkerLimits.Count -eq 0) {
     throw "Expected run count and worker limits must be non-empty positive values."
