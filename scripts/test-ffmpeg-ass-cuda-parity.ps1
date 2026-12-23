@@ -29,6 +29,11 @@ if ($LASTEXITCODE -ne 0 -or $hwaccels -notmatch "cuda") {
   throw "The selected FFmpeg does not expose CUDA hardware acceleration."
 }
 
+$filterList = (& $FfmpegPath -hide_banner -filters 2>&1 | Out-String)
+if ($LASTEXITCODE -ne 0 -or $filterList -notmatch "hwupload_cuda") {
+  throw "The selected FFmpeg does not expose hwupload_cuda."
+}
+
 if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
   $ReportDirectory = Join-Path $PSScriptRoot "..\benchmark-results\cuda-ass-parity"
 }
