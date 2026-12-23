@@ -105,6 +105,31 @@ describe("analyzeAssWorkload", () => {
     expect(workload.charSecPerSec).toBe(4);
   });
 
+  it("跳过大量非事件 ASS 行时仍只统计 Dialogue", () => {
+    const lines = [
+      "[Script Info]",
+      "Title: Dense fixture metadata",
+      "ScriptType: v4.00+",
+      "WrapStyle: 2",
+      "[V4+ Styles]",
+      "Format: Name, Fontname, Fontsize, PrimaryColour, Bold",
+      "Style: Default,Arial,24,&H00FFFFFF,0",
+      "[Events]",
+      ASS_FORMAT,
+    ];
+    for (let index = 0; index < 5_000; index += 1) {
+      lines.push("Comment: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,ignored");
+    }
+    lines.push("Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,visible");
+
+    expect(analyzeAssWorkload(lines.join("\n"))).toEqual({
+      eventCount: 1,
+      avgActive: 1,
+      maxActive: 1,
+      charSecPerSec: 7,
+      characterSeconds: 14,
+    });
+  });
   it("ASS 时间戳扫描保留 1–3 位小数语义并拒绝超长小数", () => {
     const ass = [
       "[Events]",
