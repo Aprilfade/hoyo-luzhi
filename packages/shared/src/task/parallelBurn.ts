@@ -206,9 +206,12 @@ function parseAssDialogues(assContent: string): AssDialogueEvent[] {
     while (trimmedStart < contentEnd && /\s/.test(assContent[trimmedStart])) {
       trimmedStart += 1;
     }
-    const line = assContent.slice(trimmedStart, contentEnd);
-
-    if (line) {
+    // Most ASS lines are section headers, styles, script metadata, or blanks.
+    // Avoid allocating a substring for those lines; only materialize lines
+    // beginning with the two event keywords that can affect this parser.
+    const firstCode = assContent.charCodeAt(trimmedStart) | 0x20;
+    if (trimmedStart < contentEnd && (firstCode === 0x66 || firstCode === 0x64)) {
+      const line = assContent.slice(trimmedStart, contentEnd);
       const formatMatch = /^format\s*:(.*)$/i.exec(line);
       if (formatMatch) {
         const names = formatMatch[1].split(",").map((part) => part.trim().toLowerCase());
