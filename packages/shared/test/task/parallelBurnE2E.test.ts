@@ -33,6 +33,11 @@ const video = process.env.BILI_E2E_VIDEO ?? "";
 const ass = process.env.BILI_E2E_ASS ?? "";
 const hot = process.env.BILI_E2E_HOT || undefined;
 const cudaAss = process.env.BILI_E2E_CUDA_ASS === "1";
+const configuredMaxWorkers = Number(process.env.BILI_E2E_MAX_WORKERS ?? "4");
+const benchmarkMaxWorkers =
+  Number.isInteger(configuredMaxWorkers) && configuredMaxWorkers >= 2 && configuredMaxWorkers <= 10
+    ? configuredMaxWorkers
+    : 4;
 const output = process.env.BILI_E2E_OUTPUT ?? "";
 const ffmpegPath = process.env.BILI_E2E_FFMPEG ?? "";
 const ffprobePath = process.env.BILI_E2E_FFPROBE ?? "";
@@ -455,6 +460,7 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
           override: true,
           autoRun: true,
           parallelBurnCudaAss: cudaAss,
+          parallelBurnMaxWorkers: benchmarkMaxWorkers,
         },
         {
           encoder: "h264_nvenc",
