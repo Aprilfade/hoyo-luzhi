@@ -39,17 +39,21 @@ for:
 Each case compares all 60 output frame hashes with AVX2 enabled and disabled
 using `-cpuflags -avx2`. All five cases passed with identical frame hashes.
 
-A native Windows x64 MinGW build workflow has also been added. Its first attempt
-failed before compilation because two requested MSYS2 package names were not
-available. The package list was corrected; the Windows build is being rerun.
-This means Windows compilation and parity are not yet validated.
+A native Windows x64 MinGW build and runtime parity workflow has now passed.
+The Windows build produced `ffmpeg.exe`, confirmed its ASS filter and runtime
+DLL dependencies, and passed all five 60-frame AVX2/scalar frame-hash cases.
+The Linux workflow also passed the same five cases. A follow-up workflow step
+now packages the executable, its MinGW runtime DLL dependencies, build metadata,
+and SHA-256 checksums as an isolated CI artifact. This artifact is for
+controlled local evaluation only; it is not yet a drop-in replacement for the
+application's bundled FFmpeg because its compiler/runtime ABI and dependency
+bundle still need integration validation.
 
 ## Required before shipping
 
-1. Complete the native Windows x64 FFmpeg build and pixel-format parity matrix.
-2. Build a separate Windows x64 FFmpeg binary with the same toolchain family
-   used for the application's FFmpeg distribution. Do not overwrite the
-   current binary.
+1. Retrieve and inspect the isolated Windows CI artifact and its DLL manifest.
+2. Validate runtime compatibility and packaging against the application's
+   bundled FFmpeg distribution; do not overwrite the current binary.
 3. Verify runtime dispatch on the Ryzen 7 8845H and confirm unsupported CPUs
    fall back to scalar code.
 4. Run the RTX 4060 dense ASS end-to-end matrix against the same source fixture,
