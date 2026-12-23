@@ -164,6 +164,7 @@ foreach ($segmentSeconds in $segmentValues) {
         $concatMedianMs = $phaseSummary.concatMedianMs
         $launchPreparationStats = Get-BenchmarkMetricStats @($samples | ForEach-Object { $_.launchPreparationElapsedMs })
         $frameSummary = Get-BenchmarkWorkerFrameSummary $samples
+        $resourceSummary = $worker.Value.workerResourceSummary
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
           hardwareDecode = [bool]$HardwareDecode
@@ -186,6 +187,12 @@ foreach ($segmentSeconds in $segmentValues) {
           minWorkerEncodeFps = $frameSummary.minWorkerEncodeFps
           maxWorkerEncodeFps = $frameSummary.maxWorkerEncodeFps
           workerEncodeFpsRange = $frameSummary.workerEncodeFpsRange
+          workerResourceSampleCount = if ($null -ne $resourceSummary) { $resourceSummary.workerSampleCount } else { 0 }
+          workerCpuUserSecondsMedian = if ($null -ne $resourceSummary) { $resourceSummary.cpuUserSecondsMedian } else { $null }
+          workerCpuSystemSecondsMedian = if ($null -ne $resourceSummary) { $resourceSummary.cpuSystemSecondsMedian } else { $null }
+          workerRealSecondsMedian = if ($null -ne $resourceSummary) { $resourceSummary.realSecondsMedian } else { $null }
+          workerMaxRssMedianKb = if ($null -ne $resourceSummary) { $resourceSummary.maxRssKbMedian } else { $null }
+          workerMaxRssPeakKb = if ($null -ne $resourceSummary) { $resourceSummary.maxRssKbPeak } else { $null }
           speedupVsSerial = $worker.Value.speedupVsSerial
           ssimAll = $worker.Value.qualityComparison.ssimAll
           telemetryReliability = $telemetryReliability
@@ -213,4 +220,4 @@ Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |
   Sort-Object case, runMode, strategy, workerLimit, minSegmentSeconds, requestedEncoderThreads, hardwareDecode |
-  Format-Table minSegmentSeconds, requestedEncoderThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, launchPreparationMedianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, speedupVsSerial, telemetryReliability -AutoSize
+  Format-Table minSegmentSeconds, requestedEncoderThreads, hardwareDecode, parallelWorkerThreads, case, strategy, workerLimit, actualWorkerCount, medianMs, launchPreparationMedianMs, workerBatchMedianMs, concatMedianMs, medianWorkerEncodeFps, workerEncodeFpsRange, workerCpuUserSecondsMedian, workerCpuSystemSecondsMedian, workerMaxRssPeakKb, speedupVsSerial, telemetryReliability -AutoSize
