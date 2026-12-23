@@ -665,3 +665,41 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 矩阵汇总现在从报告文件名解析 case/runMode，并验证 NVDEC、hot-progress、编码线程、滤镜线程、分段时长、重复次数和完整 Worker 集合；不再读取报告中不存在的 benchmarkContext 字段。Worker key 按数值排序，避免 10 被排到 2 前面。任何参数错配或缺失重复样本都会中止汇总，防止不同实验被误当成同一配置。
 
 这只是 benchmark harness 的首轮默认设置，不会更改生产压制参数。性能结论仍以目标 RTX 4060 Laptop 的本机实测报告为准。
+
+
+## 音视频结束时间误差：PTS/DTS 时间轴修正（2026-12-23）
+
+已确认并修复一次 RTX 4060 实机兼容性测试中的误报。原测试把 FFprobe 的流级 `start_time + duration` 当作展示结束时间；对存在 B 帧重排和尾部 PTS 间隙的源视频，这会混合 PTS 起点与非展示时间轴时长。
+
+### 数据结论
+
+- 源视频 27,005 个包中，25,982 个包的 PTS 与 DTS 不同；demux 顺序存在 13,317 次 PTS 倒退。
+- 源视频流级计算得到 900.299 s，但 packet 级最大 `PTS + duration` 得到 900.666313 s，少算 367.313 ms。
+- 源/输出视频 packet presentation end 只差 28 μs；源/输出音频包数量和 cadence 一致，音频时间戳整体平移约 −2 ms。
+- 修正前报告 371.341 ms 漂移；按 packet presentation end 重新计算，实际音视频结束偏移变化为 2.028 ms，低于原有 250 ms 阈值。
+- 结论是测试计算方式缺陷，不是 NVENC 编码、音频复制或 MP4 封装造成的 371 ms 漂移。编码参数、生产路径和 250 ms 阈值均未修改。
+
+### 已合并的修复
+
+- PR #64：新增 `scripts/diagnose-video-timing.ps1`，按展示顺序分析 PTS cadence，另行记录 demux 顺序 PTS 倒退和 packet presentation end。CI 已验证 Windows PowerShell 5.1 语法；诊断脚本已在目标 Windows 机器对既有失败输出运行成功。
+- PR #65：`parallelBurnE2E.test.ts` 的音视频结束偏移断言改为 packet 级最大 `PTS + duration`；保留 DTS 单调性、音频包 cadence、AAC packet duration 和既有容差，并增加 B 帧重排、尾部 PTS 间隙及 2.028 ms 回归测试。
+- 诊断证据保存在私有素材仓库 `Aprilfade/biliLive-test-fixtures` 的 `diagnostics/video-timestamp-drift-20261223` 分支；仅上传 JSON/CSV，没有上传视频。
+
+### 下一步：目标机器真实 E2E 验收
+
+Hosted Windows CI 可以验证 TypeScript、单元测试和 Rust 测试，但没有目标 RTX 4060 Laptop GPU。仍需在目标机器使用当前 main 运行一次真实 NVENC E2E，确认新的 packet 级断言能通过。该步骤是修复后的兼容性验收，不是重新复现旧误报；不启动性能矩阵，也不修改任何默认参数。
+
+PowerShell（路径按本机实际素材和 FFmpeg 二进制调整）：
+
+```powershell
+$env:BILI_E2E = "1"
+$env:BILI_E2E_VIDEO = "..\\biliLive-test-fixtures\\video-burn\\dense\\dense-1080p.mp4"
+$env:BILI_E2E_ASS = "..\\biliLive-test-fixtures\\video-burn\\dense\\dense-1080p.ass"
+$env:BILI_E2E_OUTPUT = "$env:TEMP\\bililive-e2e\\dense-timing-fixed.mp4"
+$env:BILI_E2E_FFMPEG = ".\\resources\\ffmpeg.exe"
+$env:BILI_E2E_FFPROBE = ".\\resources\\ffprobe.exe"
+pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.test.ts
+Remove-Item Env:BILI_E2E, Env:BILI_E2E_VIDEO, Env:BILI_E2E_ASS, Env:BILI_E2E_OUTPUT, Env:BILI_E2E_FFMPEG, Env:BILI_E2E_FFPROBE
+```
+
+不要设置 `BILI_E2E_BENCHMARK=1`：本阶段只运行单次兼容性 E2E。验收通过后，再恢复 RTX 4060 性能矩阵；性能结论必须基于新 schema 报告、SSIM、帧数/时长和 GPU 遥测，不用 CI 结果代替实机数据。
