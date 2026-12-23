@@ -29,6 +29,7 @@ jobs:
             git
             make
             python
+            diffutils
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-binutils
             mingw-w64-x86_64-nasm
@@ -67,7 +68,7 @@ jobs:
         run: |
           cd ffmpeg-src
           ./configure --enable-libass --disable-doc --disable-ffplay --disable-ffprobe
-          make -j2 ffmpeg
+          make -j2
 
       - name: Verify Windows AVX2/scalar frame parity
         run: |
