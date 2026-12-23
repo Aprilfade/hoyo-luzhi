@@ -108,6 +108,15 @@ the expected software/hardware encoders remain present, and CPU AVX2/scalar
 output stays frame-identical. CI cannot validate CUDA execution without an
 NVIDIA GPU; that final check must run on the RTX 4060 laptop.
 
+## Fixture eligibility
+
+The private dense fixture manifest confirms the input is 1920×1080 H.264,
+`yuv420p`, 30 fps, even dimensions, and 27,005 frames. Its ASS file contains
+2,487 dialogues with an average of 38.68 concurrent events and a peak of 199.
+It therefore meets the current CUDA filter's 8-bit 4:2:0 input guard. The
+compatibility runner intentionally does not include the hot-progress overlay
+asset, because the CUDA overlay graph has not been ported yet.
+
 ## RTX 4060 comparison commands
 
 After the CUDA-enabled static artifact is built, run the same private fixture in
