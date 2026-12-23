@@ -271,13 +271,13 @@ PowerShell 示例（路径请替换为本机真实文件）：
 ```powershell
 $env:BILI_E2E = "1"
 $env:BILI_E2E_BENCHMARK = "1"
-$env:BILI_E2E_VIDEO = "D:\bench\\dense-recording.mp4"
-$env:BILI_E2E_ASS = "D:\bench\\dense-recording.ass"
-$env:BILI_E2E_HOT = "D:\bench\\hot-progress.mp4" # 可选
-$env:BILI_E2E_OUTPUT = "D:\bench\\burn-output.mp4"
-$env:BILI_E2E_FFMPEG = "D:\biliLive-tools\\resources\\ffmpeg.exe"
-$env:BILI_E2E_FFPROBE = "D:\biliLive-tools\\resources\\ffprobe.exe"
-$env:BILI_E2E_REPORT_PATH = "D:\bench\\burn-benchmark.json"
+$env:BILI_E2E_VIDEO = "D:\\bench\\dense-recording.mp4"
+$env:BILI_E2E_ASS = "D:\\bench\\dense-recording.ass"
+$env:BILI_E2E_HOT = "D:\\bench\\hot-progress.mp4" # 可选
+$env:BILI_E2E_OUTPUT = "D:\\bench\\burn-output.mp4"
+$env:BILI_E2E_FFMPEG = "D:\\biliLive-tools\\resources\\ffmpeg.exe"
+$env:BILI_E2E_FFPROBE = "D:\\biliLive-tools\\resources\\ffprobe.exe"
+$env:BILI_E2E_REPORT_PATH = "D:\\bench\\burn-benchmark.json"
 pnpm --filter @biliLive-tools/shared exec vitest run test/task/parallelBurnE2E.test.ts
 # Optional: choose a smaller matrix, e.g. 2 / 4 / 6 / 8 workers
 $env:BILI_E2E_WORKER_COUNTS = "2,4,6,8"
@@ -697,9 +697,9 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 
 ```powershell
 .\scripts\benchmark-video-burn.ps1 `
-  -FixtureRoot "D:\biliLive-toools\\biliLive-test-fixtures" `
-  -FfmpegPath "D:\biliLive-toools\\biliLive-tools\\resources\\app.asar.unpacked\\resources\\bin\\ffmpeg.exe" `
-  -FfprobePath "D:\biliLive-toools\\biliLive-tools\\resources\\app.asar.unpacked\\resources\\bin\\ffprobe.exe" `
+  -FixtureRoot "D:\biliLive-toools\biliLive-test-fixtures" `
+  -FfmpegPath "D:\biliLive-toools\biliLive-tools\resources\app.asar.unpacked\resources\bin\ffmpeg.exe" `
+  -FfprobePath "D:\biliLive-toools\biliLive-tools\resources\app.asar.unpacked\resources\bin\ffprobe.exe" `
   -Case dense `
   -WorkerCounts "2,4,6,8,10" `
   -MinSegmentSeconds 3 `
