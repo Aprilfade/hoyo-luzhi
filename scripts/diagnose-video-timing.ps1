@@ -41,10 +41,20 @@ function Get-PacketEvidence([string]$MediaPath, [string]$StreamSelector, [string
     })
   }
   if ($packets.Count -eq 0) { throw "No packets found for $Label ($StreamSelector)." }
-  $deltas = [System.Collections.Generic.List[double]]::new()
+  # Demux order is DTS order. B-frames make PTS non-monotonic in that order, so
+  # PTS cadence/anomaly analysis must use presentation (PTS-ascending) order.
+  $demuxOrderPtsReversalCount = 0
   for ($i = 1; $i -lt $packets.Count; $i++) {
-    if ($null -ne $packets[$i].ptsTime -and $null -ne $packets[$i - 1].ptsTime) {
-      $deltas.Add([double]($packets[$i].ptsTime - $packets[$i - 1].ptsTime))
+    if ($null -ne $packets[$i].ptsTime -and $null -ne $packets[$i - 1].ptsTime -and
+        [double]$packets[$i].ptsTime -lt [double]$packets[$i - 1].ptsTime) {
+      $demuxOrderPtsReversalCount++
+    }
+  }
+  $presentationPackets = @($packets | Sort-Object -Property ptsTime, dtsTime)
+  $deltas = [System.Collections.Generic.List[double]]::new()
+  for ($i = 1; $i -lt $presentationPackets.Count; $i++) {
+    if ($null -ne $presentationPackets[$i].ptsTime -and $null -ne $presentationPackets[$i - 1].ptsTime) {
+      $deltas.Add([double]($presentationPackets[$i].ptsTime - $presentationPackets[$i - 1].ptsTime))
     }
   }
   $sortedDeltas = @($deltas | Sort-Object)
@@ -60,8 +70,8 @@ function Get-PacketEvidence([string]$MediaPath, [string]$StreamSelector, [string
       if ([Math]::Abs($deltas[$i] - $medianDelta) -gt [Math]::Max(0.002, $medianDelta * 0.05)) {
         $anomalies += [pscustomobject]@{
           packetIndex = $i + 1
-          previousPtsTime = $packets[$i].ptsTime
-          currentPtsTime = $packets[$i + 1].ptsTime
+          previousPtsTime = $presentationPackets[$i].ptsTime
+          currentPtsTime = $presentationPackets[$i + 1].ptsTime
           ptsDelta = $deltas[$i]
           deviationFromMedian = $deltas[$i] - $medianDelta
         }
@@ -71,10 +81,29 @@ function Get-PacketEvidence([string]$MediaPath, [string]$StreamSelector, [string
   $csvPath = Join-Path $ReportDirectory "$Label-packets.csv"
   $packets | Export-Csv -LiteralPath $csvPath -NoTypeInformation -Encoding UTF8
   $tailStart = [Math]::Max(0, $packets.Count - 30)
+  $ptsPackets = @($packets | Where-Object { $null -ne $_.ptsTime })
+  $minPtsTime = if ($ptsPackets.Count -gt 0) { ($ptsPackets | Measure-Object -Property ptsTime -Minimum).Minimum } else { $null }
+  $maxPtsTime = if ($ptsPackets.Count -gt 0) { ($ptsPackets | Measure-Object -Property ptsTime -Maximum).Maximum } else { $null }
+  $maxPresentationEndTime = $null
+  foreach ($packet in $ptsPackets) {
+    if ($null -ne $packet.durationTime) {
+      $endTime = [double]$packet.ptsTime + [double]$packet.durationTime
+      if ($null -eq $maxPresentationEndTime -or $endTime -gt $maxPresentationEndTime) {
+        $maxPresentationEndTime = $endTime
+      }
+    }
+  }
   return [pscustomobject]@{
     packetCount = $packets.Count
     firstPackets = @($packets | Select-Object -First 10)
     lastPackets = @($packets | Select-Object -Skip $tailStart)
+    firstPacketsByPts = @($presentationPackets | Select-Object -First 10)
+    lastPacketsByPts = @($presentationPackets | Select-Object -Skip $tailStart)
+    minPtsTime = $minPtsTime
+    maxPtsTime = $maxPtsTime
+    maxPresentationEndTime = $maxPresentationEndTime
+    demuxOrderPtsReversalCount = $demuxOrderPtsReversalCount
+    ptsDeltaOrder = "pts-ascending"
     medianPtsDeltaSeconds = $medianDelta
     minPtsDeltaSeconds = if ($deltas.Count) { ($deltas | Measure-Object -Minimum).Minimum } else { $null }
     maxPtsDeltaSeconds = if ($deltas.Count) { ($deltas | Measure-Object -Maximum).Maximum } else { $null }
@@ -114,7 +143,7 @@ foreach ($item in @(
   }
 }
 $summary = [pscustomobject]@{
-  schema = "biliLive-tools/video-timing-diagnostics/v1"
+  schema = "biliLive-tools/video-timing-diagnostics/v2"
   generatedAt = [DateTimeOffset]::Now.ToString("o")
   ffprobePath = $FfprobePath
   media = $results
