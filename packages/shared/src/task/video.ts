@@ -875,6 +875,21 @@ interface ParallelBurnLaunchPlan {
 }
 
 /**
+ * Validate the benchmark-only filter-complex thread override.
+ * Undefined keeps FFmpeg's native default; invalid values are ignored.
+ */
+export function resolveParallelBurnFilterComplexThreads(
+  value: number | undefined,
+): number | undefined {
+  return typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 1 &&
+    value <= 32
+    ? value
+    : undefined;
+}
+
+/**
  * 解析合并探测的 ffprobe JSON，确保缺少关键字段时安全回退。
  */
 export function parseParallelBurnProbeOutput(
@@ -1154,14 +1169,9 @@ async function prepareParallelBurn(
     extraOptions: "",
   }).flatMap((param) => param.trim().split(/\s+/));
   const tempDir = path.resolve(join(getTempPath(), `parallel-${uuid()}`));
-  const requestedFilterThreads = options.parallelBurnFilterComplexThreads;
-  const filterComplexThreads =
-    typeof requestedFilterThreads === "number" &&
-    Number.isInteger(requestedFilterThreads) &&
-    requestedFilterThreads >= 1 &&
-    requestedFilterThreads <= 32
-      ? requestedFilterThreads
-      : undefined;
+  const filterComplexThreads = resolveParallelBurnFilterComplexThreads(
+    options.parallelBurnFilterComplexThreads,
+  );
   const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}`;
   const workers: ParallelBurnLaunchPlan["workers"] = [];
 
