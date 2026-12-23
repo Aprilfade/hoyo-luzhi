@@ -425,6 +425,18 @@ PowerShell GPU harness 已提供对应参数，可一次运行一个配置并生
 
 这项改动的预期收益是把原先相加的等待时间压缩为接近最慢单项的耗时。是否在 RTX 4060 Laptop 实机上取得净收益，必须用 schema v8 的 `launchPreparationElapsedMs` 对照验证；并发 I/O 也可能受到磁盘争用影响，因此不提前宣称具体加速比例。
 
+### P0 补充：Worker 资源指标进入矩阵 CSV 汇总
+
+单次 GPU 基准的 JSON 已包含每档 Worker 的 CPU/RSS 统计；现在分段时长 × 编码线程矩阵也把以下字段直接导出到 `segment-thread-matrix-summary.csv/json`：
+
+- Worker user CPU time 中位数
+- Worker system CPU time 中位数
+- Worker FFmpeg real time 中位数
+- Worker max RSS 中位数与峰值
+- 有效 Worker 资源样本数
+
+旧报告或缺失数据保持 null/0 样本，不会用零值填充。这样可以直接把端到端耗时、启动准备、worker-batch、concat、编码帧率、CPU 时间和 RSS 放在同一矩阵行比较；GPU 指标仍然是整张 GPU 的共享观测。
+
 ### P0 补充：FFmpeg Worker 进程级 CPU / 内存诊断（benchmark-only）
 
 此前 GPU 遥测只能观察整张 RTX 4060 在任务窗口内的利用率、功耗、温度和显存；不能把这些数据归因到某一个 Worker。本轮增加独立的 FFmpeg 进程级观测，不伪造 per-worker GPU 数据：
