@@ -123,6 +123,14 @@ index 0000000..0000000 100644
                  } else {
                      blend_line_hv16(p, draw->pixelstep[plane],
                                      over.comp[plane].u16[index], alpha,
+@@ -594,6 +663,9 @@ void ff_blend_mask(FFDrawContext *draw, FFDrawColor *color,
+                 m += top * mask_linesize;
+             }
+             if (depth <= 8) {
++                const int fast = avx2 && draw->pixelstep[plane] == 1 &&
++                                 draw->hsub[plane] == draw->vsub[plane] &&
++                                 draw->hsub[plane] <= 1;
+                 for (y = 0; y < h_sub; y++) {
 @@ -585,12 +654,15 @@ void ff_blend_mask(FFDrawContext *draw, FFDrawColor *color,
                                    m, mask_linesize, l2depth, w_sub,
                                    draw->hsub[plane], draw->vsub[plane],
