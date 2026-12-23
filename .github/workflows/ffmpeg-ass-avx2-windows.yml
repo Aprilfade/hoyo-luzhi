@@ -1,0 +1,68 @@
+name: FFmpeg 7.1.1 ASS AVX2 Windows build
+
+on:
+  pull_request:
+    paths:
+      - "patches/ffmpeg/7.1.1-ass-avx2.patch"
+      - "scripts/test-ffmpeg-ass-avx2.py"
+      - ".github/workflows/ffmpeg-ass-avx2-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-mingw-build-and-parity:
+    name: Build and test native Windows x64 FFmpeg
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Install MSYS2 MinGW64 toolchain and ASS dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            make
+            python
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-yasm
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-libass
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-fontconfig
+            mingw-w64-x86_64-fribidi
+            mingw-w64-x86_64-ttf-dejavu
+
+      - name: Checkout project patch and parity test
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Fetch exact FFmpeg baseline
+        run: |
+          git clone --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+          git -C ffmpeg-src checkout --detach 276bd388f33b5071799691aee6e0cd99c7133d61
+
+      - name: Apply backport patch
+        run: |
+          cd ffmpeg-src
+          git apply --check ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git diff --check
+
+      - name: Configure and compile Windows FFmpeg
+        run: |
+          cd ffmpeg-src
+          ./configure --enable-libass --disable-doc --disable-ffplay --disable-ffprobe
+          make -j2 ffmpeg
+
+      - name: Verify Windows AVX2/scalar frame parity
+        run: |
+          cd ffmpeg-src
+          python ../project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg.exe
