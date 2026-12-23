@@ -651,6 +651,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             parallelBurnMinSegmentDuration: benchmarkMinSegmentSeconds,
             parallelBurnFilterComplexThreads:
               benchmarkFilterComplexThreads > 0 ? benchmarkFilterComplexThreads : undefined,
+            parallelBurnCudaAss: cudaAss,
             collectParallelWorkerResourceStats: isParallel,
           },
           baseOptions,
