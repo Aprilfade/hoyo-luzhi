@@ -45,7 +45,8 @@ jobs:
 
       - name: Fetch exact FFmpeg baseline
         run: |
-          git clone --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+          git -c core.autocrlf=false clone --no-checkout --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+          git -C ffmpeg-src config core.autocrlf false
           git -C ffmpeg-src checkout --detach 276bd388f33b5071799691aee6e0cd99c7133d61
 
       - name: Apply backport patch
