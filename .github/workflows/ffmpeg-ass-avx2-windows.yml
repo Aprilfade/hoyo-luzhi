@@ -157,6 +157,7 @@ jobs:
           git clone --depth 1 --branch n12.2.72.0 https://github.com/FFmpeg/nv-codec-headers.git nv-codec-headers
           cd nv-codec-headers
           make PREFIX=/opt/ffbuild install
+          export PKG_CONFIG_PATH="/opt/ffbuild/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
           pkg-config --modversion ffnvcodec
 
       - name: Configure with app-matching codec and filter profile
