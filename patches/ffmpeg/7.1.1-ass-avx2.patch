@@ -60,7 +60,6 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
 +#define DRAW_MASK_AVX2 0
 +#endif
 +
- static void blend_line_hv(uint8_t *dst, int dst_delta,
 @@ -510,6 +560,6 @@
  static void blend_line_hv(uint8_t *dst, int dst_delta,
                            unsigned src, unsigned alpha,
