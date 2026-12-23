@@ -70,7 +70,15 @@ jobs:
           ./configure --enable-libass --disable-doc --disable-ffplay --disable-ffprobe
           make -j2
 
+      - name: Inspect Windows FFmpeg runtime dependencies
+        run: |
+          cd ffmpeg-src
+          echo "PATH=$PATH"
+          ldd ./ffmpeg.exe
+          ./ffmpeg.exe -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]' || (echo 'ASS filter missing from build' && exit 1)
+
       - name: Verify Windows AVX2/scalar frame parity
         run: |
           cd ffmpeg-src
+          export PATH="/mingw64/bin:$PATH"
           python ../project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg.exe
