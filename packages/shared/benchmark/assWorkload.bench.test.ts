@@ -73,6 +73,7 @@ describe("manual ASS workload parser benchmark", () => {
 
       let combinedWindowReport: Record<string, unknown> | null = null;
       if (Number.isFinite(durationSeconds) && durationSeconds > 0) {
+        const durationBoundedBaseline = analyzeAssWorkload(assContent, durationSeconds);
         const combinedWarmup = analyzeAssWorkloadAndWindows(assContent, durationSeconds, windowSeconds);
         for (let run = 0; run < warmupRuns; run += 1) {
           analyzeAssWorkloadAndWindows(assContent, durationSeconds, windowSeconds);
@@ -84,7 +85,7 @@ describe("manual ASS workload parser benchmark", () => {
           combinedResult = analyzeAssWorkloadAndWindows(assContent, durationSeconds, windowSeconds);
           combinedDurations.push(performance.now() - started);
         }
-        expect(combinedResult.workload).toEqual(baseline);
+        expect(combinedResult.workload).toEqual(durationBoundedBaseline);
         combinedWindowReport = {
           durationSeconds,
           windowSeconds,
