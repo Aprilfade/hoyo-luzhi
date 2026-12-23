@@ -37,11 +37,16 @@ for:
 - `yuv422p` as a scalar-fallback layout.
 
 Each case compares all 60 output frame hashes with AVX2 enabled and disabled
-using `-cpuflags -avx2`. The expanded matrix is awaiting its CI result.
+using `-cpuflags -avx2`. All five cases passed with identical frame hashes.
+
+A native Windows x64 MinGW build workflow has also been added. Its first attempt
+failed before compilation because two requested MSYS2 package names were not
+available. The package list was corrected; the Windows build is being rerun.
+This means Windows compilation and parity are not yet validated.
 
 ## Required before shipping
 
-1. Pass the expanded Linux build and pixel-format parity matrix.
+1. Complete the native Windows x64 FFmpeg build and pixel-format parity matrix.
 2. Build a separate Windows x64 FFmpeg binary with the same toolchain family
    used for the application's FFmpeg distribution. Do not overwrite the
    current binary.
