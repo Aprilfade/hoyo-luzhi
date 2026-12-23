@@ -173,7 +173,7 @@ foreach ($segmentSeconds in $segmentValues) {
       if ($null -eq $strategy) {
         throw "Report is missing strategy '$strategyName': $($reportFile.FullName)"
       }
-      $reportedWorkerNames = @($strategy.PSObject.Properties.Name | Sort-Object)
+      $reportedWorkerNames = @($strategy.PSObject.Properties.Name | ForEach-Object { [int]$_ } | Sort-Object)
       if (($reportedWorkerNames -join ",") -ne ($expectedWorkers -join ",")) {
         throw "Strategy '$strategyName' worker matrix does not match requested WorkerCounts in $($reportFile.FullName)"
       }
