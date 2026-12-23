@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { parseFFmpegBenchmarkStats } from "../../src/task/ffmpegBenchmark.js";
+import {
+  parseFFmpegBenchmarkStats,
+  withFFmpegBenchmarkEnabled,
+} from "../../src/task/ffmpegBenchmark.js";
 
 describe("parseFFmpegBenchmarkStats", () => {
   it("parses CPU, wall-clock and peak RSS metrics", () => {
@@ -9,6 +12,15 @@ describe("parseFFmpegBenchmarkStats", () => {
       cpuUserSeconds: 1.25,
       cpuSystemSeconds: 0.125,
       realSeconds: 1.4,
+      maxRssKb: 98304,
+    });
+  });
+
+  it("parses Windows FFmpeg maxrss values reported in KiB", () => {
+    expect(parseFFmpegBenchmarkStats("bench: maxrss=98304KiB")).toEqual({
+      cpuUserSeconds: null,
+      cpuSystemSeconds: null,
+      realSeconds: null,
       maxRssKb: 98304,
     });
   });
@@ -33,5 +45,22 @@ describe("parseFFmpegBenchmarkStats", () => {
       realSeconds: 1,
       maxRssKb: null,
     });
+  });
+});
+
+
+describe("withFFmpegBenchmarkEnabled", () => {
+  it("raises -loglevel error to info so FFmpeg emits benchmark summaries", () => {
+    expect(withFFmpegBenchmarkEnabled([
+      "-hide_banner", "-loglevel", "error", "-nostats", "-progress", "pipe:1",
+    ])).toEqual([
+      "-benchmark", "-hide_banner", "-loglevel", "info", "-nostats", "-progress", "pipe:1",
+    ]);
+  });
+
+  it("preserves other log levels", () => {
+    expect(withFFmpegBenchmarkEnabled(["-loglevel", "warning"])).toEqual([
+      "-benchmark", "-loglevel", "warning",
+    ]);
   });
 });

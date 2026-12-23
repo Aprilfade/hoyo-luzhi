@@ -7,7 +7,11 @@ import { TaskType } from "../enum.js";
 import { isWin32 } from "../utils/index.js";
 import log from "../utils/log.js";
 import { AbstractTask } from "./core/index.js";
-import { parseFFmpegBenchmarkStats, type FFmpegBenchmarkStats } from "./ffmpegBenchmark.js";
+import {
+  parseFFmpegBenchmarkStats,
+  withFFmpegBenchmarkEnabled,
+  type FFmpegBenchmarkStats,
+} from "./ffmpegBenchmark.js";
 
 interface NtSuspend {
   suspend(pid: number): void;
@@ -229,7 +233,7 @@ export class ParallelFFmpegTask extends AbstractTask {
       worker.startedAtIso = new Date().toISOString();
       worker.startedMonotonicNs = process.hrtime.bigint();
       const workerArgs = this.collectWorkerResourceStats
-        ? ["-benchmark", ...worker.spec.args]
+        ? withFFmpegBenchmarkEnabled(worker.spec.args)
         : worker.spec.args;
       const child = spawn(this.ffmpegPath, workerArgs, {
         windowsHide: true,
