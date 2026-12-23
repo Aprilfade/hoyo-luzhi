@@ -92,14 +92,50 @@ function emptyAssWorkload(): AssWorkload {
  * 解析 ASS 时间戳（`H:MM:SS.cc`，也兼容 1~3 位小数），返回秒；非法返回 null。
  */
 function parseAssTime(raw: string): number | null {
-  const match = /^(\d+):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/.exec(raw.trim());
-  if (!match) return null;
-  const hours = Number(match[1]);
-  const minutes = Number(match[2]);
-  const seconds = Number(match[3]);
-  if (!Number.isFinite(hours) || minutes > 59 || seconds > 59) return null;
-  // ASS 的小数位是百分秒，这里统一换算成秒（1 位小数视为十分秒，3 位视为毫秒）。
-  const fraction = match[4] ? Number(match[4].padEnd(3, "0")) / 1000 : 0;
+  // Keep trim() compatibility, but scan digits directly instead of creating a
+  // RegExp match array and padded fraction string for every Dialogue timestamp.
+  const value = raw.trim();
+  let index = 0;
+
+  const readDigits = (maxDigits: number): number | null => {
+    const start = index;
+    let result = 0;
+    while (index < value.length && index - start < maxDigits) {
+      const code = value.charCodeAt(index);
+      if (code < 0x30 || code > 0x39) break;
+      result = result * 10 + code - 0x30;
+      index += 1;
+    }
+    return index === start ? null : result;
+  };
+
+  const hours = readDigits(Number.MAX_SAFE_INTEGER);
+  if (hours === null || value.charCodeAt(index) !== 0x3a) return null;
+  index += 1;
+
+  const minutes = readDigits(2);
+  if (minutes === null || value.charCodeAt(index) !== 0x3a) return null;
+  index += 1;
+
+  const seconds = readDigits(2);
+  if (seconds === null || minutes > 59 || seconds > 59) return null;
+
+  let fraction = 0;
+  if (value.charCodeAt(index) === 0x2e) {
+    index += 1;
+    const fractionStart = index;
+    const fractionDigits = readDigits(3);
+    if (fractionDigits === null) return null;
+    const digitCount = index - fractionStart;
+    fraction =
+      (digitCount === 1
+        ? fractionDigits * 100
+        : digitCount === 2
+          ? fractionDigits * 10
+          : fractionDigits) / 1000;
+  }
+  if (index !== value.length) return null;
+
   const time = hours * 3600 + minutes * 60 + seconds + fraction;
   return Number.isFinite(time) ? time : null;
 }
