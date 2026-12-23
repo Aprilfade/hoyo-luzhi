@@ -165,7 +165,7 @@ foreach ($segmentSeconds in $segmentValues) {
         [bool]$report.hotProgress -ne ($reportedRunMode -eq "with-hot") -or
         [int]$report.measuredRunsPerPath -ne 3 -or
         ($reportedWorkers -join ",") -ne ($expectedWorkers -join ",")) {
-      throw "Benchmark report tuning/context mismatch for case=$reportedCase / runMode=$reportedRunMode / minSegmentSeconds=$segmentSeconds / encoderThreads=$threads / filterThreads=$filterThreads: $($reportFile.FullName)"
+      throw "Benchmark report tuning/context mismatch for case=$reportedCase / runMode=$reportedRunMode / minSegmentSeconds=$segmentSeconds / encoderThreads=$threads / filterThreads=${filterThreads}: $($reportFile.FullName)"
     }
 
     foreach ($strategyName in @("parallel", "workloadBalanced")) {
