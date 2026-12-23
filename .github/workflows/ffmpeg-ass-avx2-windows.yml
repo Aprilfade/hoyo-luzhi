@@ -166,7 +166,7 @@ jobs:
             --enable-schannel --enable-sdl2 --enable-libsnappy --enable-libsoxr --enable-libsrt --enable-libsvtav1 \
             --enable-libtwolame --enable-libuavs3d --disable-libdrm --enable-vaapi --enable-libvidstab \
             --enable-vulkan --enable-libshaderc --enable-libplacebo --disable-libvvenc --enable-libx264 \
-            --enable-libx265 --enable-libxavs2 --enable-libxvid --enable-libzimg --enable-libzvbi \
+            --enable-libx265 --enable-libxavs2 --enable-libxvid --enable-libzimg --disable-libzvbi \
             --extra-cflags="-DLIBTWOLAME_STATIC" --extra-libs="-lgomp" --extra-ldflags="-pthread" \
             --cc="$CC" --cxx="$CXX" --ar="$AR" --ranlib="$RANLIB" --nm="$NM"
 
