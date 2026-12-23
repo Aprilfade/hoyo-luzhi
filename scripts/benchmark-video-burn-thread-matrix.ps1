@@ -143,12 +143,12 @@ foreach ($segmentSeconds in $segmentValues) {
   # do not use it as the success signal for a PowerShell script invocation.
   & $benchmarkScript @benchmarkArguments
 
-  $reports = @(Get-ChildItem -LiteralPath $threadDirectory -Filter "*.json" -File)
+  $reports = @(Get-ChildItem -LiteralPath $filterDirectory -Filter "*.json" -File)
   $expectedCases = if ($Case -eq "both") { 2 } else { 1 }
   $expectedRunModes = if ($IncludeHotProgress) { 2 } else { 1 }
   $expectedReportCount = $expectedCases * $expectedRunModes
   if ($reports.Count -ne $expectedReportCount) {
-    throw "Expected $expectedReportCount benchmark reports for minSegmentSeconds=$segmentSeconds / encoderThreads=$threads, found $($reports.Count)."
+    throw "Expected $expectedReportCount benchmark reports for minSegmentSeconds=$segmentSeconds / encoderThreads=$threads, found $($reports.Count) in filterComplexThreads=$filterThreads."
   }
 
   foreach ($reportFile in $reports) {
