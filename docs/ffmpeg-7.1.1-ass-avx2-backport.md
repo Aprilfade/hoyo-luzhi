@@ -111,13 +111,13 @@ JSON summary; repeat each mode three times for stable medians.
 
 ```powershell
 # 1. Original software decode + software ASS compositor
-pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <baseline-ffmpeg.exe> -FfprobePath <baseline-ffprobe.exe>
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <baseline-ffmpeg.exe> -FfprobePath <baseline-ffprobe.exe> -MaxWorkers 4
 
 # 2. NVDEC + software ASS compositor (isolates the decode contribution)
-pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -HardwareDecode
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -HardwareDecode -MaxWorkers 4
 
 # 3. NVDEC + CUDA ASS compositor (the experimental path)
-pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss
+pwsh -File .\scripts\run-parallel-burn-e2e.ps1 -FixtureRoot <fixture-root> -FfmpegPath <patched-ffmpeg.exe> -FfprobePath <patched-ffprobe.exe> -CudaAss -MaxWorkers 4
 ```
 
 The runner first compares 10 seconds of software-decoded software subtitles against software-decoded NV12-uploaded CUDA ASS using per-frame hashes; this isolates compositor correctness from NVDEC differences and refuses to continue if the frames differ. The subsequent full E2E then exercises NVDEC + CUDA ASS. It also requires the subtitles filter to expose cuda=1,
