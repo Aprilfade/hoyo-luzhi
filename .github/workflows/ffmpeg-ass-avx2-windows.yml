@@ -61,6 +61,8 @@ jobs:
           PY
           git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
           git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
           # FFmpeg's checkout can use CRLF on Windows; treat CR as line ending, not trailing whitespace.
           git -c core.whitespace=cr-at-eol diff --check
 
@@ -146,6 +148,8 @@ jobs:
           cd ffmpeg-src
           git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
           git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
           git -c core.whitespace=cr-at-eol diff --check
 
       - name: Configure with the bundled FFmpeg feature set
@@ -179,6 +183,8 @@ jobs:
       - name: Verify feature parity and ASS AVX2/scalar output
         run: |
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -h filter=ass 2>&1 | grep -F 'cuda'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -h filter=subtitles 2>&1 | grep -F 'cuda'
           for encoder in libx264 libx265 libsvtav1 h264_nvenc hevc_nvenc av1_nvenc h264_amf h264_qsv; do
             wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -encoders | grep -F "$encoder" || (echo "Missing required encoder: $encoder" && exit 1)
           done
