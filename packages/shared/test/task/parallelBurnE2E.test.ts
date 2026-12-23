@@ -41,6 +41,13 @@ const benchmarkEncoderThreads =
     ? configuredEncoderThreads
     : 6;
 const benchmarkHardwareDecode = process.env.BILI_E2E_HARDWARE_DECODE === "1";
+const configuredFilterComplexThreads = Number(process.env.BILI_E2E_FILTER_COMPLEX_THREADS ?? "0");
+const benchmarkFilterComplexThreads =
+  Number.isInteger(configuredFilterComplexThreads) &&
+  configuredFilterComplexThreads >= 0 &&
+  configuredFilterComplexThreads <= 32
+    ? configuredFilterComplexThreads
+    : 0;
 const configuredMinSegmentSeconds = Number(process.env.BILI_E2E_MIN_SEGMENT_SECONDS ?? "3");
 const benchmarkMinSegmentSeconds =
   Number.isFinite(configuredMinSegmentSeconds) &&
@@ -520,6 +527,8 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             parallelBurnMaxWorkers: workerLimit,
             parallelBurnStrategy: mode === "parallel-workload" ? "workload" : "uniform",
             parallelBurnMinSegmentDuration: benchmarkMinSegmentSeconds,
+            parallelBurnFilterComplexThreads:
+              benchmarkFilterComplexThreads > 0 ? benchmarkFilterComplexThreads : undefined,
             collectParallelWorkerResourceStats: isParallel,
           },
           baseOptions,
@@ -903,6 +912,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
           minSegmentDurationSeconds: benchmarkMinSegmentSeconds,
           requestedEncoderThreads: benchmarkEncoderThreads,
           hardwareDecode: benchmarkHardwareDecode,
+          filterComplexThreads: benchmarkFilterComplexThreads > 0 ? benchmarkFilterComplexThreads : null,
           collectWorkerResourceStats: true,
           note: "Benchmark-only overrides; production defaults and automatic strategy are unchanged.",
         },
