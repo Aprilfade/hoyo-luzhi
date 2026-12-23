@@ -329,6 +329,31 @@ function Get-BenchmarkTierComparison($UniformStats, $WorkloadStats) {
 }
 
 
+function ConvertTo-ValidatedIntegerMatrix(
+  [string]$Value,
+  [int]$Minimum,
+  [int]$Maximum,
+  [string]$Name
+) {
+  if ([string]::IsNullOrWhiteSpace($Value)) {
+    throw "$Name must contain at least one comma-separated integer."
+  }
+  $values = New-Object 'System.Collections.Generic.List[int]'
+  $seen = New-Object 'System.Collections.Generic.HashSet[int]'
+  foreach ($rawValue in $Value.Split(",")) {
+    $trimmed = $rawValue.Trim()
+    $parsed = 0
+    if (-not [int]::TryParse($trimmed, [ref]$parsed) -or $parsed -lt $Minimum -or $parsed -gt $Maximum) {
+      throw "$Name must contain comma-separated integers in the range $Minimum..$Maximum. Invalid value: '$trimmed'."
+    }
+    if (-not $seen.Add($parsed)) {
+      throw "$Name must not contain duplicate values: $parsed."
+    }
+    $values.Add($parsed)
+  }
+  return ,$values.ToArray()
+}
+
 function Get-BenchmarkMetricStats($Values) {
   $numbers = @($Values | Where-Object { $null -ne $_ -and [double]::IsNaN([double]$_) -eq $false -and [double]::IsInfinity([double]$_) -eq $false } | ForEach-Object { [double]$_ } | Sort-Object)
   if ($numbers.Count -eq 0) {
