@@ -77,6 +77,26 @@ jobs:
           ldd ./ffmpeg.exe
           ./ffmpeg.exe -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]' || (echo 'ASS filter missing from build' && exit 1)
 
+      - name: Package isolated Windows FFmpeg build
+        run: |
+          cd ffmpeg-src
+          mkdir -p ../ffmpeg-win64-artifact
+          cp ./ffmpeg.exe ../ffmpeg-win64-artifact/
+          ldd ./ffmpeg.exe | awk '/=> \/mingw64\/bin\// { print $3 }' | sort -u | while read dll; do
+            cp "$dll" ../ffmpeg-win64-artifact/
+          done
+          ./ffmpeg.exe -version > ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          printf '\nSource commit: 276bd388f33b5071799691aee6e0cd99c7133d61\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          sha256sum ../ffmpeg-win64-artifact/* > ../ffmpeg-win64-artifact/SHA256SUMS.txt
+
+      - name: Upload isolated Windows FFmpeg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-7.1.1-ass-avx2-win64-${{ github.sha }}
+          path: ffmpeg-win64-artifact/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Verify Windows AVX2/scalar frame parity
         run: |
           cd ffmpeg-src
