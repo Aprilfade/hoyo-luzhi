@@ -42,24 +42,28 @@ using `-cpuflags -avx2`. All five cases passed with identical frame hashes.
 A native Windows x64 MinGW build and runtime parity workflow has now passed.
 The Windows build produced `ffmpeg.exe`, confirmed its ASS filter and runtime
 DLL dependencies, and passed all five 60-frame AVX2/scalar frame-hash cases.
-The Linux workflow also passed the same five cases. A follow-up workflow step
-now packages the executable, its MinGW runtime DLL dependencies, build metadata,
-and SHA-256 checksums as an isolated CI artifact. This artifact is for
-controlled local evaluation only; it is not yet a drop-in replacement for the
-application's bundled FFmpeg because its compiler/runtime ABI and dependency
-bundle still need integration validation.
+The Linux workflow also passed the same five cases. The first parity-passing
+Windows build was a correctness-only build and did not include NVENC or ffprobe.
+The follow-up workflow now pins the FFmpeg 7.1.1-compatible `nv-codec-headers`
+release `n12.2.72.0`, enables NVENC, retains ffprobe, and packages both
+executables plus their MinGW runtime DLL dependencies, build metadata, and
+SHA-256 checksums as an isolated CI artifact. This expanded build is pending CI.
+Even when it passes, it remains a controlled local-evaluation build, not a
+drop-in replacement for the application's bundled FFmpeg: compiler/runtime ABI,
+full feature parity, fonts, and application integration still require validation.
 
 ## Required before shipping
 
-1. Retrieve and inspect the isolated Windows CI artifact and its DLL manifest.
-2. Validate runtime compatibility and packaging against the application's
+1. Pass the expanded Windows build with NVENC and ffprobe enabled.
+2. Retrieve and inspect the isolated Windows CI artifact and its DLL manifest.
+3. Validate runtime compatibility and feature parity against the application's
    bundled FFmpeg distribution; do not overwrite the current binary.
-3. Verify runtime dispatch on the Ryzen 7 8845H and confirm unsupported CPUs
+4. Verify runtime dispatch on the Ryzen 7 8845H and confirm unsupported CPUs
    fall back to scalar code.
-4. Run the RTX 4060 dense ASS end-to-end matrix against the same source fixture,
+5. Run the RTX 4060 dense ASS end-to-end matrix against the same source fixture,
    background application state, Worker count, encoder settings, and
    synchronization/quality assertions as the existing baseline.
-5. Keep the old binary as fallback. No production default changes until
+6. Keep the old binary as fallback. No production default changes until
    repeated end-to-end measurements show a stable gain.
 
 The author's reported speedup is not assumed to transfer unchanged to this
