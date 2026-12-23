@@ -198,10 +198,6 @@ function probePacketTiming(
   return packets;
 }
 
-function probePacketDts(filePath: string, selector: string, streamLabel: string): number[] {
-  return probePacketTiming(filePath, selector, streamLabel).map((packet) => packet.dts);
-}
-
 function getPacketPresentationEndTime(
   packets: Array<{ pts: number; duration: number | null }>,
   streamLabel: string,
@@ -243,10 +239,6 @@ describe("packet presentation timing", () => {
     )).toThrow(/missing or invalid audio presentation timing/);
   });
 });
-
-function probeVideoPacketDts(filePath: string): number[] {
-  return probePacketDts(filePath, "v:0", "video");
-}
 
 function summarizeSegmentWork(
   starts: number[],
