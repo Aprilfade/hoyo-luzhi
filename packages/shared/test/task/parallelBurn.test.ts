@@ -131,6 +131,26 @@ describe("analyzeAssWorkload", () => {
     expect(full.charSecPerSec).toBe(1.5);
   });
 
+  it("大量首尾相接的事件不会因扫描线优化产生虚假并发", () => {
+    const lines = ["[Events]", ASS_FORMAT];
+    const eventCount = 2_000;
+    const formatTime = (seconds: number) =>
+      "0:" + String(Math.floor(seconds / 60)).padStart(2, "0") + ":" +
+      String(seconds % 60).padStart(2, "0") + ".00";
+    for (let index = 0; index < eventCount; index += 1) {
+      lines.push(
+        "Dialogue: 0," + formatTime(index) + "," + formatTime(index + 1) + ",Default,,0,0,0,,A",
+      );
+    }
+
+    expect(analyzeAssWorkload(lines.join("\n"))).toEqual({
+      eventCount,
+      avgActive: 1,
+      maxActive: 1,
+      charSecPerSec: 1,
+      characterSeconds: eventCount,
+    });
+  });
   it("活跃并发用扫描线计算：同一时刻先结束后开始，同时开始的事件正确累加", () => {
     // A [0,2]、B [1,3]、C [2,4] 各 1 字符；D [0,4] 1 字符。
     // A 在 t=2 结束、C 在 t=2 开始，二者不算重叠；D 全程存在。
