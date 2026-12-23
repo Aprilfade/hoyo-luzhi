@@ -36,6 +36,8 @@ jobs:
           [void][scriptblock]::Create($matrixScript)
           $helpers = Get-Content -LiteralPath scripts/gpu-telemetry.ps1 -Raw
           [void][scriptblock]::Create($helpers)
+          $timingDiagnostics = Get-Content -LiteralPath scripts/diagnose-video-timing.ps1 -Raw
+          [void][scriptblock]::Create($timingDiagnostics)
           & (Join-Path $PWD "scripts/test-gpu-telemetry.ps1")
 
       - name: Install pnpm
