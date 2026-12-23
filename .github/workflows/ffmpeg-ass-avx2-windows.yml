@@ -29,15 +29,14 @@ jobs:
             git
             make
             python
-            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
             mingw-w64-x86_64-nasm
-            mingw-w64-x86_64-yasm
             mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-libass
             mingw-w64-x86_64-freetype
             mingw-w64-x86_64-fontconfig
             mingw-w64-x86_64-fribidi
-            mingw-w64-x86_64-ttf-dejavu
 
       - name: Checkout project patch and parity test
         uses: actions/checkout@v4
