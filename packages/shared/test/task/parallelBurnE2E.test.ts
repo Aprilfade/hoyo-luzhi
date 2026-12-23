@@ -865,6 +865,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
               phaseTimingSummary: summarizeParallelPhases(samples),
               workerWorkloadCorrelation: summarizeWorkerWorkloadCorrelationForSamples(samples),
               workerLoadBalanceDiagnostics: summarizeWorkerWorkloadBalanceForSamples(samples),
+              workerResourceSummary: summarizeWorkerResourceStats(samples),
               speedupVsSerial: serialMedianMs / medianMs,
               qualityComparison: {
                 reference: "serial iteration 1",
