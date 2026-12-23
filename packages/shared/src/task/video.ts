@@ -890,6 +890,38 @@ export function resolveParallelBurnFilterComplexThreads(
 }
 
 /**
+ * Build the input seek/limit arguments for one parallel-burn worker.
+ *
+ * Every worker starts on a planned keyframe. With `-copyts -start_at_zero`,
+ * FFmpeg's default accurate input seek discards the frame at the seek timestamp
+ * itself. Non-last workers happen to hide this by using `-t` long enough to
+ * include the *next* boundary keyframe, while the last worker has no next
+ * boundary and loses its first frame. Use `-noaccurate_seek` to retain the
+ * start keyframe, and target a fraction of a millisecond after it so fixed
+ * precision `-ss` rounding can never select the previous GOP. This is safe
+ * because planned starts are keyframe timestamps and the target is far shorter
+ * than a frame/keyframe interval.
+ *
+ * The last segment must stay EOF-terminated (no `-t`): container duration may
+ * be shorter than the final frame's PTS + duration, or the segment may have
+ * less than one frame of planned duration left. Non-last segments keep their
+ * existing `-t` boundary so adjacent segments partition the source frames
+ * without duplicates.
+ */
+export function buildParallelBurnWorkerBoundaryArgs(
+  start: number,
+  segmentDuration: number,
+  isLast: boolean,
+): string[] {
+  const args: string[] = [];
+  if (Number.isFinite(start) && start > 0.0005) {
+    args.push("-noaccurate_seek", "-ss", (start + 0.0005).toFixed(6));
+  }
+  if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+  return args;
+}
+
+/**
  * 解析合并探测的 ffprobe JSON，确保缺少关键字段时安全回退。
  */
 export function parseParallelBurnProbeOutput(
@@ -926,6 +958,87 @@ export function parseParallelBurnProbeOutput(
  * 单次 ffprobe 同时读取媒体元数据与关键帧时间戳。
  * 将原本两个独立探测进程合并，减少重复启动与容器扫描。
  */
+/**
+ * 解析独立音频流探测结果。空数组表示素材确实没有音轨，null 表示探测数据无效。
+ */
+export function parseParallelBurnAudioProbeOutput(
+  stdout: string,
+): Ffmpeg.FfprobeData["streams"] | null {
+  try {
+    const parsed = JSON.parse(stdout) as { streams?: Ffmpeg.FfprobeData["streams"] };
+    if (!Array.isArray(parsed.streams)) return null;
+    return parsed.streams.filter((stream) => stream.codec_type === "audio");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 单独探测音频流元数据。关键帧探测必须限定 v:0，因此不能复用其 streams 结果判断音频是否存在。
+ * 如果音频探测失败则让并行路径回退串行，绝不静默生成无音轨文件。
+ */
+function probeParallelBurnAudioStreams(
+  ffprobePath: string,
+  input: string,
+): Promise<Ffmpeg.FfprobeData["streams"] | null> {
+  return new Promise((resolve) => {
+    let stdout = "";
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (result: Ffmpeg.FfprobeData["streams"] | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolve(result);
+    };
+
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn(
+        ffprobePath,
+        [
+          "-v",
+          "error",
+          "-select_streams",
+          "a",
+          "-show_streams",
+          "-show_entries",
+          "stream=codec_type,start_time",
+          "-of",
+          "json",
+          input,
+        ],
+        { windowsHide: true },
+      );
+    } catch {
+      resolve(null);
+      return;
+    }
+
+    timer = setTimeout(() => {
+      try {
+        child.kill("SIGKILL");
+      } catch {
+        // ignore
+      }
+      finish(null);
+    }, 20_000);
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (chunk: string) => {
+      stdout += chunk;
+    });
+    child.stderr?.resume();
+    child.on("error", () => finish(null));
+    child.on("close", (code) => {
+      if (code !== 0) {
+        finish(null);
+        return;
+      }
+      finish(parseParallelBurnAudioProbeOutput(stdout));
+    });
+  });
+}
+
 function probeParallelBurnInput(
   ffprobePath: string,
   input: string,
@@ -1054,18 +1167,19 @@ async function prepareParallelBurn(
 
   // One ffprobe process returns stream/format metadata and keyframe timestamps.
   // ASS loading remains concurrent with probing to minimize preparation latency.
-  const [probeResult, assContent] = await Promise.all([
+  const [probeResult, audioStreams, assContent] = await Promise.all([
     probeParallelBurnInput(ffprobePath, videoAbs),
+    probeParallelBurnAudioStreams(ffprobePath, videoAbs),
     fs.readFile(assAbs, "utf8").catch(() => null),
   ]);
-  if (!probeResult || assContent === null) return null;
+  if (!probeResult || audioStreams === null || assContent === null) return null;
   const { videoMeta, keyframeTimes } = probeResult;
 
   const duration = Number(videoMeta.format?.duration);
   if (!Number.isFinite(duration) || duration < 20) return null;
   const videoStream = videoMeta.streams.find((stream) => stream.codec_type === "video");
   if (!videoStream) return null;
-  const audioStream = videoMeta.streams.find((stream) => stream.codec_type === "audio");
+  const audioStream = audioStreams.find((stream) => stream.codec_type === "audio");
   const startTime = Number(videoStream.start_time ?? 0) || 0;
   const audioStart = Number(audioStream?.start_time ?? 0) || 0;
 
@@ -1189,8 +1303,7 @@ async function prepareParallelBurn(
       "-copyts",
       "-start_at_zero",
     ];
-    if (start > 0.0005) args.push("-ss", start.toFixed(3));
-    if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+    args.push(...buildParallelBurnWorkerBoundaryArgs(start, segmentDuration, isLast));
     // Match the serial experiment: NVDEC decodes, then frames are downloaded
     // for the software subtitles filter (no hwaccel_output_format=cuda).
     if (ffmpegOptions.decode && hardware === "nvenc") args.push("-hwaccel", "cuda");

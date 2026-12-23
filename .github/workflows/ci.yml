@@ -38,6 +38,8 @@ jobs:
           [void][scriptblock]::Create($helpers)
           $timingDiagnostics = Get-Content -LiteralPath scripts/diagnose-video-timing.ps1 -Raw
           [void][scriptblock]::Create($timingDiagnostics)
+          $compatibilityE2E = Get-Content -LiteralPath scripts/run-parallel-burn-e2e.ps1 -Raw
+          [void][scriptblock]::Create($compatibilityE2E)
           & (Join-Path $PWD "scripts/test-gpu-telemetry.ps1")
 
       - name: Install pnpm

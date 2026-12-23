@@ -2,7 +2,7 @@ import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, it, expect } from "vitest";
-import { buildConcatFileList, parseMeta, parseParallelBurnProbeOutput, resolveParallelBurnFilterComplexThreads } from "../../src/task/video.js";
+import { buildConcatFileList, parseMeta, parseParallelBurnProbeOutput, parseParallelBurnAudioProbeOutput, resolveParallelBurnFilterComplexThreads } from "../../src/task/video.js";
 import {
   matchDanmaTimestamp,
   matchPlatform,
@@ -52,6 +52,25 @@ describe("parseParallelBurnProbeOutput", () => {
     expect(parseParallelBurnProbeOutput("{")).toBeNull();
     expect(parseParallelBurnProbeOutput(JSON.stringify({ streams: [], format: {} }))).toBeNull();
     expect(parseParallelBurnProbeOutput(JSON.stringify({ frames: [], format: {} }))).toBeNull();
+  });
+});
+
+describe("parseParallelBurnAudioProbeOutput", () => {
+  it("returns all audio streams from the separate audio-only probe", () => {
+    const streams = parseParallelBurnAudioProbeOutput(JSON.stringify({
+      streams: [
+        { codec_type: "audio", start_time: "0.002000" },
+        { codec_type: "audio", start_time: "1.500000" },
+      ],
+    }));
+    expect(streams?.map((stream) => stream.codec_type)).toEqual(["audio", "audio"]);
+    expect(streams?.map((stream) => stream.start_time)).toEqual(["0.002000", "1.500000"]);
+  });
+
+  it("distinguishes a valid no-audio input from malformed probe output", () => {
+    expect(parseParallelBurnAudioProbeOutput(JSON.stringify({ streams: [] }))).toEqual([]);
+    expect(parseParallelBurnAudioProbeOutput("{")).toBeNull();
+    expect(parseParallelBurnAudioProbeOutput(JSON.stringify({}))).toBeNull();
   });
 });
 
