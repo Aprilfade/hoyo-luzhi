@@ -52,6 +52,24 @@ Even when it passes, it remains a controlled local-evaluation build, not a
 drop-in replacement for the application's bundled FFmpeg: compiler/runtime ABI,
 full feature parity, fonts, and application integration still require validation.
 
+## Application binary compatibility investigation
+
+The private RTX 4060 acceptance bundle records the actual bundled executable as
+`n7.1.1-5-g276bd388f3-20250322` built with the static FFmpeg-Builds
+`win64-gpl-7.1` toolchain profile and a much broader feature set than the
+initial MSYS2 proof build (including x264/x265, SVT-AV1, AMF, NVENC, QSV/VPL,
+and many demuxers/filters). Therefore the MSYS2 artifact is only a patch/build
+proof and must not be installed over the application's bundled FFmpeg.
+
+A second CI job now builds the exact same FFmpeg source commit with the
+FFmpeg-Builds Windows GPL 7.1 cross-toolchain image and reproduces the recorded
+application configure options. It asserts the ASS filter and the application's
+important software/hardware encoders, runs the five-case AVX2/scalar parity
+suite under Wine, and packages a static test build with a feature manifest and
+verified checksums. This is the meaningful candidate for local application
+validation; it remains separate from production until CI and the user's
+real RTX 4060 end-to-end fixture pass.
+
 ## Required before shipping
 
 1. Pass the expanded Windows build with NVENC and ffprobe enabled.
