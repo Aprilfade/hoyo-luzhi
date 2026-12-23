@@ -21,7 +21,9 @@ def run(
     args += [
         "-f", "lavfi",
         "-i", f"color=c=gray:s={width}x{height}:r=30:d=2",
-        "-vf", f"format={pixel_format},ass=filename='{ass_path.as_posix()}'",
+        # Use a path relative to the FFmpeg working directory. MSYS2's /tmp
+        # path is not a native Windows path and libass cannot open it reliably.
+        "-vf", f"format={pixel_format},ass=filename='{ass_path.relative_to(Path.cwd()).as_posix()}'",
         "-frames:v", "60",
         "-f", "framemd5",
         "-",
@@ -80,7 +82,7 @@ def main() -> int:
         ("yuv422p", 1280, 720),  # scalar fallback for asymmetric subsampling
     ]
 
-    with tempfile.TemporaryDirectory(prefix="ass-avx2-parity-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ass-avx2-parity-", dir=Path.cwd()) as tmp:
         root = Path(tmp)
         for pixel_format, width, height in cases:
             ass_path = root / f"dense-{pixel_format}-{width}x{height}.ass"
