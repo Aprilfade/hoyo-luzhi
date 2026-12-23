@@ -482,7 +482,11 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
       ).toBe(sourceMedia.video.frameCount);
       expectCompatibleOutput(sourceMedia, outputMedia, video, output);
     },
-    180_000,
+    // The full media compatibility pass decodes both 15-minute inputs and
+    // scans packet timestamps multiple times; on the RTX 4060 laptop that
+    // validation took longer than the old 180s budget. This is a harness
+    // timeout only: frame/timing assertions and tolerances are unchanged.
+    600_000,
   );
 });
 
