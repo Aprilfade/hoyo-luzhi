@@ -220,11 +220,15 @@ try {
       }
 
       $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+      $reportedFilterComplexThreads = 0
+      if ($null -ne $result.benchmarkTuning.filterComplexThreads) {
+        $reportedFilterComplexThreads = [int]$result.benchmarkTuning.filterComplexThreads
+      }
       if ($null -eq $result.benchmarkTuning -or
           [int]$result.benchmarkTuning.minSegmentDurationSeconds -ne $MinSegmentSeconds -or
           [int]$result.benchmarkTuning.requestedEncoderThreads -ne $EncoderThreads -or
           [bool]$result.benchmarkTuning.hardwareDecode -ne [bool]$HardwareDecode -or
-          [int]($result.benchmarkTuning.filterComplexThreads ?? 0) -ne $FilterComplexThreads) {
+          $reportedFilterComplexThreads -ne $FilterComplexThreads) {
         throw "Benchmark report tuning values do not match the requested harness configuration."
       }
       if ([int]$result.encoder.encoderThreads -ne $EncoderThreads -or
