@@ -69,6 +69,7 @@ if ($threadValues.Count -eq 0) {
 }
 
 $filterThreadValues = @(ConvertTo-ValidatedIntegerMatrix $FilterComplexThreadMatrix 0 32 "FilterComplexThreadMatrix")
+$expectedWorkerLimits = @(ConvertTo-ValidatedIntegerMatrix $WorkerCounts 2 32 "WorkerCounts" | Sort-Object -Unique)
 $segmentValues = @()
 $segmentInput = if ([string]::IsNullOrWhiteSpace($MinSegmentMatrix)) { [string]$MinSegmentSeconds } else { $MinSegmentMatrix }
 $seenSegments = @{}
@@ -136,16 +137,35 @@ foreach ($segmentSeconds in $segmentValues) {
 
   foreach ($reportFile in $reports) {
     $report = Get-Content -LiteralPath $reportFile.FullName -Raw | ConvertFrom-Json
+    $fileContext = [regex]::Match($reportFile.BaseName, "^(normal|dense)-(without-hot|with-hot)-")
+    if (-not $fileContext.Success) {
+      throw "Benchmark report filename does not identify case/run mode: $($reportFile.Name)"
+    }
+    $reportedCase = $fileContext.Groups[1].Value
+    $reportedRunMode = $fileContext.Groups[2].Value
+    if (($Case -ne "both" -and $reportedCase -ne $Case) -or
+        ($IncludeHotProgress -and $reportedRunMode -notin @("without-hot", "with-hot")) -or
+        (-not $IncludeHotProgress -and $reportedRunMode -ne "without-hot")) {
+      throw "Unexpected benchmark case/run mode '$reportedCase/$reportedRunMode': $($reportFile.FullName)"
+    }
+
     $reportedFilterComplexThreads = 0
-    if ($null -ne $report.benchmarkTuning.filterComplexThreads) {
+    if ($null -ne $report.benchmarkTuning -and $null -ne $report.benchmarkTuning.filterComplexThreads) {
       $reportedFilterComplexThreads = [int]$report.benchmarkTuning.filterComplexThreads
     }
+    $reportedWorkers = @($report.workerLimits | ForEach-Object { [int]$_ } | Sort-Object)
+    $expectedWorkers = @($expectedWorkerLimits | Sort-Object)
     if ($null -eq $report.benchmarkTuning -or
+        [int]$report.schemaVersion -lt 10 -or
         [int]$report.benchmarkTuning.requestedEncoderThreads -ne $threads -or
         [int]$report.encoder.encoderThreads -ne $threads -or
         [int]$report.benchmarkTuning.minSegmentDurationSeconds -ne $segmentSeconds -or
-        $reportedFilterComplexThreads -ne $filterThreads) {
-      throw "Benchmark report tuning mismatch for minSegmentSeconds=${segmentSeconds} / encoderThreads=${threads}: $($reportFile.FullName)"
+        [bool]$report.benchmarkTuning.hardwareDecode -ne [bool]$HardwareDecode -or
+        $reportedFilterComplexThreads -ne $filterThreads -or
+        [bool]$report.hotProgress -ne ($reportedRunMode -eq "with-hot") -or
+        [int]$report.measuredRunsPerPath -ne 3 -or
+        ($reportedWorkers -join ",") -ne ($expectedWorkers -join ",")) {
+      throw "Benchmark report tuning/context mismatch for case=$reportedCase / runMode=$reportedRunMode / minSegmentSeconds=$segmentSeconds / encoderThreads=$threads / filterThreads=${filterThreads}: $($reportFile.FullName)"
     }
 
     foreach ($strategyName in @("parallel", "workloadBalanced")) {
@@ -153,8 +173,15 @@ foreach ($segmentSeconds in $segmentValues) {
       if ($null -eq $strategy) {
         throw "Report is missing strategy '$strategyName': $($reportFile.FullName)"
       }
+      $reportedWorkerNames = @($strategy.PSObject.Properties.Name | ForEach-Object { [int]$_ } | Sort-Object)
+      if (($reportedWorkerNames -join ",") -ne ($expectedWorkers -join ",")) {
+        throw "Strategy '$strategyName' worker matrix does not match requested WorkerCounts in $($reportFile.FullName)"
+      }
       foreach ($worker in $strategy.PSObject.Properties) {
         $samples = @($worker.Value.samples)
+        if ($samples.Count -ne 3) {
+          throw "Expected exactly 3 measured samples for strategy '$strategyName', worker '$($worker.Name)': $($reportFile.FullName)"
+        }
         $firstSample = if ($samples.Count -gt 0) { $samples[0] } else { $null }
         $telemetry = $worker.Value.runTelemetryStats
         $actualWorkerCount = $null
@@ -184,8 +211,8 @@ foreach ($segmentSeconds in $segmentValues) {
           filterComplexThreads = $filterThreads
           parallelWorkerThreads = $parallelWorkerThreads
           minSegmentSeconds = $segmentSeconds
-          case = $report.benchmarkContext.case
-          runMode = $report.benchmarkContext.runMode
+          case = $reportedCase
+          runMode = $reportedRunMode
           strategy = $strategyName
           workerLimit = [int]$worker.Name
           actualWorkerCount = $actualWorkerCount
