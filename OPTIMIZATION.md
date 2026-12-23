@@ -565,3 +565,14 @@ ASS Dialogue 负载分析会对每条弹幕文本统计可见字符数。此前�
 - 必须同时检查实际 Worker 数、SSIM、输出帧数/时长、输出体积及 GPU 遥测可靠性。
 - 只有在同一配置至少 3 次有效样本且两种策略具有可比 Worker 数时，才比较 Uniform 与 Workload。
 - 云端 CI 只验证 PowerShell 语法及项目测试，不具备目标 RTX 4060 Laptop GPU；性能结论必须来自本机真实报告。
+
+### P0 补充：全片 ASS 负载扫描减少对象分配
+
+全片 `analyzeAssWorkloadFromEvents` 是并行调度准备阶段的实际调用路径。此前它为每条有效 Dialogue 分配两个 `{ time, delta }` 扫描线对象，再对 2N 个对象排序。现改为分别收集开始/结束时间的数字数组，各自数值排序后用双指针合并：
+
+- 每条 Dialogue 不再创建两个临时扫描线对象，改为向两个 number 数组各写入一个时间戳。
+- 相同时间戳仍优先处理结束时间，再处理开始时间，保持半开区间语义；首尾相接的弹幕不会被误算为并发。
+- eventCount、activeSeconds、characterSeconds 与最终负载统计保持不变。
+- 新增 2,000 条首尾相接 Dialogue 的回归压力测试；既有重叠、同时开始、裁剪边界和固定窗口 parity 测试继续覆盖统计语义。
+
+这是针对调度准备 CPU/内存分配的实际代码优化，不改变生产分片策略或 FFmpeg 参数。对象分配减少不等于已经证明端到端更快；合并后应在同一 RTX 4060 Laptop、同一真实 ASS 上运行 `benchmark:ass-workload` 与 GPU E2E 基准，对照启动准备耗时、ASS 分析耗时、RSS、worker-batch 和端到端中位数。
