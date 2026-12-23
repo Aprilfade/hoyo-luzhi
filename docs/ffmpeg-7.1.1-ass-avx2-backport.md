@@ -70,6 +70,39 @@ verified checksums. This is the meaningful candidate for local application
 validation; it remains separate from production until CI and the user's
 real RTX 4060 end-to-end fixture pass.
 
+## CUDA compositor backport
+
+The author's 9.1 patch contains two distinct optimizations: the CPU AVX2 mask
+blend and a CUDA NV12 compositor. The AVX2 portion is already isolated in
+`7.1.1-ass-avx2.patch`. A second, separate backport now lives in
+`7.1.1-ass-cuda-backport.patch`: it carries the CUDA kernel/PTX and adapts
+`vf_subtitles.c` to FFmpeg 7.1.1's older filter-format and draw-init APIs.
+It deliberately exposes `cuda=1` on both `ass=` and `subtitles=`.
+That second option is essential because the application's parallel burn graph
+currently uses `subtitles=`, not `ass=`.
+
+The CUDA filter only accepts even-sized 8-bit NV12 CUDA hardware frames. It
+still asks libass to render glyph masks on the CPU, packs those masks, then
+composites on the GPU and emits a new CUDA frame. It therefore needs NVDEC
+hardware frames (`-hwaccel cuda -hwaccel_output_format cuda`) and a
+compatible NVENC output path. Merely setting `-hwaccel cuda` is not
+enough: the application's existing path downloads decoded frames to system
+memory for the software subtitles filter.
+
+A benchmark-only `parallelBurnCudaAss` opt-in now exercises this exact
+path. It refuses unsupported pixel formats, odd dimensions, non-NVENC encoders,
+and the hot-progress overlay path rather than silently changing their behavior.
+The Windows runner accepts `-CudaAss` and preflights the CUDA subtitles
+option, CUDA hwaccel, and H.264 NVENC before starting the real RTX 4060 E2E.
+The option remains off by default; no normal user task is switched to CUDA.
+
+The static Windows CI job now applies both patches and builds against the
+application's pinned FFmpeg 7.1.1 source using the FFmpeg-Builds win64-gpl-7.1
+toolchain profile. It must prove that both filter help pages expose `cuda`,
+the expected software/hardware encoders remain present, and CPU AVX2/scalar
+output stays frame-identical. CI cannot validate CUDA execution without an
+NVIDIA GPU; that final check must run on the RTX 4060 laptop.
+
 ## Required before shipping
 
 1. Pass the expanded Windows build with NVENC and ffprobe enabled.
