@@ -52,8 +52,14 @@ jobs:
       - name: Apply backport patch
         run: |
           cd ffmpeg-src
-          git apply --check ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
-          git apply ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git config --show-origin --get core.autocrlf || true
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('libavfilter/drawutils.c').read_bytes()
+          print(f'drawutils.c bytes={len(p)} CRLF={p.count(bytes([13,10]))} LF={p.count(bytes([10]))}')
+          PY
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
           git diff --check
 
       - name: Configure and compile Windows FFmpeg
