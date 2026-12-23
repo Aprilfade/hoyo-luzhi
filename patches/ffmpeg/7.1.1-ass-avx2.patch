@@ -11,9 +11,7 @@ diff --git a/libavfilter/drawutils.c b/libavfilter/drawutils.c
  #include "libavutil/avutil.h"
  #include "libavutil/csp.h"
  #include "libavutil/intreadwrite.h"
-@@ -508,3 +510,51 @@
- }
- 
+@@ -509,0 +512,48 @@
 +#if ARCH_X86_64 && HAVE_AVX2 && (defined(__GNUC__) || defined(__clang__))
 +#include <immintrin.h>
 +#define DRAW_MASK_AVX2 1
