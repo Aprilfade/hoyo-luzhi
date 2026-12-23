@@ -18,8 +18,7 @@ param(
 
   [switch]$HardwareDecode,
 
-  [ValidateRange(0, 32)]
-  [int]$FilterComplexThreads = 0,
+  [string]$FilterComplexThreadMatrix = "0,1,2,4",
 
   [string]$MinSegmentMatrix = "",
 
@@ -69,6 +68,7 @@ if ($threadValues.Count -eq 0) {
   throw "EncoderThreadMatrix must contain at least one encoder thread value."
 }
 
+$filterThreadValues = @(ConvertTo-ValidatedIntegerMatrix $FilterComplexThreadMatrix 0 32 "FilterComplexThreadMatrix")
 $segmentValues = @()
 $segmentInput = if ([string]::IsNullOrWhiteSpace($MinSegmentMatrix)) { [string]$MinSegmentSeconds } else { $MinSegmentMatrix }
 $seenSegments = @{}
@@ -97,8 +97,12 @@ foreach ($segmentSeconds in $segmentValues) {
     $threadDirectory = Join-Path $segmentDirectory ("threads-{0}" -f $threads)
     New-Item -ItemType Directory -Force -Path $threadDirectory | Out-Null
 
-    Write-Host ""
-    Write-Host "=== Segment duration: $segmentSeconds seconds / encoder threads: $threads ==="
+    foreach ($filterThreads in $filterThreadValues) {
+      $filterDirectory = Join-Path $threadDirectory ("filter-threads-{0}" -f $filterThreads)
+      New-Item -ItemType Directory -Force -Path $filterDirectory | Out-Null
+
+      Write-Host ""
+      Write-Host "=== Segment duration: $segmentSeconds seconds / encoder threads: $threads / filter threads: $filterThreads ==="
   $benchmarkArguments = @{
     FixtureRoot = $FixtureRoot
     FfmpegPath = $FfmpegPath
@@ -108,8 +112,8 @@ foreach ($segmentSeconds in $segmentValues) {
     MinSegmentSeconds = $segmentSeconds
     EncoderThreads = $threads
     HardwareDecode = [bool]$HardwareDecode
-    FilterComplexThreads = $FilterComplexThreads
-    ReportDirectory = $threadDirectory
+    FilterComplexThreads = $filterThreads
+    ReportDirectory = $filterDirectory
     TelemetryIntervalMs = $TelemetryIntervalMs
   }
   if ($IncludeHotProgress) {
@@ -122,12 +126,12 @@ foreach ($segmentSeconds in $segmentValues) {
   # do not use it as the success signal for a PowerShell script invocation.
   & $benchmarkScript @benchmarkArguments
 
-  $reports = @(Get-ChildItem -LiteralPath $threadDirectory -Filter "*.json" -File)
+  $reports = @(Get-ChildItem -LiteralPath $filterDirectory -Filter "*.json" -File)
   $expectedCases = if ($Case -eq "both") { 2 } else { 1 }
   $expectedRunModes = if ($IncludeHotProgress) { 2 } else { 1 }
   $expectedReportCount = $expectedCases * $expectedRunModes
   if ($reports.Count -ne $expectedReportCount) {
-    throw "Expected $expectedReportCount benchmark reports for minSegmentSeconds=$segmentSeconds / encoderThreads=$threads, found $($reports.Count)."
+    throw "Expected $expectedReportCount benchmark reports for minSegmentSeconds=$segmentSeconds / encoderThreads=$threads, found $($reports.Count) in filterComplexThreads=$filterThreads."
   }
 
   foreach ($reportFile in $reports) {
@@ -140,7 +144,7 @@ foreach ($segmentSeconds in $segmentValues) {
         [int]$report.benchmarkTuning.requestedEncoderThreads -ne $threads -or
         [int]$report.encoder.encoderThreads -ne $threads -or
         [int]$report.benchmarkTuning.minSegmentDurationSeconds -ne $segmentSeconds -or
-        $reportedFilterComplexThreads -ne $FilterComplexThreads) {
+        $reportedFilterComplexThreads -ne $filterThreads) {
       throw "Benchmark report tuning mismatch for minSegmentSeconds=${segmentSeconds} / encoderThreads=${threads}: $($reportFile.FullName)"
     }
 
@@ -177,7 +181,7 @@ foreach ($segmentSeconds in $segmentValues) {
         $summaryRows += [pscustomobject]@{
           requestedEncoderThreads = $threads
           hardwareDecode = [bool]$HardwareDecode
-          filterComplexThreads = $FilterComplexThreads
+          filterComplexThreads = $filterThreads
           parallelWorkerThreads = $parallelWorkerThreads
           minSegmentSeconds = $segmentSeconds
           case = $report.benchmarkContext.case
@@ -211,21 +215,22 @@ foreach ($segmentSeconds in $segmentValues) {
       }
     }
   }
+    }
   }
 }
 
 if ($summaryRows.Count -eq 0) {
-  throw "The segment × encoder thread matrix completed without any comparable worker results."
+  throw "The segment × encoder × filter thread matrix completed without any comparable worker results."
 }
 
-$summaryJson = Join-Path $ReportDirectory "segment-thread-matrix-summary.json"
-$summaryCsv = Join-Path $ReportDirectory "segment-thread-matrix-summary.csv"
+$summaryJson = Join-Path $ReportDirectory "segment-filter-thread-matrix-summary.json"
+$summaryCsv = Join-Path $ReportDirectory "segment-filter-thread-matrix-summary.csv"
 $summaryArray = @($summaryRows)
 ConvertTo-Json -InputObject $summaryArray -Depth 8 | Set-Content -LiteralPath $summaryJson -Encoding UTF8
 $summaryRows | Export-Csv -LiteralPath $summaryCsv -NoTypeInformation -Encoding UTF8
 
 Write-Host ""
-Write-Host "Segment × encoder thread matrix completed."
+Write-Host "Segment × encoder × filter thread matrix completed."
 Write-Host "Summary JSON: $summaryJson"
 Write-Host "Summary CSV: $summaryCsv"
 $summaryRows |

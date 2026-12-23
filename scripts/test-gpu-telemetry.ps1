@@ -7,6 +7,17 @@ function Assert-Equal($Actual, $Expected, [string]$Message) {
   }
 }
 
+$filterMatrix = @(ConvertTo-ValidatedIntegerMatrix "0, 1,2,4" 0 32 "FilterComplexThreadMatrix")
+Assert-Equal ($filterMatrix -join ",") "0,1,2,4" "Filter thread matrix parsing accepts zero/default and explicit values"
+$singleFilterMatrix = @(ConvertTo-ValidatedIntegerMatrix "0" 0 32 "FilterComplexThreadMatrix")
+Assert-Equal ($singleFilterMatrix -join ",") "0" "Filter thread matrix accepts a single default value"
+foreach ($invalidMatrix in @("", "33", "-1", "1.5", "1,1", "0,abc")) {
+  $matrixRejected = $false
+  try { [void](ConvertTo-ValidatedIntegerMatrix $invalidMatrix 0 32 "FilterComplexThreadMatrix") } catch { $matrixRejected = $true }
+  Assert-Equal $matrixRejected $true "Invalid filter thread matrix '$invalidMatrix' must be rejected"
+}
+
+
 $phaseSummary = Get-BenchmarkPhaseTimingSummary ([pscustomobject]@{
   phaseTimingSummary = @{
     "worker-batch" = @{ medianMs = 1250 }
