@@ -890,6 +890,38 @@ export function resolveParallelBurnFilterComplexThreads(
 }
 
 /**
+ * Build the input seek/limit arguments for one parallel-burn worker.
+ *
+ * Every worker starts on a planned keyframe. With `-copyts -start_at_zero`,
+ * FFmpeg's default accurate input seek discards the frame at the seek timestamp
+ * itself. Non-last workers happen to hide this by using `-t` long enough to
+ * include the *next* boundary keyframe, while the last worker has no next
+ * boundary and loses its first frame. Use `-noaccurate_seek` to retain the
+ * start keyframe, and target a fraction of a millisecond after it so fixed
+ * precision `-ss` rounding can never select the previous GOP. This is safe
+ * because planned starts are keyframe timestamps and the target is far shorter
+ * than a frame/keyframe interval.
+ *
+ * The last segment must stay EOF-terminated (no `-t`): container duration may
+ * be shorter than the final frame's PTS + duration, or the segment may have
+ * less than one frame of planned duration left. Non-last segments keep their
+ * existing `-t` boundary so adjacent segments partition the source frames
+ * without duplicates.
+ */
+export function buildParallelBurnWorkerBoundaryArgs(
+  start: number,
+  segmentDuration: number,
+  isLast: boolean,
+): string[] {
+  const args: string[] = [];
+  if (Number.isFinite(start) && start > 0.0005) {
+    args.push("-noaccurate_seek", "-ss", (start + 0.0005).toFixed(6));
+  }
+  if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+  return args;
+}
+
+/**
  * 解析合并探测的 ffprobe JSON，确保缺少关键字段时安全回退。
  */
 export function parseParallelBurnProbeOutput(
@@ -1271,8 +1303,7 @@ async function prepareParallelBurn(
       "-copyts",
       "-start_at_zero",
     ];
-    if (start > 0.0005) args.push("-ss", start.toFixed(3));
-    if (!isLast) args.push("-t", segmentDuration.toFixed(3));
+    args.push(...buildParallelBurnWorkerBoundaryArgs(start, segmentDuration, isLast));
     // Match the serial experiment: NVDEC decodes, then frames are downloaded
     // for the software subtitles filter (no hwaccel_output_format=cuda).
     if (ffmpegOptions.decode && hardware === "nvenc") args.push("-hwaccel", "cuda");
