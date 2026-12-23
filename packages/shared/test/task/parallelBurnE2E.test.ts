@@ -32,6 +32,7 @@ const enabled = process.env.BILI_E2E === "1";
 const video = process.env.BILI_E2E_VIDEO ?? "";
 const ass = process.env.BILI_E2E_ASS ?? "";
 const hot = process.env.BILI_E2E_HOT || undefined;
+const cudaAss = process.env.BILI_E2E_CUDA_ASS === "1";
 const output = process.env.BILI_E2E_OUTPUT ?? "";
 const ffmpegPath = process.env.BILI_E2E_FFMPEG ?? "";
 const ffprobePath = process.env.BILI_E2E_FFPROBE ?? "";
@@ -453,6 +454,7 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
           removeOrigin: false,
           override: true,
           autoRun: true,
+          parallelBurnCudaAss: cudaAss,
         },
         {
           encoder: "h264_nvenc",
@@ -464,7 +466,7 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
         },
       );
       // eslint-disable-next-line no-console
-      console.log("E2E task class:", task.constructor.name, "id:", task.taskId);
+      console.log("E2E task class:", task.constructor.name, "id:", task.taskId, "CUDA ASS:", cudaAss);
       expect(task).toBeInstanceOf(ParallelFFmpegTask);
       const progress: number[] = [];
       task.on("task-progress", () => progress.push(task.progress));
