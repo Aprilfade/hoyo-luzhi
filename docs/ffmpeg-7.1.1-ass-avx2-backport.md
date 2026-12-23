@@ -86,7 +86,7 @@ It deliberately exposes `cuda=1` on both `ass=` and `subtitles=`.
 That second option is essential because the application's parallel burn graph
 currently uses `subtitles=`, not `ass=`.
 
-The CUDA filter only accepts even-sized 8-bit NV12 CUDA hardware frames. It
+The Windows builds pin `nv-codec-headers` to `n12.2.72.0` rather than using a newer NVENC API that may require a newer display driver than the bundled FFmpeg 7.1.1 baseline. The CUDA filter only accepts even-sized 8-bit NV12 CUDA hardware frames. It
 still asks libass to render glyph masks on the CPU, packs those masks, then
 composites on the GPU and emits a new CUDA frame. It therefore needs NVDEC
 hardware frames (`-hwaccel cuda -hwaccel_output_format cuda`) and a
