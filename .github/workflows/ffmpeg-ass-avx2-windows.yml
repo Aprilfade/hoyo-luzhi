@@ -133,6 +133,9 @@ jobs:
           export PATH="/mingw64/bin:$PATH"
           python ../project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg.exe
   windows-static-btb-build-and-parity:
+    env:
+      HOME: ${{ github.workspace }}/.wine-home
+      WINEPREFIX: ${{ github.workspace }}/.wine-home/.wine-prefix
     name: Build static Windows FFmpeg with matching app profile and test parity
     runs-on: ubuntu-latest
     container:
@@ -193,6 +196,8 @@ jobs:
 
       - name: Verify feature parity and ASS AVX2/scalar output
         run: |
+          mkdir -p "$HOME" "$WINEPREFIX"
+          chmod 700 "$HOME" "$WINEPREFIX"
           export HOME="$GITHUB_WORKSPACE/.wine-home"
           mkdir -p "$HOME"
           chmod 700 "$HOME"
@@ -215,6 +220,8 @@ jobs:
 
       - name: Package static app-compatible test build
         run: |
+          mkdir -p "$HOME" "$WINEPREFIX"
+          chmod 700 "$HOME" "$WINEPREFIX"
           mkdir -p static-ffmpeg-artifact
           cp prefix/bin/ffmpeg.exe prefix/bin/ffprobe.exe static-ffmpeg-artifact/
           wine prefix/bin/ffmpeg.exe -version > static-ffmpeg-artifact/BUILD-INFO.txt
