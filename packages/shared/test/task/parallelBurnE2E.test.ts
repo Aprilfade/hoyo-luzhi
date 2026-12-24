@@ -430,8 +430,9 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
   it(
     "dense 弹幕应走 ParallelFFmpegTask 并产出可播放 MP4",
     async () => {
-      const tempRoot = path.join(os.tmpdir(), "bililive-e2e-temp");
-      await fs.promises.mkdir(tempRoot, { recursive: true });
+      // A fixed temp directory reused stale config.json across modes (and thus
+      // silently kept an earlier FFmpeg path). Use a fresh unique root per run.
+      const tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "bililive-e2e-temp-"));
       appConfig.init(path.join(tempRoot, "config.json"), {
         ...APP_DEFAULT_CONFIG,
         customExecPath: true,

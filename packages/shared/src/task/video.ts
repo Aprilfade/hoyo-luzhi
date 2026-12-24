@@ -1297,7 +1297,17 @@ async function prepareParallelBurn(
   const filterComplexThreads = resolveParallelBurnFilterComplexThreads(
     options.parallelBurnFilterComplexThreads,
   );
-  const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}${useCudaAss ? ":cuda=1" : ""}`;
+  const useNvdec = useCudaAss || (ffmpegOptions.decode && hardware === "nvenc");
+  // FFmpeg 7.1.1 defaults NVDEC to 16 decoder threads (33 decode surfaces),
+  // which exceeds the 32-surface limit and makes cuvidCreateDecoder fail.
+  // Cap the input decoder threads; the output `-threads` below only controls
+  // the encoder and must not be relied on for NVDEC.
+  const NVDEC_DECODER_THREADS = 4;
+  const subtitleInput = useCudaAss
+    ? `[0:v]subtitles=${escaped(assAbs)}:cuda=1`
+    : useNvdec
+      ? `[0:v]hwdownload,format=nv12,format=yuv420p,subtitles=${escaped(assAbs)}`
+      : `[0:v]subtitles=${escaped(assAbs)}`;
   const workers: ParallelBurnLaunchPlan["workers"] = [];
 
   for (let i = 0; i < workerCount; i++) {
@@ -1317,12 +1327,17 @@ async function prepareParallelBurn(
       "-start_at_zero",
     ];
     args.push(...buildParallelBurnWorkerBoundaryArgs(start, segmentDuration, isLast));
-    if (useCudaAss) {
-      // The experimental ASS CUDA compositor requires NV12 CUDA hardware frames.
-      args.push("-hwaccel", "cuda", "-hwaccel_output_format", "cuda");
-    } else if (ffmpegOptions.decode && hardware === "nvenc") {
-      // Existing path: NVDEC decodes, then software subtitles receives system-memory frames.
-      args.push("-hwaccel", "cuda");
+    if (useNvdec) {
+      // Keep decoded frames on CUDA for explicit download (or direct CUDA ASS)
+      // so a silent software-decode fallback cannot masquerade as NVDEC.
+      args.push(
+        "-hwaccel",
+        "cuda",
+        "-hwaccel_output_format",
+        "cuda",
+        "-threads",
+        String(NVDEC_DECODER_THREADS),
+      );
     }
     args.push("-i", videoAbs);
     if (hotAbs) args.push("-i", hotAbs);
