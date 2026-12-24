@@ -193,6 +193,10 @@ jobs:
 
       - name: Verify feature parity and ASS AVX2/scalar output
         run: |
+          export HOME="$GITHUB_WORKSPACE/.wine-home"
+          mkdir -p "$HOME"
+          chmod 700 "$HOME"
+          export WINEPREFIX="$HOME/.wine-prefix"
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]'
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -F 'hwupload_cuda'
           wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -hwaccels | grep -F 'cuda'
