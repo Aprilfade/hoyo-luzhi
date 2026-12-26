@@ -56,4 +56,4 @@ client.connect();
 
 # 协议
 
-GPLV3
+MIT

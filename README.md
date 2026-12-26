@@ -2,11 +2,11 @@
 
 > **个人云端开发副本说明**
 >
-> 本仓库是 `Aprilfade/biliLive-tools`（public），基于上游 [`renmu123/biliLive-tools`](https://github.com/renmu123/biliLive-tools) 的 `master`（快照 `6ad6f6c`，GPL-3.0-only）建立，用于持续开发“弹幕压制并行化”等改进，并配置为可全程在云端开发。
+> 本仓库是 `Aprilfade/hoyo-luzhi`，基于上游 [`renmu123/biliLive-tools`](https://github.com/renmu123/biliLive-tools) 的 `master`（快照 `6ad6f6c`，GPL-3.0-only）建立，用于持续开发“弹幕压制并行化”等改进，并配置为可全程在云端开发。
 > 当前进度、实测数据与已知限制见 [OPTIMIZATION.md](./OPTIMIZATION.md)；云端开发 / ChatGPT / Codespaces 工作流见 [CLOUD_DEV.md](./CLOUD_DEV.md)。
-> 上游版权与 GPL-3.0-only 许可证保持不变；本副本不是上游官方发布，也未向 B 站或用户收集任何数据。
+> 经相关权利人授权，本副本的项目代码采用 [MIT 许可证](./LICENSE)。上游版权与许可保持不变。本副本并非上游官方发布。详见[第三方许可说明](./THIRD_PARTY_NOTICES.md)。
 
-![Downloads](https://img.shields.io/github/downloads/renmu123/biliLive-tools/total)
+![上游下载量](https://img.shields.io/github/downloads/renmu123/biliLive-tools/total)
 
 这是一个直播的一站式工具，支持弹幕转换与视频压制并上传至B站，支持斗鱼、虎牙、B站、抖音、小红书、TikTok直播录制，支持[B站录播姬](https://github.com/BililiveRecorder)、[blrec](https://github.com/acgnhiki/blrec)、[DDTV](https://github.com/CHKZL/DDTV)、[oneliverec](https://www.oneliverec.cc/zh-cn/)的webhook。
 如果你是录播man正在寻找xml弹幕转换、弹幕压制、webhook上传工具，如果你是切片man正在寻找下载录播视频工具，如果你厌倦了b站的多p上传，你可以来试试本软件。  
@@ -42,7 +42,7 @@
 
 # 安装
 
-客户端可直接在 [release](https://github.com/renmu123/biliLive-tools/releases) 或 [夸克网盘](https://pan.quark.cn/s/6da253a1ecb8) 中下载，更多内容见[文档](https://docs.irenmu.com/guide/installation.html)
+上游客户端可直接在 [release](https://github.com/renmu123/biliLive-tools/releases) 或 [夸克网盘](https://pan.quark.cn/s/6da253a1ecb8) 中下载，更多内容见[文档](https://docs.irenmu.com/guide/installation.html)
 
 # 交流地址
 
@@ -74,7 +74,7 @@
 
 # License
 
-GPLv3
+[MIT](./LICENSE)
 
 # 参考资料 & 鸣谢
 

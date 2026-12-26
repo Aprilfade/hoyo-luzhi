@@ -94,7 +94,7 @@ export default defineConfig({
     socialLinks: [{ icon: "github", link: "https://github.com/renmu123/biliLive-tools" }],
 
     footer: {
-      message: "Released under the GPLv3 License.",
+      message: "Released under the MIT License.",
       copyright: "Copyright © 2024-present renmu123",
     },
 

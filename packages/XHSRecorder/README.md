@@ -66,4 +66,4 @@ const { id } = await provider.resolveChannelInfoFromURL(url);
 
 # 协议
 
-LGPL
+MIT

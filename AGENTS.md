@@ -4,7 +4,7 @@
 
 ## 本仓库（个人云端开发副本）
 
-- 这是 `renmu123/biliLive-tools` 的下游个人开发副本，许可证 GPL-3.0-only，请保留上游署名与许可证。
+- 这是 `renmu123/biliLive-tools` 的下游个人开发副本，经授权采用 MIT 许可证，请保留上游署名与独立第三方许可声明。
 - 云端开发说明见 `CLOUD_DEV.md`；当前优化进度/实测数据/限制见 `OPTIMIZATION.md`。
 - 不提交任何 cookie、access token、个人 `appConfig.json`、`cookies.json`、录制素材或本地日志；密钥只放 GitHub Secrets。
 - 托管 CI（`.github/workflows/ci.yml`）运行共享包类型检查与测试；没有 GPU 的云端环境不要声称已完成 NVENC 真实性能验证。

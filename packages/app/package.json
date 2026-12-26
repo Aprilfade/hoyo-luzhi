@@ -4,11 +4,11 @@
   "description": "B站直播录制处理工具",
   "main": "./out/main/index.js",
   "author": "renmu123",
-  "license": "GPL-3.0",
-  "homepage": "https://github.com/renmu123/biliLive-tools",
+  "license": "MIT",
+  "homepage": "https://github.com/Aprilfade/hoyo-luzhi",
   "repository": {
     "type": "git",
-    "url": "https://github.com/renmu123/biliLive-tools",
+    "url": "https://github.com/Aprilfade/hoyo-luzhi",
     "directory": "packages/app"
   },
   "type": "module",

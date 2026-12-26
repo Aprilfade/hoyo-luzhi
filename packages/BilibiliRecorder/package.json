@@ -36,11 +36,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/renmu123/biliLive-tools",
+    "url": "https://github.com/Aprilfade/hoyo-luzhi",
     "directory": "packages/BilibiliRecorder"
   },
   "author": "renmu123",
-  "license": "LGPL",
+  "license": "MIT",
   "dependencies": {
     "@bililive-tools/manager": "workspace:^",
     "blive-message-listener": "0.5.6-beta.1",

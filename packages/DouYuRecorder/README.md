@@ -134,4 +134,4 @@ const { id } = await provider.resolveChannelInfoFromURL(url);
 
 # 协议
 
-与原项目保存一致为 LGPL
+MIT

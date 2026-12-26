@@ -35,11 +35,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/renmu123/biliLive-tools",
+    "url": "https://github.com/Aprilfade/hoyo-luzhi",
     "directory": "packages/DouYinDanma"
   },
   "author": "renmu123",
-  "license": "GPLV3",
+  "license": "MIT",
   "dependencies": {
     "protobufjs": "^7.4.0",
     "tiny-typed-emitter": "^2.1.0",

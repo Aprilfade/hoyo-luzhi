@@ -3,8 +3,8 @@
   "version": "4.3.0",
   "description": "B站直播录制处理工具",
   "author": "renmu123",
-  "license": "GPL-3.0-only",
-  "homepage": "https://github.com/renmu123/biliLive-tools",
+  "license": "MIT",
+  "homepage": "https://github.com/Aprilfade/hoyo-luzhi",
   "type": "module",
   "scripts": {
     "dev": "chcp 65001 && pnpm run --filter biliLive-tools dev",

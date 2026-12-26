@@ -35,11 +35,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/renmu123/biliLive-tools",
+    "url": "https://github.com/Aprilfade/hoyo-luzhi",
     "directory": "packages/TikTokRecorder"
   },
   "author": "renmu123",
-  "license": "LGPL",
+  "license": "MIT",
   "dependencies": {
     "@bililive-tools/manager": "workspace:^",
     "@bililive-tools/stream-get": "workspace:*",
