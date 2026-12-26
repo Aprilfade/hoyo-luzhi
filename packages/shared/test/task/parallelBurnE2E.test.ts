@@ -59,6 +59,7 @@ const benchmarkEncoderThreads =
     ? configuredEncoderThreads
     : 6;
 const benchmarkHardwareDecode = process.env.BILI_E2E_HARDWARE_DECODE === "1";
+const parallelHardwareDecode = cudaAss || benchmarkHardwareDecode;
 const configuredFilterComplexThreads = Number(process.env.BILI_E2E_FILTER_COMPLEX_THREADS ?? "0");
 const benchmarkFilterComplexThreads =
   Number.isInteger(configuredFilterComplexThreads) &&
@@ -1043,11 +1044,13 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         videoBytes: (await fs.promises.stat(video)).size,
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
-        encoder: baseOptions,
+        encoder: { ...baseOptions, decode: parallelHardwareDecode },
         benchmarkTuning: {
           minSegmentDurationSeconds: benchmarkMinSegmentSeconds,
           requestedEncoderThreads: benchmarkEncoderThreads,
-          hardwareDecode: benchmarkHardwareDecode,
+          hardwareDecode: parallelHardwareDecode,
+          serialHardwareDecodeRequested: benchmarkHardwareDecode,
+          cudaAss,
           filterComplexThreads: benchmarkFilterComplexThreads > 0 ? benchmarkFilterComplexThreads : null,
           collectWorkerResourceStats: true,
           note: "Benchmark-only overrides; production defaults and automatic strategy are unchanged.",

@@ -1298,6 +1298,8 @@ async function prepareParallelBurn(
     options.parallelBurnFilterComplexThreads,
   );
   const useNvdec = useCudaAss || (ffmpegOptions.decode && hardware === "nvenc");
+  // Only 8-bit 4:2:0 inputs have the NV12 surface expected by this download.
+  const downloadNv12 = useNvdec && !useCudaAss && videoStream.pix_fmt === "yuv420p";
   // FFmpeg 7.1.1 defaults NVDEC to 16 decoder threads (33 decode surfaces),
   // which exceeds the 32-surface limit and makes cuvidCreateDecoder fail.
   // Cap the input decoder threads; the output `-threads` below only controls
@@ -1305,7 +1307,7 @@ async function prepareParallelBurn(
   const NVDEC_DECODER_THREADS = 4;
   const subtitleInput = useCudaAss
     ? `[0:v]subtitles=${escaped(assAbs)}:cuda=1`
-    : useNvdec
+    : downloadNv12
       ? `[0:v]hwdownload,format=nv12,format=yuv420p,subtitles=${escaped(assAbs)}`
       : `[0:v]subtitles=${escaped(assAbs)}`;
   const workers: ParallelBurnLaunchPlan["workers"] = [];
@@ -1328,16 +1330,9 @@ async function prepareParallelBurn(
     ];
     args.push(...buildParallelBurnWorkerBoundaryArgs(start, segmentDuration, isLast));
     if (useNvdec) {
-      // Keep decoded frames on CUDA for explicit download (or direct CUDA ASS)
-      // so a silent software-decode fallback cannot masquerade as NVDEC.
-      args.push(
-        "-hwaccel",
-        "cuda",
-        "-hwaccel_output_format",
-        "cuda",
-        "-threads",
-        String(NVDEC_DECODER_THREADS),
-      );
+      args.push("-hwaccel", "cuda");
+      if (useCudaAss || downloadNv12) args.push("-hwaccel_output_format", "cuda");
+      args.push("-threads", String(NVDEC_DECODER_THREADS));
     }
     args.push("-i", videoAbs);
     if (hotAbs) args.push("-i", hotAbs);

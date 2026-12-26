@@ -155,7 +155,7 @@ try {
 
   Write-Host "Running one compatibility E2E only; performance benchmark remains disabled."
   Write-Host "CUDA ASS opt-in: $([bool]$CudaAss)"
-  Write-Host "NVDEC hardware decode: $([bool]$HardwareDecode)"
+  Write-Host "Parallel NVDEC hardware decode: $($HardwareDecode -or $CudaAss)"
   Write-Host "Parallel worker cap: $MaxWorkers"
   Write-Host "Performance benchmark enabled: $([bool]$Benchmark); worker counts: $WorkerCounts"
   Write-Host "GPU: $gpuIdentity"
@@ -199,7 +199,7 @@ $summary = [ordered]@{
   logFile = [System.IO.Path]::GetFileName($logPath)
   performanceBenchmarkEnabled = $false
   cudaAssEnabled = [bool]$CudaAss
-  hardwareDecodeEnabled = [bool]$HardwareDecode
+  hardwareDecodeEnabled = $HardwareDecode -or $CudaAss
   maxWorkers = $MaxWorkers
   benchmarkEnabled = [bool]$Benchmark
   benchmarkWorkerCounts = $WorkerCounts
