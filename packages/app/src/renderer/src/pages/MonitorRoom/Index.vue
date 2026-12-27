@@ -877,6 +877,7 @@ const soundPlayer = (id: string) => {
   if (roomStates[id]?.status !== "playing") return;
   const player = players.get(id);
   if (player && !player.isDestroy) return player;
+  return undefined;
 };
 
 const toggleSound = (id: string) => {
@@ -1356,6 +1357,7 @@ const readLayout = async () => {
       layoutWait.clear();
     }
   }
+  return undefined;
 };
 
 const incompleteList = new Error("房间列表不完整，请重试");

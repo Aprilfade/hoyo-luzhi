@@ -1546,7 +1546,7 @@ describe("danmaku subscriptions", () => {
   it.each(["destroy", "hide"])(
     "ignores a room error after the current player stops accepting danmaku (%s)",
     async (action) => {
-      const { room, a, first } = await mountPair();
+      const { a, first } = await mountPair();
       if (action === "destroy") a.emit("destroy");
       else {
         a.artplayerPluginDanmuku.option.visible = false;
@@ -4655,7 +4655,7 @@ describe("network interruption and recovery", () => {
       neighbor.props.onReady(b);
       room.click("管理");
       await flush();
-      const held = [];
+      const held: Array<ReturnType<typeof holdLookup>> = [];
       const finished = vi.fn();
       for (let i = 0; i < 24; i++) {
         held.push(holdLookup(i % 2 ? "stream" : "live"));

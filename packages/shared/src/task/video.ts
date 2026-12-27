@@ -33,7 +33,6 @@ import { ParallelFFmpegTask } from "./parallelTask.js";
 import {
   analyzeAssWorkload,
   analyzeAssWorkloadAndWindows,
-  parseKeyframeTimes,
   planParallelSegments,
   planParallelSegmentsByWorkload,
 } from "./parallelBurn.js";

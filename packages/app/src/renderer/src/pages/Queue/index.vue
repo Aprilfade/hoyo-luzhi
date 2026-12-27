@@ -116,8 +116,8 @@
           :item="item"
           :show-progress="!hasChildren"
           :show-info="!hasChildren"
-          :control="requests.get(item.taskId) ?? availableAction(item)"
-          :pause-control="pauseRequests.get(item.taskId)"
+          :control="runControl(item) ?? availableAction(item)"
+          :pause-control="pauseControl(item)"
           :kill-control="killControl(item)"
           :file-control="fileControl(item)"
           :record-control="recordControl(item)"
@@ -326,10 +326,26 @@ const availableAction = (item: Task) => {
 
 // 筛选会卸载任务行。按标识保留原操作，不能因状态变化把开始误报为恢复或重试。
 type RowAction = (typeof actions)[keyof typeof actions];
-type RowRequest = RowAction &
-  ({ state: "pending" } | { state: "refreshing" | "submitted"; acceptedAfter: number });
+type RequestState =
+  | { state: "pending" }
+  | { state: "refreshing" | "submitted"; acceptedAfter: number };
+type PauseAction = (typeof actions)["pause"];
+type RunAction = Exclude<RowAction, PauseAction>;
+type RowRequest = RowAction & RequestState;
+type RunRequest = RunAction & RequestState;
+type PauseRequest = PauseAction & RequestState;
 const requests = ref(new Map<string, RowRequest>());
 const pauseRequests = ref(new Map<string, RowRequest>());
+const isRunRequest = (request: RowRequest): request is RunRequest => request.method !== "pause";
+const isPauseRequest = (request: RowRequest): request is PauseRequest => request.method === "pause";
+const runControl = (item: Task) => {
+  const request = requests.value.get(item.taskId);
+  return request && isRunRequest(request) ? request : undefined;
+};
+const pauseControl = (item: Task) => {
+  const request = pauseRequests.value.get(item.taskId);
+  return request && isPauseRequest(request) ? request : undefined;
+};
 type KillRequest = Pick<Task, "type" | "pid" | "startTime"> & {
   scope: typeof store.params.type;
   state: "confirming" | "pending" | "refreshing" | "submitted";
@@ -360,7 +376,7 @@ const submitted = computed(() => {
 });
 const startStatus = computed(() => {
   const { start, resume, pause } = submitted.value;
-  const parts = [];
+  const parts: string[] = [];
   if (start) parts.push(`${start} 项${actions.pending.submittedLabel}`);
   if (resume) parts.push(`${resume} 项${actions.paused.submittedLabel}`);
   if (pause) parts.push(`${pause} 项${actions.pause.submittedLabel}`);
@@ -568,6 +584,7 @@ const killControl = (item: Task) => {
   if (request) return sameKillRun(item, request) ? killControls[request.state] : killControls.previous;
   if (killNeedsRefresh.value) return killControls.stale;
   if (store.params.type && store.params.type !== item.type) return killControls.switching;
+  return undefined;
 };
 
 watchEffect(() => {
