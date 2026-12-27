@@ -6,6 +6,13 @@ import { iterateFileLines } from "../utils/index.js";
 
 import type { Danmu, SC, Gift, Guard } from "@biliLive-tools/types";
 
+export {
+  layoutScrollDanmu,
+  renderScrollFrame,
+  type ScrollLayout,
+  type ScrollOptions,
+} from "./scroll.js";
+
 const traversalObject = (obj: any, callback: (key: string, value: any) => any) => {
   for (const key in obj) {
     if (typeof obj[key] === "object" && !Array.isArray(obj[key])) {
