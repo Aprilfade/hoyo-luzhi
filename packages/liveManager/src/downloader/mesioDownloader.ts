@@ -5,6 +5,13 @@ import { spawn, ChildProcess } from "node:child_process";
 import { DEFAULT_USER_AGENT } from "./index.js";
 import { StreamManager, getMesioPath } from "../index.js";
 import { IDownloader, MesioRecorderOptions, Segment } from "./IDownloader.js";
+import {
+  createDownloaderLifecycle,
+  readProcessLines,
+  watchProcessPipes,
+  writeCut,
+  writeStop,
+} from "./lifecycle.js";
 
 /**
  * mesio 卡流判定时长（需 mesio >= 0.9.0）。
@@ -25,6 +32,7 @@ class MesioCommand extends EventEmitter {
   private _output: string = "";
   private _inputOptions: string[] = [];
   private process: ChildProcess | null = null;
+  finishOutput?: () => void;
 
   constructor() {
     super();
@@ -70,7 +78,7 @@ class MesioCommand extends EventEmitter {
     return args;
   }
 
-  run(): void {
+  run(report?: (error: unknown) => void): void {
     const args = this._getArguments();
     const mesioExecutable = getMesioPath();
 
@@ -78,45 +86,35 @@ class MesioCommand extends EventEmitter {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
+    if (report) watchProcessPipes(this.process, report);
 
-    if (this.process.stdout) {
-      this.process.stdout.on("data", (data) => {
-        const output = data.toString();
-        // console.log(output);
-        this.emit("stderr", output);
-      });
-    }
+    const child = this.process;
+    const finish = readProcessLines(child, (line) => this.emit("stderr", line), report);
+    this.finishOutput = finish;
 
-    if (this.process.stderr) {
-      this.process.stderr.on("data", (data) => {
-        const output = data.toString();
-        // console.error(output);
-        this.emit("stderr", output);
-      });
-    }
-
-    this.process.on("error", (error) => {
+    child.on("error", (error) => {
       this.emit("error", error);
     });
-    [];
-    this.process.on("close", (code) => {
+    child.on("close", (code, signal) => {
+      if (this.process === child) {
+        this.process = null;
+        this.finishOutput = undefined;
+      }
+      finish();
       if (code === 0) {
         this.emit("end");
       } else {
-        this.emit("error", new Error(`mesio process exited with code ${code}`));
+        const reason = signal ? `signal ${signal}` : `code ${code}`;
+        this.emit("error", new Error(`mesio process exited with ${reason}`));
       }
     });
   }
 
-  kill(): void {
-    if (this.process) {
-      this.process.stdin?.write("q");
-    }
+  kill(report?: (error: unknown) => void): void {
+    writeStop(this.process?.stdin, "q", report);
   }
-  cut(): void {
-    if (this.process) {
-      this.process.stdin?.write("s\n");
-    }
+  cut(report?: (error: unknown) => void): void {
+    writeCut(this.process?.stdin, report);
   }
 }
 
@@ -129,6 +127,7 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
   public type = "mesio" as const;
   private command: MesioCommand;
   private streamManager: StreamManager;
+  private lifecycle: ReturnType<typeof createDownloaderLifecycle>;
   readonly hasSegment: boolean;
   readonly getSavePath: (data: { startTime: number; title?: string }) => string;
   readonly segment: Segment;
@@ -145,7 +144,7 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
 
   constructor(
     opts: MesioRecorderOptions,
-    private onEnd: (...args: unknown[]) => void,
+    onEnd: (...args: unknown[]) => void,
     private onUpdateLiveInfo: () => Promise<{ title?: string; cover?: string }>,
   ) {
     super();
@@ -178,6 +177,7 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
         onUpdateLiveInfo: this.onUpdateLiveInfo,
       },
     );
+    this.lifecycle = createDownloaderLifecycle(this, onEnd);
     this.getSavePath = opts.getSavePath;
     this.inputOptions = [];
     this.url = opts.url;
@@ -187,7 +187,7 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
       ...(opts.headers || {}),
     };
 
-    this.command = this.createCommand();
+    this.command = this.lifecycle.buildCommand(this.streamManager, () => this.createCommand());
 
     this.streamManager.on("videoFileCreated", ({ filename, cover, rawFilename, title }) => {
       this.emit("videoFileCreated", { filename, cover, rawFilename, title });
@@ -259,8 +259,8 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
       .input(this.url)
       .inputOptions(inputOptions)
       .output(this.streamManager.videoFilePath)
-      .on("error", this.onEnd)
-      .on("end", () => this.onEnd("finished"))
+      .on("error", this.lifecycle.onError)
+      .on("end", this.lifecycle.onEnd)
       .on("stderr", async (stderrLine) => {
         this.emit("DebugLog", { type: "ffmpeg", text: stderrLine });
         await this.streamManager.handleVideoStarted(stderrLine);
@@ -270,21 +270,22 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
   }
 
   public run() {
-    this.command.run();
+    this.lifecycle.run(() => this.command.run(this.lifecycle.report));
   }
 
   public getArguments() {
     return this.command._getArguments();
   }
 
-  public async stop() {
-    try {
-      this.command.kill();
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      await this.streamManager.handleVideoCompleted();
-    } catch (err) {
-      this.emit("DebugLog", { type: "error", text: String(err) });
-    }
+  public stop() {
+    return this.lifecycle.stop(
+      (report) => this.command.kill(report),
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+        this.command.finishOutput?.();
+        await this.streamManager.handleVideoCompleted();
+      },
+    );
   }
 
   public getExtraDataController() {
@@ -296,8 +297,6 @@ export class mesioDownloader extends EventEmitter implements IDownloader {
   }
 
   public cut(): void {
-    if (this.command) {
-      this.command.cut();
-    }
+    if (!this.lifecycle.ended) this.command.cut(this.lifecycle.report);
   }
 }

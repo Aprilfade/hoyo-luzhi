@@ -5,6 +5,13 @@ import { DEFAULT_USER_AGENT } from "./index.js";
 import { StreamManager, getBililivePath, utils } from "../index.js";
 import { byte2MB } from "../utils.js";
 import { IDownloader, BililiveRecorderOptions, Segment } from "./IDownloader.js";
+import {
+  createDownloaderLifecycle,
+  readProcessLines,
+  watchProcessPipes,
+  writeCut,
+  writeStop,
+} from "./lifecycle.js";
 
 // Bililive command builder class similar to ffmpeg
 class BililiveRecorderCommand extends EventEmitter {
@@ -12,6 +19,7 @@ class BililiveRecorderCommand extends EventEmitter {
   private _output: string = "";
   private _inputOptions: string[] = [];
   private process: ChildProcess | null = null;
+  finishOutput?: () => void;
 
   constructor() {
     super();
@@ -57,7 +65,7 @@ class BililiveRecorderCommand extends EventEmitter {
     return args;
   }
 
-  run(): void {
+  run(report?: (error: unknown) => void, onData?: () => void): void {
     const args = this._getArguments();
     const bililiveExecutable = getBililivePath();
 
@@ -65,49 +73,40 @@ class BililiveRecorderCommand extends EventEmitter {
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
     });
+    if (report) watchProcessPipes(this.process, report);
 
-    if (this.process.stdout) {
-      this.process.stdout.on("data", (data) => {
-        const output = data.toString();
-        // console.log(output);
-        this.emit("stderr", output);
-      });
-    }
+    const child = this.process;
+    const finish = readProcessLines(child, (line) => this.emit("stderr", line), report, onData);
+    this.finishOutput = finish;
 
-    if (this.process.stderr) {
-      this.process.stderr.on("data", (data) => {
-        const output = data.toString();
-        // console.error(output);
-        this.emit("stderr", output);
-      });
-    }
-
-    this.process.on("error", (error) => {
+    child.on("error", (error) => {
       this.emit("error", error);
     });
-    this.process.on("close", (code) => {
+    child.on("close", (code, signal) => {
+      if (this.process === child) {
+        this.process = null;
+        this.finishOutput = undefined;
+      }
+      finish();
       if (code === 0) {
         this.emit("end");
       } else {
-        this.emit("error", new Error(`bililive process exited with code ${code}`));
+        const reason = signal ? `signal ${signal}` : `code ${code}`;
+        this.emit("error", new Error(`bililive process exited with ${reason}`));
       }
     });
   }
 
-  stop(): void {
-    if (this.process) {
-      this.process.stdin?.write("q\n");
-    }
+  stop(report?: (error: unknown) => void): void {
+    writeStop(this.process?.stdin, "q\n", report);
   }
   kill(): void {
     if (this.process) {
       this.process.kill("SIGINT");
     }
   }
-  cut(): void {
-    if (this.process) {
-      this.process.stdin?.write("s\n");
-    }
+  cut(report?: (error: unknown) => void): void {
+    writeCut(this.process?.stdin, report);
   }
 }
 
@@ -121,6 +120,7 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
   private command: BililiveRecorderCommand;
   private streamManager: StreamManager;
   private timeoutChecker: ReturnType<typeof utils.createTimeoutChecker>;
+  private lifecycle: ReturnType<typeof createDownloaderLifecycle>;
   readonly hasSegment: boolean;
   readonly getSavePath: (data: { startTime: number; title?: string }) => string;
   readonly segment: Segment;
@@ -137,7 +137,7 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
 
   constructor(
     opts: BililiveRecorderOptions,
-    private onEnd: (...args: unknown[]) => void,
+    onEnd: (...args: unknown[]) => void,
     private onUpdateLiveInfo: () => Promise<{ title?: string; cover?: string }>,
   ) {
     super();
@@ -161,13 +161,15 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
     );
     this.timeoutChecker = utils.createTimeoutChecker(
       () => {
-        this.emit("DebugLog", { type: "error", text: "bililive timeout, killing process" });
-        this.command?.kill();
-        this.onEnd("bililive timeout");
+        this.lifecycle.interrupt("bililive timeout", () => {
+          this.emit("DebugLog", { type: "error", text: "bililive timeout, killing process" });
+          this.command?.kill();
+        });
       },
       20 * 1000,
       false,
     );
+    this.lifecycle = createDownloaderLifecycle(this, onEnd, this.timeoutChecker);
     this.getSavePath = opts.getSavePath;
     this.inputOptions = [];
     this.url = opts.url;
@@ -177,7 +179,7 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
       ...(opts.headers || {}),
     };
 
-    this.command = this.createCommand();
+    this.command = this.lifecycle.buildCommand(this.streamManager, () => this.createCommand());
 
     this.streamManager.on("videoFileCreated", ({ filename, cover, rawFilename, title }) => {
       this.emit("videoFileCreated", { filename, cover, rawFilename, title });
@@ -218,12 +220,12 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
       .input(this.url)
       .inputOptions(inputOptions)
       .output(this.streamManager.videoFilePath)
-      .on("error", this.onEnd)
-      .on("end", () => this.onEnd("finished"))
+      .on("error", this.lifecycle.onError)
+      .on("end", this.lifecycle.onEnd)
       .on("stderr", async (stderrLine) => {
-        this.timeoutChecker?.update();
         this.emit("DebugLog", { type: "ffmpeg", text: stderrLine });
         await this.streamManager.handleVideoStarted(stderrLine);
+        if (this.lifecycle.ended) return;
         const info = this.formatLine(stderrLine);
         if (info) {
           this.emit("progress", info);
@@ -256,22 +258,22 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
   }
 
   public run() {
-    this.command.run();
+    // 即使还没有换行，持续收到的字节也要刷新原超时检查。
+    this.lifecycle.run(() => this.command.run(this.lifecycle.report, this.timeoutChecker.update));
   }
 
   public getArguments() {
     return this.command._getArguments();
   }
 
-  public async stop() {
-    this.timeoutChecker?.stop();
-    try {
-      this.command.stop();
-
-      await this.streamManager.handleVideoCompleted();
-    } catch (err) {
-      this.emit("DebugLog", { type: "error", text: String(err) });
-    }
+  public stop() {
+    return this.lifecycle.stop(
+      (report) => this.command.stop(report),
+      async () => {
+        this.command.finishOutput?.();
+        await this.streamManager.handleVideoCompleted();
+      },
+    );
   }
 
   public getExtraDataController() {
@@ -283,6 +285,6 @@ export class BililiveDownloader extends EventEmitter implements IDownloader {
   }
 
   public cut() {
-    this.command.cut();
+    if (!this.lifecycle.ended) this.command.cut(this.lifecycle.report);
   }
 }
