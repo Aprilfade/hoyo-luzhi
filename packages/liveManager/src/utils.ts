@@ -177,6 +177,12 @@ export function isBililiveStartSegment(line: string) {
 }
 
 export function isFfmpegStart(line: string) {
+  // FFmpeg 可能在首帧之前就打印进度。仍接受已有输出或音频时间推进的情况。
+  if (/\bframe=\s*0+\b/.test(line) && !/\bframe=\s*0*[1-9]/.test(line)) {
+    const size = line.match(/\bL?size=\s*(\d+(?:\.\d+)?)/)?.[1];
+    const hasOutput = Number(size) > 0 || /\btime=\s*[\d:.]*[1-9]/.test(line);
+    if (!hasOutput) return false;
+  }
   return (
     (line.includes("frame=") && line.includes("fps=")) ||
     (line.includes("speed=") && line.includes("time="))
@@ -344,26 +350,31 @@ export function sortByKeyOrder<T, K extends keyof T>(objects: T[], order: T[K][]
   });
 }
 
+const DEFAULT_RETRY_DELAY_MS = 1_000;
+
 /**
  * 重试执行异步函数
  * @param fn 要重试的异步函数
- * @param retries 重试次数,默认为3次
- * @param delay 重试延迟时间(毫秒),默认为1000ms
+ * @param retries 首次之外的重试次数，默认 3 次。取整数部分，非安全整数或非正数不重试。
+ * @param delay 失败后等待的毫秒数，默认 1000。超出定时器范围时使用默认值。
  * @returns Promise
  */
 export async function retry<T>(
   fn: () => Promise<T>,
   retries: number = 3,
-  delay: number = 1000,
+  delay: number = DEFAULT_RETRY_DELAY_MS,
 ): Promise<T> {
-  try {
-    return await fn();
-  } catch (err) {
-    if (retries <= 0) {
-      throw err;
+  const count = Math.trunc(retries);
+  const limit = Number.isSafeInteger(count) ? count : 0;
+  // Node 会将溢出或无效的延迟缩短到 1 ms。保留显式传入的 0。
+  const interval = delay >= 0 && delay <= 2 ** 31 - 1 ? delay : DEFAULT_RETRY_DELAY_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= limit) throw err;
+      await sleep(interval);
     }
-    await new Promise((resolve) => setTimeout(resolve, delay));
-    return retry(fn, retries - 1, delay);
   }
 }
 
@@ -542,6 +553,9 @@ export const byte2MB = (bytes: number) => {
   return bytes / (1024 * 1024);
 };
 
+// 同一录制器切回原规则时，旧请求也不能覆盖已开始的新检查。
+const latestTitleCheck = new WeakMap<Recorder, symbol>();
+
 /*
  * 检查录制中的标题关键词
  * @param recorder 录制器实例
@@ -555,9 +569,23 @@ export async function checkTitleKeywordsWhileRecording(
   getInfo: (channelId: string) => Promise<{ title: string }>,
 ): Promise<boolean> {
   // 只有当设置了标题关键词时，并且不是手动启动的录制，才获取最新的直播间信息
-  if (!shouldCheckTitleKeywords(isManualStart, recorder.titleKeywords)) {
+  const { titleKeywords } = recorder;
+  if (!shouldCheckTitleKeywords(isManualStart, titleKeywords)) {
     return false;
   }
+
+  // 等待缓存、标题和同步事件监听器返回时，录制器可能已切换配置或重新开录。
+  const { recordHandle, channelId } = recorder;
+  const handleId = recordHandle?.id;
+  const liveId = recorder.liveInfo?.liveId;
+  let check = latestTitleCheck.get(recorder);
+  const isCurrent = () =>
+    latestTitleCheck.get(recorder) === check &&
+    recorder.recordHandle === recordHandle &&
+    recordHandle?.id === handleId &&
+    recorder.channelId === channelId &&
+    recorder.liveInfo?.liveId === liveId &&
+    recorder.titleKeywords === titleKeywords;
 
   const now = Date.now();
   // 每5分钟检查一次标题变化
@@ -567,34 +595,30 @@ export async function checkTitleKeywordsWhileRecording(
   const lastCheckTime = await recorder.cache.get<number>("lastTitleCheckTime");
 
   // 如果距离上次检查时间不足指定间隔，则跳过检查
-  if (lastCheckTime && now - lastCheckTime < titleCheckInterval) {
+  if (!isCurrent() || (lastCheckTime && now - lastCheckTime < titleCheckInterval)) {
     return false;
   }
 
-  // 更新检查时间
+  // 只有通过间隔检查的请求才接替上一轮，普通轮询不打断尚未返回的标题。
+  check = Symbol();
+  latestTitleCheck.set(recorder, check);
   await recorder.cache.set("lastTitleCheckTime", now);
+  if (!isCurrent()) return false;
 
   // 获取直播间信息
-  const liveInfo = await getInfo(recorder.channelId);
-  const { title } = liveInfo;
+  const { title } = await getInfo(channelId);
 
   // 检查标题是否包含关键词
-  if (hasBlockedTitleKeywords(title, recorder.titleKeywords)) {
-    recorder.emit("stateChange", {
-      state: "title-blocked",
-      msg: `停止录制，直播间标题 "${title}" 包含关键词 "${recorder.titleKeywords}"`,
-    });
-    recorder.emit("DebugLog", {
-      type: "common",
-      text: `停止录制，直播间标题 "${title}" 包含关键词 "${recorder.titleKeywords}"`,
-    });
+  if (!isCurrent() || !hasBlockedTitleKeywords(title, titleKeywords)) return false;
 
-    // 停止录制
-    await recorder?.recordHandle?.stop("直播间标题包含关键词");
-    return true;
-  }
+  const msg = `停止录制，直播间标题 "${title}" 包含关键词 "${titleKeywords}"`;
+  recorder.emit("stateChange", { state: "title-blocked", msg });
+  if (!isCurrent()) return false;
+  recorder.emit("DebugLog", { type: "common", text: msg });
+  if (!isCurrent()) return false;
 
-  return false;
+  await recordHandle?.stop("直播间标题包含关键词");
+  return true;
 }
 
 /**

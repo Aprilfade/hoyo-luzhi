@@ -3,6 +3,7 @@ import EventEmitter from "node:events";
 import { createFFMPEGBuilder, StreamManager, utils } from "../index.js";
 import { createFFmpegInvalidStreamChecker, assert } from "../utils.js";
 import { IDownloader, FFMPEGRecorderOptions, Segment } from "./IDownloader.js";
+import { createDownloaderLifecycle, watchProcessPipes, writeStop } from "./lifecycle.js";
 
 import { FormatName, DEFAULT_USER_AGENT } from "./index.js";
 import type { VideoFormat } from "../index.js";
@@ -12,6 +13,7 @@ export class FFmpegDownloader extends EventEmitter implements IDownloader {
   private command: ReturnType<typeof createFFMPEGBuilder>;
   private streamManager: StreamManager;
   private timeoutChecker: ReturnType<typeof utils.createTimeoutChecker>;
+  private lifecycle: ReturnType<typeof createDownloaderLifecycle>;
   readonly hasSegment: boolean;
   readonly getSavePath: (data: { startTime: number; title?: string }) => string;
   readonly segment: Segment;
@@ -32,7 +34,7 @@ export class FFmpegDownloader extends EventEmitter implements IDownloader {
 
   constructor(
     opts: FFMPEGRecorderOptions,
-    private onEnd: (...args: unknown[]) => void,
+    onEnd: (...args: unknown[]) => void,
     private onUpdateLiveInfo: () => Promise<{ title?: string; cover?: string }>,
   ) {
     super();
@@ -76,19 +78,21 @@ export class FFmpegDownloader extends EventEmitter implements IDownloader {
       },
     );
     this.timeoutChecker = utils.createTimeoutChecker(
-      () => this.onEnd("ffmpeg timeout"),
+      () => this.lifecycle.interrupt("ffmpeg timeout"),
       3 * 10e3,
       false,
     );
+    this.lifecycle = createDownloaderLifecycle(this, onEnd, this.timeoutChecker);
     this.getSavePath = opts.getSavePath;
-    this.ffmpegOutputOptions = opts.outputOptions;
+    // 从 Bililive 回退时允许省略附加参数。
+    this.ffmpegOutputOptions = opts.outputOptions ?? [];
     this.inputOptions = opts.inputOptions ?? [];
     this.url = opts.url;
     this.segment = opts.segment;
     this.headers = opts.headers;
     this.proxy = opts.proxy;
 
-    this.command = this.createCommand();
+    this.command = this.lifecycle.buildCommand(this.streamManager, () => this.createCommand());
     this.streamManager.on("videoFileCreated", ({ filename, cover, rawFilename, title }) => {
       this.emit("videoFileCreated", { filename, cover, rawFilename, title });
     });
@@ -137,18 +141,20 @@ export class FFmpegDownloader extends EventEmitter implements IDownloader {
       .inputOptions(inputOptions)
       .outputOptions(outputOptions)
       .output(this.streamManager.videoFilePath)
-      .on("error", this.onEnd)
-      .on("end", () => this.onEnd("finished"))
+      .on("start", () => watchProcessPipes(command.ffmpegProc, this.lifecycle.report))
+      .on("error", this.lifecycle.onError)
+      .on("end", this.lifecycle.onEnd)
       .on("stderr", async (stderrLine) => {
         assert(typeof stderrLine === "string");
         this.emit("DebugLog", { type: "ffmpeg", text: stderrLine });
 
         const [isInvalid, reason] = isInvalidStream(stderrLine);
         if (isInvalid) {
-          this.onEnd(reason);
+          this.lifecycle.interrupt(reason);
         }
 
         await this.streamManager.handleVideoStarted(stderrLine);
+        if (this.lifecycle.ended) return;
         const info = this.formatLine(stderrLine);
         if (info) {
           this.emit("progress", info);
@@ -206,28 +212,50 @@ export class FFmpegDownloader extends EventEmitter implements IDownloader {
   }
 
   public run() {
-    this.command.run();
+    this.lifecycle.run(() => this.command.run());
   }
 
   public getArguments() {
     return this.command._getArguments();
   }
 
-  public async stop() {
-    this.timeoutChecker.stop();
-    try {
+  private stopCommand(report: (error: unknown) => void) {
+    const command = this.command;
+    const send = () => {
       // ts文件使用write("q")需要十来秒进行处理，直接中断，其他格式使用sigint会导致缺少数据
       if (this.streamManager.videoFilePath.endsWith(".ts")) {
-        this.command.kill("SIGINT");
+        command.kill("SIGINT");
       } else {
-        // @ts-ignore
-        this.command.ffmpegProc?.stdin?.write("q");
+        writeStop(command.ffmpegProc?.stdin, "q", report);
       }
+    };
+    if (command.ffmpegProc) return send();
+    if (!this.lifecycle.runRequested) return;
 
-      await this.streamManager.handleVideoCompleted();
-    } catch (err) {
-      this.emit("DebugLog", { type: "error", text: String(err) });
-    }
+    // run 异步准备后才设置 ffmpegProc 并发出 start。只为本次命令补发，准备失败则撤销。
+    const cleanup = () => {
+      command.off("start", onStart);
+      command.off("error", cleanup);
+      command.off("end", cleanup);
+    };
+    const onStart = () => {
+      cleanup();
+      try {
+        send();
+      } catch (err) {
+        report(err);
+      }
+    };
+    command.once("start", onStart);
+    command.once("error", cleanup);
+    command.once("end", cleanup);
+  }
+
+  public stop() {
+    return this.lifecycle.stop(
+      (report) => this.stopCommand(report),
+      async () => this.streamManager.handleVideoCompleted(),
+    );
   }
 
   public getExtraDataController() {

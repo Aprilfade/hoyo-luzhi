@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import fs from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -25,6 +25,94 @@ import {
 import utils from "../src/utils.js";
 
 describe("utils", () => {
+  describe("retry 退避与次数上限", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ now: 0 });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("默认从每次失败后等待一秒，三次重试用完后返回最后的错误", async () => {
+      const times: number[] = [];
+      const last = new Error("last");
+      const result = utils
+        .retry(async () => {
+          times.push(Date.now());
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          throw times.length === 4 ? last : new Error("busy");
+        })
+        .catch((err) => err);
+
+      await vi.advanceTimersByTimeAsync(3_200);
+      expect(times).toEqual([0, 1_050, 2_100, 3_150]);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(await result).toBe(last);
+    });
+
+    it.each([0, 25, 2 ** 31 - 1])(
+      "同步抛错后保留 %s 毫秒间隔，成功即停止",
+      async (delay) => {
+        const fn = vi
+          .fn()
+          .mockImplementationOnce(() => {
+            throw new Error("busy");
+          })
+          .mockResolvedValue("ok");
+        const result = utils.retry(fn, 3, delay);
+        expect(fn).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(1);
+        if (delay > 0) {
+          await vi.advanceTimersByTimeAsync(delay - 1);
+          expect(fn).toHaveBeenCalledTimes(1);
+        }
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fn).toHaveBeenCalledTimes(2);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(await result).toBe("ok");
+      },
+    );
+
+    it.each([NaN, Infinity, 2 ** 54, -1, 0, 0.5])(
+      "次数为 %s 时只执行首次并返回原错误",
+      async (retries) => {
+        const error = new Error("busy");
+        const fn = vi.fn().mockRejectedValue(error);
+        const result = utils.retry(fn, retries).catch((err) => err);
+        // 只推进有限时间，即使错误地无限重试，夹具也能结束。
+        await vi.advanceTimersByTimeAsync(4_000);
+        expect(fn).toHaveBeenCalledTimes(1);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(await result).toBe(error);
+      },
+    );
+
+    it("小数次数只使用完整的重试次数", async () => {
+      const error = new Error("last");
+      const fn = vi.fn().mockRejectedValueOnce(new Error("first")).mockRejectedValue(error);
+      const result = utils.retry(fn, 1.5).catch((err) => err);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(fn).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(await result).toBe(error);
+    });
+
+    it.each([NaN, Infinity, -1, 2 ** 31])(
+      "延迟为 %s 时回退到默认间隔，避免立即重试",
+      async (delay) => {
+        const fn = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue("ok");
+        const result = utils.retry(fn, 1, delay);
+        await vi.advanceTimersByTimeAsync(999);
+        expect(fn).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fn).toHaveBeenCalledTimes(2);
+        expect(vi.getTimerCount()).toBe(0);
+        expect(await result).toBe("ok");
+      },
+    );
+  });
+
   it("封面下载中断时应关闭目标文件并返回下载错误", async () => {
     const directory = await fs.promises.mkdtemp(path.join(tmpdir(), "bililive-cover-"));
     const createWriteStream = vi.spyOn(fs, "createWriteStream");

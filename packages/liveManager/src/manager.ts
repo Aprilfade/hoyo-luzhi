@@ -87,9 +87,11 @@ const SHORT_RECORDING_REASON_BLACKLIST = new Set([
 ]);
 
 interface RecordAttempt {
-  recorderId: string;
+  handleId: string;
   liveId?: string;
   startedAt: number;
+  stopped: boolean;
+  retryTimer?: NodeJS.Timeout;
 }
 
 interface ShortRecordingState {
@@ -268,8 +270,8 @@ export function createRecorderManager<
 >(opts: RecorderManagerCreateOpts<ME, P, PE, E>): RecorderManager<ME, P, PE, E> {
   const recorders: Recorder<E>[] = [];
 
-  // 短录制检测仅用于当前进程，不需要持久化。
-  const recordAttempts = new Map<string, RecordAttempt>();
+  // 每个录制器只跟踪当前轮次，以区分同一场直播内的快速重启和迟到回调。
+  const recordAttempts = new WeakMap<Recorder<E>, RecordAttempt>();
   const shortRecordingStates = new Map<string, ShortRecordingState>();
 
   const getStreamRetryHint = (recorder: Recorder<E>) => {
@@ -301,7 +303,7 @@ export function createRecorderManager<
             getSavePath(data) {
               return genSavePathFromRule(manager, recorder, data);
             },
-            banLiveId: tempBanObj[recorder.channelId],
+            banLiveId: stoppedLives.get(recorder)?.liveId,
             streamRetryHint: getStreamRetryHint(recorder),
           });
         }
@@ -343,7 +345,7 @@ export function createRecorderManager<
       const recorder = needCheckRecorders.shift();
       if (recorder == null) return;
 
-      const banLiveId = tempBanObj[recorder.channelId];
+      const banLiveId = stoppedLives.get(recorder)?.liveId;
       await recorder.checkLiveStatusAndRecord({
         getSavePath(data) {
           return genSavePathFromRule(manager, recorder, data);
@@ -372,8 +374,8 @@ export function createRecorderManager<
     await Promise.all(threads);
   };
 
-  // 用于记录暂时被 ban 掉的直播间
-  const tempBanObj: Record<string, string> = {};
+  // 每次手动停止创建独立标记，同场次的旧开启请求不能解除新的停录。
+  const stoppedLives = new WeakMap<Recorder<E>, { liveId: string }>();
 
   // 用于是否触发LiveStart事件，不要重复触发
   const liveStartObj: Record<string, boolean> = {};
@@ -412,11 +414,14 @@ export function createRecorderManager<
       this.recorders.push(recorder);
 
       recorder.on("RecordStart", (recordHandle) => {
+        if (!recorders.includes(recorder)) return;
+        clearTimeout(recordAttempts.get(recorder)?.retryTimer);
         const liveId = recorder.liveInfo?.liveId;
-        recordAttempts.set(recordHandle.id, {
-          recorderId: recorder.id,
+        recordAttempts.set(recorder, {
+          handleId: recordHandle.id,
           liveId,
           startedAt: Date.now(),
+          stopped: false,
         });
 
         const shortRecordingState = shortRecordingStates.get(recorder.id);
@@ -471,15 +476,16 @@ export function createRecorderManager<
         this.emit("RecorderDebugLog", { recorder: recorder, ...log }),
       );
       recorder.on("RecordStop", ({ recordHandle, reason }) => {
+        const attempt = recordAttempts.get(recorder);
+        if (!attempt || attempt.handleId !== recordHandle.id || attempt.stopped) return;
+        attempt.stopped = true;
         const stoppedAt = Date.now();
         recorder.appendTimeline?.({
           startTime: stoppedAt,
           text: reason ? `停止录制：${reason}` : "停止录制",
         });
 
-        const attempt = recordAttempts.get(recordHandle.id);
-        recordAttempts.delete(recordHandle.id);
-        if (attempt?.recorderId === recorder.id && attempt.liveId) {
+        if (attempt.liveId) {
           const isReasonBlacklisted =
             reason != null && SHORT_RECORDING_REASON_BLACKLIST.has(reason);
           const duration = stoppedAt - attempt.startedAt;
@@ -513,7 +519,9 @@ export function createRecorderManager<
         // 虎牙直播结束后可能额外触发导致错误，忽略虎牙直播间：https://www.huya.com/910323
         if (
           manager.recordRetryImmediately &&
-          recorder?.liveInfo?.liveId &&
+          recordAttempts.get(recorder) === attempt &&
+          attempt.liveId &&
+          recorder.liveInfo?.liveId === attempt.liveId &&
           reason !== "manual stop" &&
           reason !== "remove recorder"
         ) {
@@ -540,13 +548,26 @@ export function createRecorderManager<
             text: `录制中断，立即触发重试（${retryCountObj[key]}/${maxRetryCount}）`,
           });
           // 触发一次检查，等待一秒使状态清理完毕
-          setTimeout(() => {
-            recorder.checkLiveStatusAndRecord({
-              getSavePath(data) {
-                return genSavePathFromRule(manager, recorder, data);
-              },
-              streamRetryHint: getStreamRetryHint(recorder),
-            });
+          attempt.retryTimer = setTimeout(async () => {
+            if (
+              !manager.recordRetryImmediately ||
+              recordAttempts.get(recorder) !== attempt ||
+              recorder.liveInfo?.liveId !== attempt.liveId ||
+              recorder.recordHandle != null ||
+              stoppedLives.get(recorder)?.liveId === attempt.liveId
+            ) {
+              return;
+            }
+            try {
+              await recorder.checkLiveStatusAndRecord({
+                getSavePath(data) {
+                  return genSavePathFromRule(manager, recorder, data);
+                },
+                streamRetryHint: getStreamRetryHint(recorder),
+              });
+            } catch (err) {
+              this.emit("error", { source: "recordRetryImmediately", err });
+            }
           }, 1000);
         }
       });
@@ -592,7 +613,7 @@ export function createRecorderManager<
       recorder.recordHandle?.stop("remove recorder");
       this.recorders.splice(idx, 1);
 
-      delete tempBanObj[recorder.channelId];
+      stoppedLives.delete(recorder);
       // 清理该房间的 liveStart/chargeLive 去重标记，否则删除后重新添加同一场直播不会再次推送通知
       const keyPrefix = `${recorder.channelId}-`;
       Object.keys(liveStartObj).forEach((k) => {
@@ -602,9 +623,8 @@ export function createRecorderManager<
         if (k.startsWith(keyPrefix)) delete chargeLiveObj[k];
       });
       shortRecordingStates.delete(recorder.id);
-      for (const [recordHandleId, attempt] of recordAttempts) {
-        if (attempt.recorderId === recorder.id) recordAttempts.delete(recordHandleId);
-      }
+      clearTimeout(recordAttempts.get(recorder)?.retryTimer);
+      recordAttempts.delete(recorder);
       this.emit("RecorderRemoved", recorder.toJSON());
     },
     getRecorder(id) {
@@ -619,6 +639,7 @@ export function createRecorderManager<
       // 如果手动开启且需要判断限制时间，再时间限制内时，就不启动录制
       if (!ignoreDataLimit && !isBetweenTimeRange(recorder.handleTime)) return;
 
+      const previousStop = stoppedLives.get(recorder);
       await recorder.checkLiveStatusAndRecord({
         getSavePath(data) {
           return genSavePathFromRule(manager, recorder, data);
@@ -626,8 +647,10 @@ export function createRecorderManager<
         isManualStart: true,
         streamRetryHint: getStreamRetryHint(recorder),
       });
-      delete tempBanObj[recorder.channelId];
-      recorder.tempStopIntervalCheck = false;
+      if (stoppedLives.get(recorder) === previousStop) {
+        stoppedLives.delete(recorder);
+        recorder.tempStopIntervalCheck = false;
+      }
       return recorder;
     },
     async stopRecord(id: string) {
@@ -635,10 +658,11 @@ export function createRecorderManager<
       if (recorder == null) return;
       if (recorder.recordHandle == null) return;
       const liveId = recorder.liveInfo?.liveId;
+      const attempt = recordAttempts.get(recorder);
 
       await recorder.recordHandle.stop("manual stop");
-      if (liveId) {
-        tempBanObj[recorder.channelId] = liveId;
+      if (liveId && recordAttempts.get(recorder) === attempt) {
+        stoppedLives.set(recorder, { liveId });
         recorder.tempStopIntervalCheck = true;
       }
       return recorder;

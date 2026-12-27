@@ -3,7 +3,15 @@
     <!-- 页面标题 -->
     <div class="page-header">
       <h1 class="page-title">数据看板</h1>
-      <n-button type="primary" @click="refreshDashboard" secondary>
+      <n-button
+        type="primary"
+        :loading="dashboardRefreshPending"
+        :aria-busy="dashboardRefreshPending"
+        :aria-disabled="dashboardRefreshPending"
+        :disabled="dashboardRefreshPending"
+        @click="refreshDashboard"
+        secondary
+      >
         <template #icon>
           <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -23,6 +31,25 @@
         </template>
         刷新数据
       </n-button>
+    </div>
+
+    <div class="summary-feedback" :class="{ 'has-message': summaryStatus }">
+      <span class="summary-status" role="status" aria-atomic="true">{{ summaryStatus }}</span>
+      <template v-for="source in readings" :key="source.label">
+        <!-- 键盘重试成功后保留当前按钮，移出焦点时再收起。 -->
+        <button
+          v-if="source.failed || focusedReading === source.label"
+          type="button"
+          class="summary-retry"
+          :aria-busy="source.loading"
+          :aria-disabled="source.loading"
+          @focus="focusedReading = source.label"
+          @blur="focusedReading = ''"
+          @click="source.refresh"
+        >
+          刷新{{ source.label }}
+        </button>
+      </template>
     </div>
 
     <!-- 统计卡片区域 -->
@@ -47,7 +74,8 @@
           </div>
           <div class="stat-info">
             <div class="stat-label">软件运行时长</div>
-            <div class="stat-value">{{ formatTime(now - (statistics?.startTime || 0)) }}</div>
+            <div class="stat-value">{{ uptime }}</div>
+            <div v-if="staleStatistics" class="stat-extra">上次数据</div>
           </div>
         </div>
       </n-card>
@@ -73,13 +101,21 @@
           <div class="stat-info">
             <div class="stat-label">最近30天录制时长</div>
             <div class="stat-value">
-              {{ formatTime((statistics?.videoTotalDuaration || 0) * 1000) }}
+              {{ recordedTime }}
             </div>
+            <div v-if="staleStatistics" class="stat-extra">上次数据</div>
           </div>
         </div>
       </n-card>
 
-      <n-card class="stat-card clickable" hoverable @click="navigateToRecorder">
+      <n-card
+        class="stat-card clickable"
+        hoverable
+        role="link"
+        :tabindex="0"
+        @click="navigateToRecorder"
+        @keydown="(event) => activateNavigationCard(event, navigateToRecorder)"
+      >
         <div class="stat-content">
           <div class="stat-icon streamer-icon">
             <svg
@@ -101,12 +137,20 @@
           </div>
           <div class="stat-info">
             <div class="stat-label">主播总数</div>
-            <div class="stat-value">{{ statistics?.recorderNum || 0 }}</div>
+            <div class="stat-value">{{ statistics?.recorderNum ?? "—" }}</div>
+            <div v-if="staleStatistics" class="stat-extra">上次数据</div>
           </div>
         </div>
       </n-card>
 
-      <n-card class="stat-card clickable" hoverable @click="navigateToRecorder">
+      <n-card
+        class="stat-card clickable"
+        hoverable
+        role="link"
+        :tabindex="0"
+        @click="navigateToRecorder"
+        @keydown="(event) => activateNavigationCard(event, navigateToRecorder)"
+      >
         <div class="stat-content">
           <div class="stat-icon recording-icon">
             <svg
@@ -126,12 +170,20 @@
           </div>
           <div class="stat-info">
             <div class="stat-label">正在录制</div>
-            <div class="stat-value">{{ statistics?.recordingNum || 0 }}</div>
+            <div class="stat-value">{{ statistics?.recordingNum ?? "—" }}</div>
+            <div v-if="staleStatistics" class="stat-extra">上次数据</div>
           </div>
         </div>
       </n-card>
 
-      <n-card class="stat-card clickable" hoverable @click="navigateToQueue">
+      <n-card
+        class="stat-card clickable"
+        hoverable
+        role="link"
+        :tabindex="0"
+        @click="navigateToQueue"
+        @keydown="(event) => activateNavigationCard(event, navigateToQueue)"
+      >
         <div class="stat-content">
           <div class="stat-icon task-icon">
             <svg
@@ -155,6 +207,21 @@
           <div class="stat-info">
             <div class="stat-label">正在运行的任务</div>
             <div class="stat-value">{{ runningTaskNum }}</div>
+            <div class="stat-extra task-status" role="status" aria-atomic="true">
+              {{ taskStatus }}
+            </div>
+            <button
+              v-if="taskPhase === 'failed' || taskRetryFocused"
+              type="button"
+              class="summary-retry task-retry"
+              :aria-busy="taskPhase === 'connecting'"
+              :aria-disabled="taskPhase !== 'failed'"
+              @focus="taskRetryFocused = true"
+              @blur="taskRetryFocused = false"
+              @click.stop="connectTasks"
+            >
+              重新连接任务数
+            </button>
           </div>
         </div>
       </n-card>
@@ -169,10 +236,9 @@
               : ''
         "
         hoverable
-        v-if="diskSpace"
       >
         <div class="stat-content">
-          <div class="stat-icon disk-icon" :class="{ 'disk-icon-warning': diskSpace.free < 5 }">
+          <div class="stat-icon disk-icon" :class="{ 'disk-icon-warning': lowSpace }">
             <svg
               xmlns="http://www.w3.org/2000/svg"
               width="32"
@@ -191,12 +257,15 @@
           </div>
           <div class="stat-info">
             <div class="stat-label">录制磁盘空间</div>
-            <div class="stat-value" :class="{ 'text-error': diskSpace.free < 5 }">
-              剩余 {{ diskSpace.free.toFixed(2) }}GB
+            <div class="stat-value" :class="{ 'text-error': lowSpace }">
+              {{ diskSpace ? `剩余 ${diskSpace.free.toFixed(2)}GB` : "—" }}
             </div>
-            <div class="stat-extra" :class="{ 'text-error': diskSpace.free < 5 }">
+            <div v-if="diskSpace" class="stat-extra" :class="{ 'text-error': lowSpace }">
               已用 {{ diskSpace.usedPercentage.toFixed(1) }}%
+              <span v-if="lowSpace">，空间不足</span>
+              <span v-else-if="diskSpace.usedPercentage > 90">，使用率偏高</span>
             </div>
+            <div v-if="diskSpace && diskReading.failed" class="stat-extra">上次数据</div>
           </div>
         </div>
       </n-card>
@@ -227,16 +296,20 @@
         </div>
       </template>
 
-      <div v-if="streamerLoading" class="streamer-loading">正在加载主播列表…</div>
-      <n-alert v-else-if="streamerLoadError" type="warning" :show-icon="true">
+      <div v-if="streamerLoading && dashboardStreamers.length === 0" class="streamer-loading">正在加载主播列表…</div>
+      <n-alert v-if="streamerLoadError" type="warning" :show-icon="true">
         {{ streamerLoadError }}
       </n-alert>
       <n-empty
-        v-else-if="filteredDashboardStreamers.length === 0"
+        v-if="!streamerLoading && !streamerLoadError && filteredDashboardStreamers.length === 0"
         description="没有找到匹配的主播"
         class="streamer-empty"
       />
-      <div v-else class="streamer-grid">
+      <div
+        v-if="filteredDashboardStreamers.length > 0"
+        class="streamer-grid"
+        :aria-busy="streamerLoading"
+      >
         <button
           v-for="item in filteredDashboardStreamers"
           :key="item.id"
@@ -265,7 +338,7 @@
           <span class="streamer-card-arrow">查看详情 ›</span>
         </button>
       </div>
-      <div v-if="streamerTotal > dashboardStreamers.length" class="streamer-list-note">
+      <div v-if="!streamerLoadError && streamerTotal > dashboardStreamers.length" class="streamer-list-note">
         当前展示前 {{ dashboardStreamers.length }} 位；共有 {{ streamerTotal }} 位主播。
       </div>
     </n-card>
@@ -305,14 +378,14 @@
       <div v-if="leaderboardLoading && leaderboard.length === 0" class="leaderboard-state">
         正在加载主播统计…
       </div>
-      <n-alert v-else-if="leaderboardError" type="warning" :show-icon="true">
+      <n-alert v-if="leaderboardError" type="warning" :show-icon="true">
         <div class="leaderboard-error">
           <span>{{ leaderboardError }}</span>
           <n-button size="small" secondary @click="refreshLeaderboard">重试</n-button>
         </div>
       </n-alert>
-      <n-empty v-else-if="leaderboard.length === 0" description="当前时间范围内暂无录制统计" />
-      <div v-else class="leaderboard-list" :aria-busy="leaderboardLoading">
+      <n-empty v-if="!leaderboardLoading && !leaderboardError && leaderboard.length === 0" description="当前时间范围内暂无录制统计" />
+      <div v-if="leaderboard.length > 0" class="leaderboard-list" :aria-busy="leaderboardLoading">
         <div v-for="(item, index) in leaderboard" :key="item.streamerId" class="leaderboard-row">
           <span class="leaderboard-rank">{{ index + 1 }}</span>
           <div class="leaderboard-identity">
@@ -398,7 +471,12 @@
 
   <!-- 输入直播间号弹框 -->
   <n-modal v-model:show="roomIdModalVisible" :mask-closable="false" auto-focus>
-    <n-card style="width: 500px" :bordered="false" role="dialog" aria-modal="true">
+    <n-card
+      style="width: min(500px, calc(100vw - 32px)); max-width: calc(100vw - 32px)"
+      :bordered="false"
+      role="dialog"
+      aria-modal="true"
+    >
       <template #header>
         <div style="font-size: 16px; font-weight: bold">输入直播间号</div>
       </template>
@@ -421,7 +499,12 @@
 
   <!-- 结果显示弹框 -->
   <n-modal v-model:show="resultModalVisible" :mask-closable="false" auto-focus>
-    <n-card style="width: 600px" :bordered="false" role="dialog" aria-modal="true">
+    <n-card
+      style="width: min(600px, calc(100vw - 32px)); max-width: calc(100vw - 32px)"
+      :bordered="false"
+      role="dialog"
+      aria-modal="true"
+    >
       <template #header>
         <div style="font-size: 16px; font-weight: bold">检测结果</div>
       </template>
@@ -446,6 +529,7 @@
 </template>
 
 <script setup lang="ts">
+import { onBeforeUnmount, reactive, shallowRef } from "vue";
 import { commonApi, recoderApi, recordHistoryApi } from "@renderer/apis";
 import { useConfirm } from "@renderer/hooks";
 import { useRouter } from "vue-router";
@@ -488,6 +572,7 @@ const filteredDashboardStreamers = computed(() => {
 });
 
 const getDashboardStreamers = async () => {
+  if (streamerLoading.value) return;
   const requestId = ++streamerRequestId;
   streamerLoading.value = true;
   streamerLoadError.value = "";
@@ -524,8 +609,7 @@ const getDashboardStreamers = async () => {
       };
     });
     streamerTotal.value = result.pagination.total;
-  } catch (error) {
-    console.error("获取主播列表失败:", error);
+  } catch {
     if (requestId === streamerRequestId) {
       streamerLoadError.value = "主播列表加载失败，请重试或前往直播录制页面查看。";
     }
@@ -587,6 +671,7 @@ const formatLeaderboardDuration = (seconds: number) => {
 };
 
 const loadLeaderboard = async () => {
+  if (leaderboardLoading.value) return;
   const requestId = ++leaderboardRequestId;
   leaderboardLoading.value = true;
   leaderboardError.value = "";
@@ -602,8 +687,7 @@ const loadLeaderboard = async () => {
     });
     if (requestId !== leaderboardRequestId) return;
     leaderboard.value = result.data;
-  } catch (error) {
-    console.error("获取主播排行榜失败:", error);
+  } catch {
     if (requestId === leaderboardRequestId) {
       leaderboardError.value = "排行榜加载失败，请重试。";
     }
@@ -620,44 +704,112 @@ const refreshLeaderboard = () => {
 
 const quenuStore = useQueueStore();
 const runningTaskNum = computed(() => quenuStore.runningTaskNum);
-const statistics = ref<{
-  startTime: number | null;
-  videoTotalDuaration: number | null;
-  recordingNum: number;
-  recorderNum: number;
-}>({
-  startTime: null,
-  videoTotalDuaration: null,
-  recordingNum: 0,
-  recorderNum: 0,
+const focusedReading = ref("");
+
+// 两组读数各自提交结果。保留上次有效值，离开看板后丢弃仍在途的响应。
+function useReading<T>(label: string, read: () => Promise<T | null>) {
+  const data = shallowRef<T | null>(null);
+  const loading = ref(false);
+  const failed = ref(false);
+  let generation = 0;
+
+  const refresh = async () => {
+    if (loading.value) return;
+    const current = ++generation;
+    loading.value = true;
+    try {
+      const next = await read();
+      if (current !== generation) return;
+      failed.value = next == null;
+      if (next != null) data.value = next;
+    } catch {
+      if (current === generation) failed.value = true;
+    } finally {
+      if (current === generation) loading.value = false;
+    }
+  };
+
+  const invalidate = () => {
+    generation++;
+    loading.value = false;
+  };
+  onDeactivated(invalidate);
+  onBeforeUnmount(invalidate);
+
+  const message = computed(() => {
+    if (loading.value) return label + (data.value ? "刷新中…" : "加载中…");
+    if (failed.value) return label + (data.value ? "刷新失败，显示上次数据。" : "加载失败。");
+    return focusedReading.value === label ? label + "已更新。" : "";
+  });
+  return reactive({ label, data, loading, failed, message, refresh });
+}
+
+const validCount = (value: number) => Number.isSafeInteger(value) && value >= 0;
+const validReading = (value: number) => Number.isFinite(value) && value >= 0;
+
+const statsReading = useReading("基础统计", async () => {
+  const data = await commonApi.appStatistics();
+  if (!data) return null;
+  const { startTime, videoTotalDuaration, recordingNum, recorderNum } = data;
+  if (!validCount(recordingNum) || !validCount(recorderNum)) return null;
+  if (startTime != null && !validReading(startTime)) return null;
+  if (
+    videoTotalDuaration != null &&
+    (!validReading(videoTotalDuaration) || !Number.isFinite(videoTotalDuaration * 1000))
+  ) {
+    return null;
+  }
+  return { startTime, videoTotalDuaration, recordingNum, recorderNum, sampledAt: Date.now() };
 });
 
-const diskSpace = ref<{
-  total: number;
-  free: number;
-  used: number;
-  usedPercentage: number;
-} | null>(null);
+const diskReading = useReading("磁盘空间", async () => {
+  const data = await commonApi.getDiskSpace();
+  if (!data) return null;
+  const { free, usedPercentage } = data;
+  if (!validReading(free) || !validReading(usedPercentage) || usedPercentage > 100) return null;
+  return { free, usedPercentage };
+});
 
-const getTime = async () => {
-  const data = await commonApi.appStatistics();
-  statistics.value = data;
-  try {
-    const diskData = await commonApi.getDiskSpace();
-    diskSpace.value = diskData;
-  } catch (error) {
-    console.error("获取磁盘空间失败:", error);
-    diskSpace.value = null;
-  }
+const readings = [statsReading, diskReading];
+const statistics = computed(() => statsReading.data);
+const staleStatistics = computed(() => statistics.value != null && statsReading.failed);
+const diskSpace = computed(() => diskReading.data);
+const lowSpace = computed(() => diskSpace.value != null && diskSpace.value.free < 5);
+const summaryStatus = computed(() =>
+  readings.map((source) => source.message).filter(Boolean).join(" "),
+);
+
+const dashboardRefreshPending = ref(false);
+let dashboardRefreshGeneration = 0;
+const runDashboardReads = () => {
+  const reads = [
+    ...readings.map((source) => source.refresh()),
+    connectTasks(),
+    getDashboardStreamers(),
+    loadLeaderboard(),
+  ];
+  return Promise.allSettled(reads);
 };
-
 const refreshDashboard = () => {
-  getTime();
-  getDashboardStreamers();
-  loadLeaderboard();
+  if (dashboardRefreshPending.value) return;
+  const current = ++dashboardRefreshGeneration;
+  dashboardRefreshPending.value = true;
+  void runDashboardReads().then(() => {
+    if (current === dashboardRefreshGeneration) dashboardRefreshPending.value = false;
+  });
 };
 
 const now = ref(Date.now());
+const uptime = computed(() => {
+  const current = statistics.value;
+  if (!current?.startTime) return "—";
+  const end = staleStatistics.value ? current.sampledAt : now.value;
+  return formatTime(Math.max(0, end - current.startTime));
+});
+const recordedTime = computed(() => {
+  const seconds = statistics.value?.videoTotalDuaration;
+  return seconds == null ? "—" : formatTime(seconds * 1000);
+});
 
 const formatTime = (time: number) => {
   const seconds = Math.floor((time / 1000) % 60);
@@ -685,36 +837,114 @@ function cleanInterval() {
   intervalId = null;
 }
 
-onDeactivated(() => {
-  cleanInterval();
-});
+// 保留共享计数。只有本次连接收到有效消息后，才把它视为已确认的实时读数。
+const taskHints = {
+  inactive: "",
+  connecting: "任务数连接中，数值未确认。",
+  waiting: "等待实时更新，任务数未确认。",
+  reconnecting: "连接中断，正在自动重连，任务数未确认。",
+  invalid: "任务数异常，等待有效更新。",
+  failed: "任务数连接失败，数值未确认。",
+  live: "",
+};
+const taskPhase = ref<keyof typeof taskHints>("inactive");
+const taskRetryFocused = ref(false);
+const taskStatus = computed(() =>
+  taskPhase.value === "live" && taskRetryFocused.value
+    ? "任务数已更新。"
+    : taskHints[taskPhase.value],
+);
+let taskSource: EventSource | null = null;
+let taskGeneration = 0;
 
-let eventSource: EventSource | null = null;
-async function getRunningTaskNum() {
-  if (eventSource && eventSource?.readyState !== 2) return;
-  eventSource = await commonApi.getRunningTaskNum();
+function closeTaskSource() {
+  if (!taskSource) return;
+  taskSource.onmessage = null;
+  taskSource.onerror = null;
+  taskSource.onopen = null;
+  taskSource.close();
+  taskSource = null;
+}
 
-  eventSource.onmessage = function (event) {
-    const data = JSON.parse(event.data || "{}");
-    quenuStore.setRunningTaskNum(data.num);
-  };
+function parseTaskCount(data: string) {
+  try {
+    const count: unknown = JSON.parse(data)?.num;
+    return typeof count === "number" && validCount(count) ? count : null;
+  } catch {
+    return null;
+  }
+}
+
+async function connectTasks() {
+  if (taskPhase.value === "inactive" || taskPhase.value === "connecting") return;
+  // EventSource 会自行重连，只替换已终止的连接。
+  if (taskSource && taskSource.readyState !== 2) return;
+  closeTaskSource();
+  const current = ++taskGeneration;
+  taskPhase.value = "connecting";
+  try {
+    const source: EventSource = await commonApi.getRunningTaskNum();
+    if (current !== taskGeneration) {
+      source.close();
+      return;
+    }
+    taskSource = source;
+    // 即使已解绑，先前排队的回调也不能再写入共享状态。
+    const checkConnection = () => {
+      if (current !== taskGeneration || taskSource !== source) return false;
+      if (source.readyState !== 2) return true;
+      closeTaskSource();
+      taskPhase.value = "failed";
+      return false;
+    };
+    if (!checkConnection()) return;
+    taskPhase.value = "waiting";
+    source.onopen = () => {
+      if (checkConnection() && source.readyState === 1) taskPhase.value = "waiting";
+    };
+    source.onerror = () => {
+      if (checkConnection()) taskPhase.value = "reconnecting";
+    };
+    source.onmessage = (event) => {
+      if (!checkConnection() || source.readyState !== 1) return;
+      const count = parseTaskCount(event.data);
+      if (count === null) {
+        taskPhase.value = "invalid";
+        return;
+      }
+      if (runningTaskNum.value !== count) quenuStore.setRunningTaskNum(count);
+      taskPhase.value = "live";
+    };
+  } catch {
+    if (current !== taskGeneration) return;
+    closeTaskSource();
+    taskPhase.value = "failed";
+  }
 }
 
 onActivated(() => {
-  getTime();
-  getDashboardStreamers();
-  loadLeaderboard();
+  taskPhase.value = "waiting";
+  now.value = Date.now();
+  void runDashboardReads();
   createInterval();
-  getRunningTaskNum();
 });
 
-onDeactivated(() => {
+function deactivateDashboard() {
+  dashboardRefreshGeneration++;
+  dashboardRefreshPending.value = false;
+  taskGeneration++;
+  taskPhase.value = "inactive";
+  taskRetryFocused.value = false;
+  focusedReading.value = "";
+  streamerRequestId++;
+  streamerLoading.value = false;
+  leaderboardRequestId++;
+  leaderboardLoading.value = false;
+  closeTaskSource();
   cleanInterval();
-  if (eventSource) {
-    eventSource.close();
-    eventSource = null;
-  }
-});
+}
+onDeactivated(deactivateDashboard);
+onBeforeUnmount(deactivateDashboard);
 
 const confirm = useConfirm();
 const notice = useNotice();
@@ -771,6 +1001,13 @@ const navigateToRecorder = () => {
 const navigateToQueue = () => {
   router.push({ name: "Queue" });
 };
+
+const activateNavigationCard = (event: KeyboardEvent, navigate: () => void) => {
+  if (event.target !== event.currentTarget) return;
+  if (event.key !== "Enter" && event.key !== " ") return;
+  event.preventDefault();
+  navigate();
+};
 </script>
 
 <style scoped lang="less">
@@ -782,6 +1019,8 @@ const navigateToQueue = () => {
 
 .page-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 24px;
@@ -794,6 +1033,55 @@ const navigateToQueue = () => {
   }
 }
 
+.summary-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+
+  &.has-message {
+    margin-bottom: 16px;
+  }
+}
+
+.summary-retry {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+  }
+
+  &[aria-disabled="true"] {
+    cursor: progress;
+  }
+}
+
+.task-status:empty {
+  margin-top: 0;
+}
+
+.task-retry {
+  margin-top: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+
+  &[aria-disabled="true"][aria-busy="false"] {
+    cursor: default;
+  }
+}
+
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
@@ -802,6 +1090,8 @@ const navigateToQueue = () => {
 }
 
 .stat-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   transition: all 0.3s ease;
 
   &.disk-space-warning {
@@ -817,6 +1107,11 @@ const navigateToQueue = () => {
 
     &:hover {
       transform: translateY(-6px);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--primary-color);
+      outline-offset: 2px;
     }
   }
 
@@ -964,7 +1259,7 @@ const navigateToQueue = () => {
   }
 
   .stats-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .stat-card .stat-value {

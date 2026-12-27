@@ -11,13 +11,10 @@
           }"
           >{{ statusMap[item.status].text }}</span
         >
-        <n-icon v-if="item.error" :size="18" :title="item.error">
-          <AlertCircleOutline
-            :style="{
-              color: statusMap[item.status].color,
-            }"
-          ></AlertCircleOutline>
-        </n-icon>
+        <details v-if="item.error" class="task-error">
+          <summary>查看任务错误</summary>
+          <span class="task-error-text" role="alert">{{ item.error }}</span>
+        </details>
       </div>
       <div class="btns">
         <!-- <n-icon
@@ -29,84 +26,96 @@
         >
           <SearchInfo24Regular />
         </n-icon> -->
-        <n-icon
-          v-if="['error'].includes(item.status) && item.action.includes('restart')"
-          :size="20"
-          class="btn pointer"
-          title="重试任务"
-          @click="handleRestart(item.taskId)"
+        <button
+          v-if="control || focusedMethod"
+          type="button"
+          :class="(control?.method ?? focusedMethod) === 'restart' ? 'retry-button' : 'start-button'"
+          :title="actionLabel"
+          :aria-label="`${actionLabel}：${item.name}`"
+          :aria-disabled="runDisabled"
+          :disabled="runBusy"
+          :aria-busy="control?.state === 'pending' || control?.state === 'refreshing'"
+          @focus="focusedMethod = control?.method"
+          @blur="focusedMethod = undefined"
+          @click="!runDisabled && emit('run')"
         >
-          <Refresh />
-        </n-icon>
-        <n-icon
+          <n-icon v-if="control && !control.state" :size="16" aria-hidden="true">
+            <Refresh v-if="control?.method === 'restart'" />
+            <PlaySharp v-else />
+          </n-icon>
+          {{ control && !control.state ? control.label : actionLabel }}
+        </button>
+        <button
           v-if="
             ['pending', 'running', 'paused'].includes(item.status) && item.type === TaskType.bili
           "
-          :size="20"
-          class="btn pointer"
+          type="button"
+          class="icon-button"
           title="添加视频"
+          :aria-label="`添加视频，${item.name}`"
           @click="addExtraVideoTask(item.taskId)"
         >
-          <AddCircleOutline />
-        </n-icon>
-        <n-icon
+          <AddCircleOutline aria-hidden="true" />
+        </button>
+        <button
           v-if="
             ['pending', 'running', 'paused'].includes(item.status) &&
             item.type === TaskType.biliUpload
           "
-          :size="20"
-          class="btn pointer"
+          type="button"
+          class="icon-button"
           title="编辑名称"
+          :aria-label="`编辑名称，${item.name}`"
           @click="editVideoPartName(item.taskId, item)"
         >
-          <PencilOutline />
-        </n-icon>
+          <PencilOutline aria-hidden="true" />
+        </button>
 
-        <n-icon
-          v-if="item.status === 'pending' || item.status === 'paused'"
-          :size="20"
-          class="btn pointer"
-          title="开始"
-          @click="handleStart(item.taskId, item)"
-        >
-          <PlaySharp />
-        </n-icon>
-        <n-icon
+        <button
           v-if="item.action.includes('pause') && item.status === 'running'"
-          :size="20"
-          class="btn pointer"
-          title="暂停"
-          @click="handlePause(item.taskId)"
+          type="button"
+          class="icon-button"
+          :title="pauseLabel"
+          :aria-label="`${pauseLabel}，${item.name}`"
+          :aria-busy="pauseControl?.state === 'pending' || pauseControl?.state === 'refreshing'"
+          :aria-disabled="Boolean(pauseControl)"
+          :disabled="Boolean(pauseControl)"
+          @click="emit('pause')"
         >
-          <PauseSharp />
-        </n-icon>
-        <n-icon
+          <PauseSharp aria-hidden="true" />
+        </button>
+        <button
           v-if="
-            (item.action.includes('kill') && item.status === 'running') || item.status === 'paused'
+            item.action.includes('kill') && ['running', 'paused'].includes(item.status)
           "
-          :size="20"
-          class="btn pointer"
-          title="中止"
-          @click="handleKill(item)"
+          type="button"
+          class="icon-button"
+          :title="killLabel"
+          :aria-label="`${killLabel}，${item.name}`"
+          :aria-busy="killControl?.busy ?? false"
+          :aria-disabled="Boolean(killControl)"
+          :disabled="Boolean(killControl)"
+          @click="emit('kill')"
         >
-          <CloseOutline />
-        </n-icon>
+          <CloseOutline aria-hidden="true" />
+        </button>
         <template v-if="!isWeb">
-          <n-icon
+          <button
             v-if="
               item.status === 'completed' &&
               item.type !== TaskType.biliUpload &&
               item.type !== TaskType.bili &&
               item.output
             "
-            :size="20"
-            class="btn pointer"
+            type="button"
+            class="icon-button"
             title="打开文件夹"
+            :aria-label="`打开文件夹，${item.name}`"
             @click="handleOpenDir(item)"
           >
-            <FolderOpenOutlined />
-          </n-icon>
-          <n-icon
+            <FolderOpenOutlined aria-hidden="true" />
+          </button>
+          <button
             v-if="
               item.status === 'completed' &&
               item.type !== TaskType.biliUpload &&
@@ -114,62 +123,63 @@
               item.type !== TaskType.flvRepair &&
               item.output
             "
-            :size="20"
-            class="btn pointer"
+            type="button"
+            class="icon-button"
             title="打开文件"
+            :aria-label="`打开文件，${item.name}`"
             @click="handleOpenFile(item)"
           >
-            <FileOpenOutlined />
-          </n-icon>
+            <FileOpenOutlined aria-hidden="true" />
+          </button>
         </template>
         <template v-else>
-          <n-icon
+          <button
             v-if="item.status === 'completed' && item.type === TaskType.ffmpeg && item.output"
-            :size="20"
-            class="btn pointer"
+            type="button"
+            class="icon-button"
             title="下载"
+            :aria-label="`下载，${item.name}`"
             @click="handleDownload(item)"
           >
-            <DownloadOutline />
-          </n-icon>
+            <DownloadOutline aria-hidden="true" />
+          </button>
         </template>
 
-        <n-icon
+        <button
           v-if="item.status === 'completed' && item.type === TaskType.bili && item.output"
-          :size="20"
-          class="btn pointer"
+          type="button"
+          class="icon-button"
           title="打开稿件"
+          :aria-label="`打开稿件，${item.name}`"
           @click="openExternal(item)"
         >
-          <LiveTvOutlined />
-        </n-icon>
-        <n-icon
-          v-if="
-            item.type === TaskType.ffmpeg &&
-            item.output &&
-            (item.status === 'error' || item.status === 'completed')
-          "
-          :size="20"
-          class="btn pointer"
-          title="删除文件"
-          @click="handleRemoveFile(item.taskId)"
+          <LiveTvOutlined aria-hidden="true" />
+        </button>
+        <button
+          v-if="fileControl"
+          type="button"
+          class="remove-file"
+          :aria-label="`${fileControl.label}，${item.name}`"
+          :aria-busy="fileControl.busy"
+          :aria-disabled="fileControl.disabled"
+          @click="!fileControl.disabled && emit('removeFile')"
         >
-          <CloseSharp />
-        </n-icon>
-        <n-icon
-          v-if="
-            item.status === 'completed' ||
-            item.status === 'error' ||
-            item.status === 'pending' ||
-            item.status === 'canceled'
-          "
-          :size="20"
-          class="btn pointer"
+          <span aria-live="polite">{{ fileControl.label }}</span>
+        </button>
+        <button
+          v-if="recordControl"
+          type="button"
+          class="remove-record"
           title="删除记录"
-          @click="handleRemoveRecord(item.taskId)"
+          :aria-label="`${recordControl.label}，${item.name}`"
+          :aria-disabled="recordControl.disabled"
+          :aria-busy="recordControl.busy"
+          @focus="emit('recordFocus', true)"
+          @blur="emit('recordFocus', false)"
+          @click="!recordControl.disabled && emit('removeRecord')"
         >
-          <TrashOutline />
-        </n-icon>
+          {{ recordControl.label }}
+        </button>
       </div>
     </div>
     <n-progress
@@ -229,10 +239,7 @@
 import {
   PlaySharp,
   PauseSharp,
-  TrashOutline,
   CloseOutline,
-  AlertCircleOutline,
-  CloseSharp,
   AddCircleOutline,
   DownloadOutline,
   PencilOutline,
@@ -240,7 +247,6 @@ import {
 } from "@vicons/ionicons5";
 import { FileOpenOutlined, FolderOpenOutlined, LiveTvOutlined } from "@vicons/material";
 // import { SearchInfo24Regular } from "@vicons/fluent";
-import { useConfirm } from "@renderer/hooks";
 import { useQueueStore } from "@renderer/stores";
 import { formatSeconds, supportedVideoExtensions } from "@renderer/utils";
 import { TaskType } from "@biliLive-tools/shared/enum.js";
@@ -252,16 +258,82 @@ import type { Task } from "@renderer/types";
 
 interface Props {
   item: Task;
+  control?: {
+    method: "start" | "resume" | "restart";
+    label: string;
+    submittedLabel: string;
+    state?: "pending" | "refreshing" | "submitted";
+  };
+  pauseControl?: {
+    method: "pause";
+    label: string;
+    submittedLabel: string;
+    state?: "pending" | "refreshing" | "submitted";
+  };
+  killControl?: {
+    label: string;
+    busy: boolean;
+  };
+  fileControl?: {
+    label: string;
+    busy: boolean;
+    disabled: boolean;
+  };
+  recordControl?: {
+    label: string;
+    busy: boolean;
+    disabled: boolean;
+    locksRun: boolean;
+  };
   showProgress?: boolean;
   showInfo?: boolean;
 }
 
+const emit = defineEmits<{
+  run: [];
+  pause: [];
+  kill: [];
+  removeFile: [];
+  removeRecord: [];
+  recordFocus: [focused: boolean];
+}>();
 const props = withDefaults(defineProps<Props>(), {
   showProgress: true,
   showInfo: true,
 });
 
 const item = computed(() => props.item);
+const runDisabled = computed(
+  () =>
+    !props.control ||
+    !!props.control.state ||
+    !!props.fileControl?.busy ||
+    !!props.recordControl?.locksRun,
+);
+const runBusy = computed(
+  () =>
+    props.control?.state === "pending" ||
+    props.control?.state === "refreshing" ||
+    !!props.fileControl?.busy,
+);
+const pauseLabel = computed(() => {
+  const control = props.pauseControl;
+  if (!control) return "暂停";
+  if (control.state === "pending") return "正在提交暂停请求…";
+  if (control.state === "refreshing") return "暂停请求已提交，正在刷新…";
+  return "暂停请求已提交，等待刷新";
+});
+// 列表更新后若当前操作消失，保留已聚焦按钮并说明新状态，失焦后再移除。
+const focusedMethod = ref<NonNullable<Props["control"]>["method"]>();
+const actionLabel = computed(() => {
+  const control = props.control;
+  if (!control) return statusMap[item.value.status].text;
+  const { label, state, submittedLabel } = control;
+  if (state === "submitted") return `${submittedLabel}，待刷新`;
+  if (state === "refreshing") return `${submittedLabel}，刷新中…`;
+  if (state === "pending" && control.method === "start") return "正在提交开始请求…";
+  return state === "pending" ? `${label}中…` : `${label}任务`;
+});
 const isWeb = computed(() => window.isWeb);
 const inputFiles = computed(() => {
   const files = item.value.extra?.inputFiles;
@@ -292,8 +364,8 @@ const formatFileSize = (size: number) => {
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unitIndex]}`;
 };
 
-const confirm = useConfirm();
 const store = useQueueStore();
+const killLabel = computed(() => props.killControl?.label ?? "中止");
 
 const statusMap: {
   [key in Task["status"]]: {
@@ -334,44 +406,6 @@ const statusMap: {
   },
 };
 
-const handleStart = (taskId: string, task: Task) => {
-  if (task.status === "paused") {
-    taskApi.resume(taskId);
-  } else if (task.status === "pending") {
-    taskApi.start(taskId);
-  }
-  store.getQuenu();
-};
-
-const handlePause = async (taskId: string) => {
-  await taskApi.pause(taskId);
-  store.getQuenu();
-};
-
-const handleKill = async (task: Task) => {
-  if (task.type === TaskType.ffmpeg) {
-    const [status, notSavePorcess] = await confirm.warning({
-      content: "确定要中止任务吗？注意保存进度需要额外时间",
-      showCheckbox: true,
-      checkboxText: "不保存进度",
-    });
-    if (!status) return;
-    if (!notSavePorcess) {
-      taskApi.interrupt(task.taskId);
-    } else {
-      taskApi.cancel(task.taskId);
-    }
-  } else {
-    const [status] = await confirm.warning({
-      content: "确定要中止任务吗？",
-    });
-    if (!status) return;
-    taskApi.cancel(task.taskId);
-  }
-
-  store.getQuenu();
-};
-
 const handleOpenDir = (item: Task) => {
   window.api.common.showItemInFolder(item.output!);
 };
@@ -390,30 +424,6 @@ const openExternal = (item: Task) => {
       `https://member.bilibili.com/platform/upload/video/frame?type=edit&version=new&aid=${item?.output}`,
     );
   }
-};
-
-const handleRemoveRecord = async (taskId: string) => {
-  await taskApi.removeRecord(taskId);
-  store.getQuenu();
-};
-
-const handleRestart = async (taskId: string) => {
-  await taskApi.restart(taskId);
-  store.getQuenu();
-};
-
-const notice = useNotification();
-const handleRemoveFile = async (taskId: string) => {
-  const [status] = await confirm.warning({
-    content: "确定要删除输出文件吗？",
-    showCheckbox: false,
-  });
-  if (!status) return;
-  await taskApi.removeFile(taskId);
-  notice.success({
-    title: "移除成功",
-    duration: 1000,
-  });
 };
 
 const handleDownload = async (item: Task) => {
@@ -493,10 +503,14 @@ const editVideoPartName = async (taskId: string, item: Task) => {
     font-size: 12px;
     color: #999;
     display: flex;
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
     gap: 10px;
   }
   .content-container {
     display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
     justify-content: space-between;
     align-items: center;
   }
@@ -506,8 +520,9 @@ const editVideoPartName = async (taskId: string, item: Task) => {
 
   .name-container {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    overflow: hidden;
+    min-width: 0;
 
     .name {
       margin-right: 10px;
@@ -516,6 +531,34 @@ const editVideoPartName = async (taskId: string, item: Task) => {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .task-error {
+      flex: 1 1 100%;
+      min-width: 0;
+      max-width: 100%;
+      color: var(--color-error);
+      overflow-wrap: anywhere;
+
+      summary {
+        min-height: 32px;
+        padding: 4px 8px;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+        &:focus-visible {
+          outline: 2px solid currentColor;
+          outline-offset: 2px;
+        }
+      }
+
+      .task-error-text {
+        display: block;
+        max-width: 100%;
+        max-height: 12rem;
+        padding: 4px 8px 8px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        overflow: auto;
+      }
+    }
     .status {
       flex: none;
       font-size: 12px;
@@ -523,9 +566,45 @@ const editVideoPartName = async (taskId: string, item: Task) => {
     }
   }
   .btns {
-    flex: none;
     display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin-left: auto;
+    max-width: 100%;
     gap: 4px;
+    .remove-record,
+    .remove-file,
+    .retry-button,
+    .start-button {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+      min-width: 0;
+      max-width: 100%;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      padding: 4px 8px;
+      min-height: 32px;
+      font: inherit;
+      color: inherit;
+      border: 1px solid currentColor;
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+      &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+      }
+      &:hover {
+        background: var(--bg-hover);
+      }
+      &[aria-disabled="true"] {
+        cursor: not-allowed;
+      }
+      &[aria-busy="true"] {
+        cursor: progress;
+      }
+    }
     .btn {
       padding: 5px;
     }
@@ -533,6 +612,32 @@ const editVideoPartName = async (taskId: string, item: Task) => {
       background: var(--bg-hover);
       border-radius: 50%;
       // padding: 5px;
+    }
+    .icon-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 32px;
+      min-height: 32px;
+      padding: 4px;
+      color: inherit;
+      font: inherit;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      cursor: pointer;
+
+      &:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+      }
+      &:hover {
+        background: var(--bg-hover);
+      }
+      &:disabled {
+        cursor: progress;
+        opacity: 0.7;
+      }
     }
   }
 }
