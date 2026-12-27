@@ -7,6 +7,7 @@ import { TaskType } from "../enum.js";
 import { isWin32 } from "../utils/index.js";
 import log from "../utils/log.js";
 import { AbstractTask } from "./core/index.js";
+import { createFFmpegProgress } from "./ffmpegProgress.js";
 import {
   parseFFmpegBenchmarkStats,
   withFFmpegBenchmarkEnabled,
@@ -54,6 +55,8 @@ export interface ParallelFFmpegTaskOptions {
 
 export interface ParallelFFmpegTaskCallbacks {
   onStart?: () => void;
+  /** 排队和分片期间目标文件可能变化，在拼接写入前再次检查。 */
+  beforeConcat?: () => Promise<void>;
   onEnd?: (output: string) => void;
   onError?: (err: string) => void;
 }
@@ -83,12 +86,23 @@ type WorkerState = {
   index: number;
   child?: ReturnType<typeof spawn>;
   progressSeconds: number;
-  frameCount: number;
   done: boolean;
   startedAtIso?: string;
   startedMonotonicNs?: bigint;
   timing?: ParallelWorkerTiming;
 };
+
+function hasProgressPipe(args: string[]): boolean {
+  const index = args.indexOf("-progress");
+  return index >= 0 && args[index + 1] === "pipe:1";
+}
+
+function trackProgress(child: ReturnType<typeof spawn>, onTime?: (seconds: number) => void) {
+  const progress = createFFmpegProgress(onTime);
+  child.stdout?.setEncoding("utf8");
+  child.stdout?.on("data", progress.push);
+  return progress.finish;
+}
 
 /**
  * 把一条长时间线的字幕渲染拆成多个独立 ffmpeg 进程并行执行，最后无损拼接视频并复用原始音轨。
@@ -109,9 +123,11 @@ export class ParallelFFmpegTask extends AbstractTask {
   private readonly activeChildren = new Set<ReturnType<typeof spawn>>();
   /** Cached aggregate avoids scanning every worker for each FFmpeg progress update. */
   private processedSeconds = 0;
+  /** 只有分片和拼接都请求进度的命令才核对帧数。每个分片关闭时只累计一次。 */
+  private expectedFrames?: number;
   private cancelling = false;
   private cancelMessage = "";
-  private workerFailure?: Error;
+  private workerFailure?: { error: Error; index: number };
   private finalized = false;
 
   constructor(
@@ -124,13 +140,18 @@ export class ParallelFFmpegTask extends AbstractTask {
     this.totalDuration = Math.max(0.001, options.totalDuration);
     this.tempDir = options.tempDir;
     this.concatArgs = options.concatArgs;
+    if (
+      hasProgressPipe(this.concatArgs) &&
+      options.workers.every(({ args }) => hasProgressPipe(args))
+    ) {
+      this.expectedFrames = 0;
+    }
     this.collectWorkerResourceStats = options.collectWorkerResourceStats ?? false;
     this.callbacks = callbacks;
     this.workers = options.workers.map((spec, index) => ({
       spec,
       index,
       progressSeconds: 0,
-      frameCount: 0,
       done: false,
     }));
     this.progress = 0;
@@ -138,14 +159,8 @@ export class ParallelFFmpegTask extends AbstractTask {
     this.limitTime = options.limitTime;
     if (options.name) this.name = options.name;
 
-    for (const worker of this.workers) {
-      log.info(
-        `ffmpeg parallel worker ${this.taskId} #${worker.index + 1}/${this.workers.length} has been added, command: ${worker.spec.args.join(" ")}`,
-      );
-    }
-    log.info(
-      `ffmpeg parallel task ${this.taskId} has been added, workers: ${this.workers.length}, concat: ${this.concatArgs.join(" ")}`,
-    );
+    // 参数、滤镜和任务名都可能包含文件名。日志只记录任务标识、阶段和数量。
+    log.info(`parallel task ${this.taskId} queued, workers: ${this.workers.length}`);
   }
 
   /** Return phase timings separating FFmpeg worker execution from final concat. */
@@ -197,14 +212,18 @@ export class ParallelFFmpegTask extends AbstractTask {
   private async run() {
     try {
       await fs.ensureDir(this.tempDir);
-      for (const worker of this.workers) {
-        log.info(
-          `task ${this.taskId} worker #${worker.index + 1} start: ${this.ffmpegPath} ${worker.spec.args.join(" ")}`,
-        );
-      }
-      const results = await this.measurePhase("worker-batch", () =>
-        Promise.allSettled(this.workers.map((worker) => this.runWorker(worker))),
-      );
+      // 建目录期间取消时还没有子进程可终止，不能再启动分片。
+      if (this.cancelling) throw new Error(this.cancelMessage || "任务取消");
+      const results = await this.measurePhase("worker-batch", () => {
+        const running: Promise<void>[] = [];
+        for (const worker of this.workers) {
+          // spawn 可能同步抛错。停止启动新分片，仍需等待已启动的进程关闭。
+          if (this.workerFailure || this.cancelling) break;
+          log.info(`task ${this.taskId} worker #${worker.index + 1} start`);
+          running.push(this.runWorker(worker));
+        }
+        return Promise.allSettled(running);
+      });
       const firstFailure = results.find(
         (result): result is PromiseRejectedResult => result.status === "rejected",
       );
@@ -215,10 +234,12 @@ export class ParallelFFmpegTask extends AbstractTask {
       this.progress = 99;
       this.emitProgress(`并行 ${this.workers.length} 路 · 正在拼接并合入原始音轨`);
       await this.measurePhase("concat", () => this.runConcat());
-      if (this.cancelling) {
-        throw new Error(this.cancelMessage || "任务取消");
-      }
       await this.cleanupTemp();
+      // 清理期间仍可取消。成功回调可能回收原片，必须在最后一次等待后判断，且不重复清理。
+      if (this.cancelling) {
+        this.finishError(this.cancelMessage || "任务取消");
+        return;
+      }
       this.finishSuccess();
     } catch (error) {
       // 任一分片失败或任务被取消时，先终止仍在运行的其他分片，避免孤儿 ffmpeg 进程。
@@ -228,6 +249,43 @@ export class ParallelFFmpegTask extends AbstractTask {
     }
   }
 
+  private failWorker(worker: WorkerState, error: unknown): Error {
+    // 只终止一次，避免被连带终止的分片覆盖首个错误或反复发送终止信号。
+    if (!this.workerFailure) {
+      this.workerFailure = {
+        error: error instanceof Error ? error : new Error(String(error)),
+        index: worker.index,
+      };
+      this.killActiveChildren();
+    }
+    return this.workerFailure.error;
+  }
+
+  private checkWorkerOutput(
+    worker: WorkerState,
+    code: number | null,
+    frames: number | undefined,
+    stderrTail: string,
+  ) {
+    if (this.workerFailure || this.cancelling) return;
+    const segment = `${worker.index + 1}/${this.workers.length}`;
+    if (code !== 0 || frames === 0) {
+      const reason = frames === 0 ? "，未输出视频帧，已停止拼接" : "";
+      const details = code === 0 ? "" : ` (exit ${code}): ${stderrTail.trim().slice(-1600)}`;
+      this.failWorker(worker, new Error(`并行压制分片 ${segment} 失败` + reason + details));
+      return;
+    }
+    if (this.expectedFrames === undefined) return;
+    if (frames === undefined || !Number.isSafeInteger(this.expectedFrames + frames)) {
+      this.failWorker(
+        worker,
+        new Error(`无法确认分片 ${segment} 的视频帧数，已停止拼接，请检查 FFmpeg 进度输出`),
+      );
+      return;
+    }
+    this.expectedFrames += frames;
+  }
+
   private runWorker(worker: WorkerState): Promise<void> {
     return new Promise((resolve, reject) => {
       worker.startedAtIso = new Date().toISOString();
@@ -235,20 +293,31 @@ export class ParallelFFmpegTask extends AbstractTask {
       const workerArgs = this.collectWorkerResourceStats
         ? withFFmpegBenchmarkEnabled(worker.spec.args)
         : worker.spec.args;
-      const child = spawn(this.ffmpegPath, workerArgs, {
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      let child: ReturnType<typeof spawn>;
+      try {
+        child = spawn(this.ffmpegPath, workerArgs, {
+          windowsHide: true,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (error) {
+        reject(this.failWorker(worker, error));
+        return;
+      }
       worker.child = child;
       this.activeChildren.add(child);
-      let stdoutBuffer = "";
+      const finishProgress = trackProgress(child, (seconds) => this.updateWorkerTime(worker, seconds));
       let stderrTail = "";
-      let settled = false;
-
-      const settle = (error?: Error) => {
-        if (settled) return;
-        settled = true;
+      // error 不代表进程及其管道已经关闭。先通知其他分片停止，等 close 再清理。
+      child.on("error", (error) => {
+        if (!this.cancelling) this.failWorker(worker, error);
+      });
+      child.once("close", (code) => {
         this.activeChildren.delete(child);
+        const { frameCount, finalFrameCount } = finishProgress();
+        this.checkWorkerOutput(worker, code, finalFrameCount, stderrTail);
+        if (code === 0 && !this.workerFailure) {
+          this.setWorkerProgress(worker, worker.spec.duration);
+        }
         worker.done = true;
         worker.child = undefined;
         if (worker.startedAtIso && worker.startedMonotonicNs !== undefined) {
@@ -259,65 +328,24 @@ export class ParallelFFmpegTask extends AbstractTask {
             startedAtIso: worker.startedAtIso,
             finishedAtIso: new Date().toISOString(),
             elapsedMs: Number(process.hrtime.bigint() - worker.startedMonotonicNs) / 1_000_000,
-            frameCount: worker.frameCount,
+            frameCount,
             benchmarkStats: this.collectWorkerResourceStats
               ? parseFFmpegBenchmarkStats(stderrTail)
               : null,
           };
         }
-        if (error) reject(error);
+        if (this.workerFailure) reject(this.workerFailure.error);
         else resolve();
-      };
-
-      child.stdout?.setEncoding("utf8");
-      child.stdout?.on("data", (chunk: string) => {
-        stdoutBuffer += chunk;
-        const lines = stdoutBuffer.split(/\r?\n/);
-        stdoutBuffer = lines.pop() ?? "";
-        for (const line of lines) this.handleProgressLine(worker, line);
-        if (stdoutBuffer.length > 8192) stdoutBuffer = stdoutBuffer.slice(-8192);
       });
+
       child.stderr?.setEncoding("utf8");
       child.stderr?.on("data", (chunk: string) => {
         stderrTail = (stderrTail + chunk).slice(-8000);
       });
-      child.on("error", (error) => {
-        // 保留最先触发的 worker 原始错误，避免被随后终止的兄弟进程覆盖。
-        this.workerFailure ??= error instanceof Error ? error : new Error(String(error));
-        this.killActiveChildren();
-        settle(this.workerFailure);
-      });
-      child.on("close", (code) => {
-        if (code === 0) {
-          this.setWorkerProgress(worker, worker.spec.duration);
-          settle();
-        } else {
-          // 其他 worker 可能因首个失败而被 SIGKILL，exit=null 且没有 stderr。
-          // 此时所有被连带终止的 worker 都返回首个真实失败原因。
-          this.workerFailure ??= new Error(
-            `并行压制分片 ${worker.index + 1}/${this.workers.length} 失败 (exit ${code}): ${stderrTail.trim().slice(-1600)}`,
-          );
-          this.killActiveChildren();
-          settle(this.workerFailure);
-        }
-      });
     });
   }
 
-  private handleProgressLine(worker: WorkerState, line: string) {
-    const separator = line.indexOf("=");
-    if (separator === -1) return;
-    const key = line.slice(0, separator).trim();
-    const value = line.slice(separator + 1).trim();
-    if (key === "frame") {
-      const frames = Number(value);
-      if (Number.isSafeInteger(frames) && frames >= 0) worker.frameCount = frames;
-      return;
-    }
-    if (key !== "out_time_us" && key !== "out_time_ms") return;
-    const rawMicroseconds = Number(value);
-    if (!Number.isFinite(rawMicroseconds)) return;
-    const rawSeconds = rawMicroseconds / 1_000_000;
+  private updateWorkerTime(worker: WorkerState, rawSeconds: number) {
     // 分片使用 -copyts 时 out_time 是源时间线上的绝对时间；兼容 ffmpeg 回报相对时间的版本。
     const seconds =
       rawSeconds >= Math.max(0, worker.spec.start - 0.25) ? rawSeconds - worker.spec.start : rawSeconds;
@@ -349,65 +377,71 @@ export class ParallelFFmpegTask extends AbstractTask {
     this.emitter.emit("task-progress", { taskId: this.taskId });
   }
 
-  private runConcat(): Promise<void> {
+  private async runConcat(): Promise<void> {
     if (this.cancelling) {
-      return Promise.reject(new Error(this.cancelMessage || "任务取消"));
+      throw new Error(this.cancelMessage || "任务取消");
     }
+    const verifyEnd = hasProgressPipe(this.concatArgs);
+    const expectedFrames = this.expectedFrames;
+    const listPath = `${this.tempDir}/concat-list.txt`;
+    const listContent = this.workers.map((worker) => `file '${worker.index}.mp4'`).join("\n");
+    await fs.writeFile(listPath, listContent, "utf8");
+    if (!this.cancelling && this.callbacks.beforeConcat) await this.callbacks.beforeConcat();
+    // 写清单或检查输出期间都可能取消，启动拼接前再确认。
+    if (this.cancelling) {
+      throw new Error(this.cancelMessage || "任务取消");
+    }
+
+    log.info(`task ${this.taskId} concat start after ${this.workers.length} segments`);
     return new Promise((resolve, reject) => {
-      const listName = "concat-list.txt";
-      const listPath = `${this.tempDir}/${listName}`;
-      const listContent = this.workers.map((worker) => `file '${worker.index}.mp4'`).join("\n");
-      log.info(`task ${this.taskId} concat start after ${this.workers.length} segments`);
-      void fs
-        .writeFile(listPath, listContent, "utf8")
-        .then(() => {
-          // Cancellation can arrive while the concat list is being written.
-          // Do not launch a new FFmpeg process after the user has cancelled.
-          if (this.cancelling) {
-            throw new Error(this.cancelMessage || "任务取消");
-          }
-          const child = spawn(this.ffmpegPath, this.concatArgs, {
-            cwd: this.tempDir,
-            windowsHide: true,
-            stdio: ["ignore", "pipe", "pipe"],
-          });
-          this.activeChildren.add(child);
-          let stderrTail = "";
-          child.stdout?.resume();
-          child.stderr?.setEncoding("utf8");
-          child.stderr?.on("data", (chunk: string) => {
-            stderrTail = (stderrTail + chunk).slice(-8000);
-          });
-          let settled = false;
-          const settle = (error?: Error) => {
-            if (settled) return;
-            settled = true;
-            this.activeChildren.delete(child);
-            if (error) reject(error);
-            else resolve();
-          };
-          child.on("error", (error) => {
-            settle(error instanceof Error ? error : new Error(String(error)));
-          });
-          child.on("close", (code) => {
-            if (code === 0) settle();
-            else
-              settle(
-                new Error(
-                  `并行压制拼接失败 (exit ${code}): ${stderrTail.trim().slice(-1600)}`,
-                ),
-              );
-          });
-        })
-        .catch(reject);
+      const child = spawn(this.ffmpegPath, this.concatArgs, {
+        cwd: this.tempDir,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      this.activeChildren.add(child);
+
+      const finishProgress = verifyEnd ? trackProgress(child) : undefined;
+      if (!verifyEnd) child.stdout?.resume();
+      let stderrTail = "";
+      child.stderr?.setEncoding("utf8");
+      child.stderr?.on("data", (chunk: string) => {
+        stderrTail = (stderrTail + chunk).slice(-8000);
+      });
+      let concatFailure: Error | undefined;
+      child.on("error", (error) => {
+        concatFailure ??= error;
+      });
+      child.once("close", (code) => {
+        this.activeChildren.delete(child);
+        const report = finishProgress?.();
+        if (concatFailure) {
+          reject(concatFailure);
+        } else if (code !== 0) {
+          reject(new Error(`并行压制拼接失败 (exit ${code}): ${stderrTail.trim().slice(-1600)}`));
+        } else if (report && !report.ended) {
+          // -n 拒写时可能返回 0 且没有进度。
+          reject(new Error("并行压制未确认拼接完成，请检查输出文件是否已存在或可写"));
+        } else if (expectedFrames !== undefined && report?.finalFrameCount === undefined) {
+          reject(new Error("无法确认拼接后的视频帧数，请检查 FFmpeg 进度输出和成品完整性"));
+        } else if (expectedFrames !== undefined && report?.finalFrameCount !== expectedFrames) {
+          reject(
+            new Error(
+              `并行压制拼接帧数不符，分片共 ${expectedFrames} 帧，拼接后 ${report?.finalFrameCount} 帧，请检查成品完整性`,
+            ),
+          );
+        } else {
+          resolve();
+        }
+      });
     });
   }
 
   private async cleanupTemp() {
     try {
       await fs.remove(this.tempDir);
-    } catch (error) {
-      log.warn(`parallel task ${this.taskId} cleanup temp failed: ${error}`);
+    } catch {
+      log.warn(`parallel task ${this.taskId} cleanup temp failed`);
     }
   }
 
@@ -428,7 +462,12 @@ export class ParallelFFmpegTask extends AbstractTask {
     this.endTime = Date.now();
     this.status = "error";
     this.error = error;
-    log.error(`task ${this.taskId} error: ${error}`);
+    // 进程 stderr 和文件系统异常可能带路径。保留任务详情，日志只定位首个失败阶段。
+    const stage = this.workerFailure
+      ? `worker #${this.workerFailure.index + 1}/${this.workers.length}`
+      : this.phaseTimings.at(-1)?.phase ?? "prepare";
+    const outcome = this.cancelling ? "cancelled" : `failed during ${stage}`;
+    log.error(`parallel task ${this.taskId} ${outcome}`);
     this.callbacks.onError && this.callbacks.onError(error);
     this.emitter.emit("task-error", { taskId: this.taskId, error });
   }
@@ -467,8 +506,8 @@ export class ParallelFFmpegTask extends AbstractTask {
       try {
         if (isWin32) getNtSuspend().suspend(pid);
         else child.kill("SIGSTOP");
-      } catch (error) {
-        log.warn(`parallel task ${this.taskId} pause failed: ${error}`);
+      } catch {
+        log.warn(`parallel task ${this.taskId} pause failed`);
       }
     }
     this.status = "paused";
@@ -485,8 +524,8 @@ export class ParallelFFmpegTask extends AbstractTask {
       try {
         if (isWin32) getNtSuspend().resume(pid);
         else child.kill("SIGCONT");
-      } catch (error) {
-        log.warn(`parallel task ${this.taskId} resume failed: ${error}`);
+      } catch {
+        log.warn(`parallel task ${this.taskId} resume failed`);
       }
     }
     this.status = "running";

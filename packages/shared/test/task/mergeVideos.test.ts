@@ -9,6 +9,7 @@ import { taskQueue } from "../../src/task/task.js";
 import {
   getVideoMergeEncodingOptions,
   mergeVideos,
+  replaceStagedMergeOutput,
   VideoMergeOutputConflictError,
 } from "../../src/task/video.js";
 import * as utils from "../../src/utils/index.js";
@@ -69,6 +70,57 @@ describe("视频合并输出路径", () => {
     if (exists) await writeFile(output, "existing");
     await mergeVideos(inputs, { ...options, output });
     expect(taskQueue.addTask).toHaveBeenCalledWith(expect.objectContaining({ output }), false);
+  });
+
+  it("writes to a sibling staging file and swaps it after completion", async () => {
+    const output = path.join(dir, "C.mp4");
+    await writeFile(output, "existing deliverable");
+
+    await mergeVideos(inputs, { ...options, output });
+    const task = vi.mocked(taskQueue.addTask).mock.calls[0]?.[0] as {
+      command?: { _getArguments: () => string[] };
+    };
+    const staged = task.command?._getArguments().at(-1);
+    expect(staged).toBeDefined();
+    expect(staged).not.toBe(output);
+    expect(path.dirname(staged!)).toBe(dir);
+
+    await writeFile(staged!, "new completed deliverable");
+    replaceStagedMergeOutput(staged!, output);
+    expect(await readFile(output, "utf8")).toBe("new completed deliverable");
+    await expect(readFile(staged!, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("does not replace a destination created after an absent launch snapshot", async () => {
+    const output = path.join(dir, "C.mp4");
+    const staged = path.join(dir, ".C.mp4.race.merge-tmp");
+    await writeFile(output, "external deliverable");
+    await writeFile(staged, "new completed deliverable");
+
+    expect(() => replaceStagedMergeOutput(staged, output, false)).toThrow("合并成品替换失败，请检查输出文件占用和访问权限");
+    expect(await readFile(output, "utf8")).toBe("external deliverable");
+    expect(await readFile(staged, "utf8")).toBe("new completed deliverable");
+  });
+
+  it("commits an originally absent destination without a replace race", async () => {
+    const output = path.join(dir, "C.mp4");
+    const staged = path.join(dir, ".C.mp4.atomic.merge-tmp");
+    await writeFile(staged, "new completed deliverable");
+
+    replaceStagedMergeOutput(staged, output, false);
+
+    expect(await readFile(output, "utf8")).toBe("new completed deliverable");
+    await expect(readFile(staged, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("restores the existing deliverable when the staged rename fails", async () => {
+    const output = path.join(dir, "C.mp4");
+    const staged = path.join(dir, ".C.mp4.missing.merge-tmp");
+    await writeFile(output, "existing deliverable");
+
+    expect(() => replaceStagedMergeOutput(staged, output)).toThrow("合并成品替换失败");
+    expect(await readFile(output, "utf8")).toBe("existing deliverable");
+    expect((await readdir(dir)).some((file) => file.endsWith(".previous"))).toBe(false);
   });
 
   it("自动命名避开已有的同名输入", async () => {

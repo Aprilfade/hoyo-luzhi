@@ -1,7 +1,8 @@
 import path, { join, parse } from "node:path";
 import { spawn } from "node:child_process";
 import os from "node:os";
-import { stat } from "node:fs/promises";
+import { copyFileSync, constants, linkSync, renameSync, unlinkSync } from "node:fs";
+import { open, stat } from "node:fs/promises";
 
 import fs from "fs-extra";
 import ffmpeg from "@renmu/fluent-ffmpeg";
@@ -30,6 +31,7 @@ import {
 import log from "../utils/log.js";
 import { taskQueue, FFmpegTask, AbstractTask } from "./task.js";
 import { ParallelFFmpegTask } from "./parallelTask.js";
+import { resolveVideoAcceleration } from "./ffmpegCapabilities.js";
 import {
   analyzeAssWorkload,
   analyzeAssWorkloadAndWindows,
@@ -177,13 +179,13 @@ export async function analyzeResolutionChanges(filePath: string): Promise<Resolu
     });
   });
 
-  ffprobe.stderr.on("data", (data) => {
-    console.error(`Stderr: ${data}`);
-  });
+  // 继续排空标准错误，避免管道阻塞。探测器原文可能带有文件路径。
+  ffprobe.stderr.resume();
 
   return new Promise((resolve, reject) => {
     ffprobe.on("close", (code) => {
       if (code !== 0) {
+        log.error("analyzeResolutionChanges: ffprobe failed");
         reject(`ffprobe process exited with code ${code}`);
       } else {
         resolve(resolutions);
@@ -220,7 +222,7 @@ export const convertImage2Video = async (
       },
       onEnd: async () => {
         if (options.removeOrigin && (await pathExists(inputDir))) {
-          log.info("convertImage2Video, remove origin file", inputDir);
+          log.info("convertImage2Video removing source images");
           fs.rm(inputDir, { recursive: true, force: true });
         }
       },
@@ -470,8 +472,8 @@ export async function readXmlTimestamp(filePath: string, timeout = 10000): Promi
     ]);
 
     return result as number;
-  } catch (error) {
-    log.error("readXmlTimestamp error", error);
+  } catch {
+    log.error("readXmlTimestamp failed");
     return 0;
   }
 }
@@ -533,8 +535,8 @@ export async function pasrseMetadata(files: { videoFilePath: string; danmaFilePa
     const meta = await readVideoMeta(videoFile, { json: true });
     videoDuration = parseInt(String(Number(meta?.format?.duration) || 0));
     content += String(meta?.format?.tags?.comment) ?? "";
-  } catch (e) {
-    log.error("pasrseMetadata, read video meta error", e);
+  } catch {
+    log.error("pasrseMetadata: video metadata read failed");
   }
 
   recordItem = recordHistoryService.query({
@@ -567,8 +569,8 @@ export async function pasrseMetadata(files: { videoFilePath: string; danmaFilePa
   if (danmaFile) {
     try {
       content += (await readLines(danmaFile, 0, 30)).join("\n");
-    } catch (e) {
-      log.error("pasrseMetadata, read danma file error", e);
+    } catch {
+      log.error("pasrseMetadata: danmu read failed");
     }
   }
   if (!content) return data;
@@ -616,8 +618,8 @@ export async function parseMeta(files: { videoFilePath?: string; danmaFilePath?:
       });
       content += String(meta?.format?.tags?.comment) ?? "";
       data.duration = parseInt(String(Number(meta?.format?.duration) || 0));
-    } catch (e) {
-      log.error("parseMeta, read video file error", e);
+    } catch {
+      log.error("parseMeta: video metadata read failed");
     }
   }
   if (!content) {
@@ -954,19 +956,20 @@ export function parseParallelBurnProbeOutput(
 }
 
 /**
- * 单次 ffprobe 同时读取媒体元数据与关键帧时间戳。
- * 将原本两个独立探测进程合并，减少重复启动与容器扫描。
- */
-/**
  * 解析独立音频流探测结果。空数组表示素材确实没有音轨，null 表示探测数据无效。
  */
 export function parseParallelBurnAudioProbeOutput(
   stdout: string,
 ): Ffmpeg.FfprobeData["streams"] | null {
   try {
-    const parsed = JSON.parse(stdout) as { streams?: Ffmpeg.FfprobeData["streams"] };
-    if (!Array.isArray(parsed.streams)) return null;
-    return parsed.streams.filter((stream) => stream.codec_type === "audio");
+    const parsed = JSON.parse(stdout) as {
+      streams?: Ffmpeg.FfprobeData["streams"];
+      error?: unknown;
+    };
+    if (parsed.error != null || !Array.isArray(parsed.streams)) return null;
+    // 探测已限定 -select_streams a。任何异常条目都让整份清单失效，不能过滤成无音轨。
+    if (!parsed.streams.every((stream) => stream?.codec_type === "audio")) return null;
+    return parsed.streams;
   } catch {
     return null;
   }
@@ -1038,6 +1041,7 @@ function probeParallelBurnAudioStreams(
   });
 }
 
+/** 一次探测同时读取容器起点、视频流信息和关键帧时间戳。 */
 function probeParallelBurnInput(
   ffprobePath: string,
   input: string,
@@ -1070,7 +1074,7 @@ function probeParallelBurnInput(
           "-show_format",
           "-show_frames",
           "-show_entries",
-          "format=duration:stream=codec_type,start_time:frame=best_effort_timestamp_time",
+          "format=duration,start_time:stream=codec_type,start_time:frame=best_effort_timestamp_time",
           "-of",
           "json",
           input,
@@ -1106,6 +1110,26 @@ function probeParallelBurnInput(
   });
 }
 
+function parseProbeStartTime(value: unknown): number | undefined {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
+  const time = Number(value);
+  return Number.isFinite(time) ? time : undefined;
+}
+
+function relativeProbeTime(time: number, origin: number): number {
+  // ffprobe 输出精确到微秒，消除相减时的浮点误差，避免 0.5 ms 恰好被判为需要定位。
+  return Math.round((time - origin) * 1_000_000) / 1_000_000;
+}
+
+function earliestAudioStart(streams: Ffmpeg.FfprobeData["streams"]): number {
+  let earliest = Infinity;
+  for (const stream of streams) {
+    const time = parseProbeStartTime(stream.start_time);
+    if (time !== undefined && time < earliest) earliest = time;
+  }
+  return earliest === Infinity ? 0 : earliest;
+}
+
 /**
  * 判断当前压制任务是否适合走自适应并行路径，并生成每个分片与最终拼接的 ffmpeg 命令。
  *
@@ -1122,6 +1146,7 @@ async function prepareParallelBurn(
   },
   options: {
     limitTime?: [] | [string, string];
+    override?: boolean;
     parallelBurnMaxWorkers?: number;
     /** Benchmark-only opt-in: balance keyframe segments using ASS window workload. */
     parallelBurnStrategy?: "uniform" | "workload";
@@ -1178,9 +1203,12 @@ async function prepareParallelBurn(
   if (!Number.isFinite(duration) || duration < 20) return null;
   const videoStream = videoMeta.streams.find((stream) => stream.codec_type === "video");
   if (!videoStream) return null;
-  const audioStream = audioStreams.find((stream) => stream.codec_type === "audio");
-  const startTime = Number(videoStream.start_time ?? 0) || 0;
-  const audioStart = Number(audioStream?.start_time ?? 0) || 0;
+  // ffprobe 返回绝对时间，而输入 -ss 和 -copyts -start_at_zero 均以容器起点为零。
+  // duration 已是时长，只对流起点和关键帧做平移。
+  const formatStart = parseProbeStartTime(videoMeta.format?.start_time);
+  const seekOrigin = formatStart ?? 0;
+  const videoStart = parseProbeStartTime(videoStream.start_time) ?? seekOrigin;
+  const startTime = relativeProbeTime(videoStart, seekOrigin);
 
   if (keyframeTimes.length < 2) {
     log.debug("prepareParallelBurn skip: not enough keyframes", keyframeTimes.length);
@@ -1235,7 +1263,10 @@ async function prepareParallelBurn(
   const planOptions = {
     duration,
     startTime,
-    keyframeTimes,
+    keyframeTimes:
+      seekOrigin === 0
+        ? keyframeTimes
+        : keyframeTimes.map((time) => relativeProbeTime(time, seekOrigin)),
     maxSegments,
     minSegmentDuration,
   };
@@ -1298,6 +1329,9 @@ async function prepareParallelBurn(
       "-nostats",
       "-progress",
       "pipe:1",
+      // 分片只输出视频。空片在中间或末尾时 concat 仍可能成功，必须在分片阶段报错。
+      "-abort_on",
+      "empty_output",
       "-y",
       "-copyts",
       "-start_at_zero",
@@ -1332,20 +1366,31 @@ async function prepareParallelBurn(
   }
 
   const outputAbs = path.resolve(files.outputPath);
-  const hasAudio = Boolean(audioStream);
-  const audioDelay = hasAudio ? Math.max(0, startTime - audioStart) : 0;
+  const hasAudio = audioStreams.length > 0;
+  // concat 将分片视频归零，原文件中的所有音轨则共用容器起点。只给视频输入补回延时。
+  // 缺少容器起点时用最早的有效音轨估算，避免音轨顺序影响同步。
+  const videoDelay = hasAudio
+    ? relativeProbeTime(videoStart, formatStart ?? earliestAudioStart(audioStreams))
+    : 0;
   const concatArgs: string[] = [
     "-hide_banner",
     "-loglevel",
     "error",
     "-nostats",
-    "-y",
+    // 后续分片读错时 concat 仍可能正常结束。遇错即停，并核对流复制前后的视频帧数。
+    "-xerror",
+    "-progress",
+    "pipe:1",
+    options.override ? "-y" : "-n",
   ];
-  if (audioDelay > 0.0005) concatArgs.push("-itsoffset", audioDelay.toFixed(3));
+  if (videoDelay > 0.0005) concatArgs.push("-itsoffset", videoDelay.toFixed(3));
   concatArgs.push("-f", "concat", "-safe", "0", "-i", "concat-list.txt");
   if (hasAudio) concatArgs.push("-i", videoAbs);
   concatArgs.push("-map", "0:v:0");
-  if (hasAudio) concatArgs.push("-map", "1:a?");
+  // 按音频流序号逐轨强制映射，避免探测后少了一条音轨仍报告拼接成功。
+  for (let i = 0; i < audioStreams.length; i++) {
+    concatArgs.push("-map", `1:a:${i}`);
+  }
   concatArgs.push("-c", "copy", outputAbs);
 
   return {
@@ -1354,6 +1399,153 @@ async function prepareParallelBurn(
     tempDir,
     ffmpegPath,
     totalDuration: duration,
+  };
+}
+
+type MediaInput = {
+  file: string;
+  cleanup?: "tempAss" | "origin" | "overlay" | "subtitle";
+  /** 预处理前的源文件版本。null 表示当时无法确认，不能用后来的文件代替。 */
+  sourceVersion?: string | null;
+};
+
+type MediaState = {
+  id: string;
+  size: bigint;
+  version: string;
+};
+
+function mediaStateFromStat(info: {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}): MediaState {
+  const id = `${info.dev}:${info.ino}`;
+  return {
+    id,
+    size: info.size,
+    version: `${id}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`,
+  };
+}
+
+async function readMediaState(file: string) {
+  const info = await stat(file.replace(/^file:/, ""), { bigint: true });
+  if (!info.isFile() || info.ino === 0n) throw new Error("无法确认媒体文件身份");
+  // 原片增长或字幕被原地编辑时文件号不变。部分编辑器会还原修改时间，
+  // 同时比较这次 stat 的状态变更时间，不读取文件内容。
+  return mediaStateFromStat(info);
+}
+
+async function captureBurnSources(videoPath: string, danmuPath?: string) {
+  const readVersion = (file: string) =>
+    readMediaState(file)
+      .then(({ version }) => version)
+      .catch(() => null);
+  const [video, danmu] = await Promise.all([
+    readVersion(videoPath),
+    danmuPath ? readVersion(danmuPath) : undefined,
+  ]);
+  return { video, danmu };
+}
+
+/** 清理是独立于输出覆盖检查的写操作。只允许删除入队时指定的文件。 */
+async function prepareMediaCleanup(inputs: MediaInput[], output: string, operation: "压制" | "合并") {
+  const actions = inputs.flatMap(({ file, cleanup }, index) =>
+    cleanup ? [{ file, cleanup, index }] : [],
+  );
+  if (!actions.length) return;
+  const paths = inputs.map(({ file }) => file.replace(/^file:/, ""));
+  const conflict = "压制清理文件与其他输入指向同一文件，请使用独立的文件";
+  const skipped = `无法确认${operation}文件身份，已跳过清理，请检查输入和输出文件`;
+  if (operation === "压制") {
+    for (const { index } of actions) {
+      if (paths.some((other, i) => i !== index && path.relative(paths[index], other) === "")) {
+        throw new Error(conflict);
+      }
+    }
+  }
+
+  // FFmpeg 协议路径与文件系统删除接口的实参可能不一致，不能代为清理。
+  if (actions.some(({ file, index }) => file !== paths[index])) {
+    log.warn(skipped);
+    return;
+  }
+  const readInputs = () => Promise.all(inputs.map(({ file }) => readMediaState(file)));
+  const initial = await readInputs().catch(() => undefined);
+  if (!initial) {
+    log.warn(skipped);
+    return;
+  }
+  if (operation === "合并") {
+    // 重复片段可以正常拼接，但不能对同一文件执行多次回收。长清单只扫描一次。
+    if (new Set(initial.map(({ id }) => id)).size !== initial.length) {
+      log.warn("合并输入包含重复文件，已跳过原片回收");
+      return;
+    }
+  } else {
+    for (const { index } of actions) {
+      if (initial.some(({ id }, i) => i !== index && id === initial[index].id)) {
+        throw new Error(conflict);
+      }
+    }
+  }
+  if (
+    initial.some(({ version, size }, index) => {
+      const { sourceVersion } = inputs[index];
+      return size === 0n || (sourceVersion !== undefined && version !== sourceVersion);
+    })
+  ) {
+    log.warn(`${operation}输入为空、已变化或无法核实，已跳过清理，请检查输入文件`);
+    return;
+  }
+
+  return async (success: boolean) => {
+    const pending = success ? actions : actions.filter(({ cleanup }) => cleanup === "overlay");
+    if (!pending.length) return;
+    try {
+      // 失败时允许缺失或零字节的输出，仍要排除它与进度条同名或同文件的情形。
+      const [current, result] = await Promise.all([
+        readInputs(),
+        readMediaState(output).catch((error: NodeJS.ErrnoException) => {
+          if (success || error.code !== "ENOENT") throw error;
+        }),
+      ]);
+      if (success && result?.size === 0n) {
+        log.warn(`${operation}成品为空，已跳过清理，请检查输出文件`);
+        return;
+      }
+      if (current.some(({ id, version }, i) => version !== initial[i].version || id === result?.id)) {
+        log.warn(skipped);
+        return;
+      }
+      for (const [step, { file, index, cleanup }] of pending.entries()) {
+        // 前一次清理可能耗时，继续前复查成品与下一个目标。
+        if (step > 0) {
+          const [resultNow, targetNow] = await Promise.all([
+            readMediaState(output),
+            readMediaState(file),
+          ]);
+          if (resultNow.version !== result?.version || targetNow.version !== initial[index].version) {
+            log.warn(`${operation}文件已变化，已停止后续清理，请检查输入和输出文件`);
+            return;
+          }
+        }
+        if (cleanup === "tempAss") await deleteFile(file);
+        else if (cleanup === "origin") await trashItem(file);
+        else {
+          log.info(
+            cleanup === "overlay"
+              ? "mergeAssMp4 removing progress overlay"
+              : "mergeAssMp4 removing subtitle",
+          );
+          await fs.unlink(file);
+        }
+      }
+    } catch {
+      log.warn(`${operation}文件清理未完成，请检查文件和访问权限`);
+    }
   };
 }
 
@@ -1376,6 +1568,8 @@ export const mergeAssMp4 = async (
     videoFilePath: string;
     assFilePath: string | undefined;
     sourceXmlPath?: string;
+    /** burn 在元数据探测和弹幕转换前记录，仅用于限制后续清理。 */
+    sourceVersions?: { video: string | null; danmu?: string | null };
     outputPath: string;
     hotProgressFilePath: string | undefined;
     subtitlePath?: string;
@@ -1388,6 +1582,8 @@ export const mergeAssMp4 = async (
     limitTime?: [] | [string, string];
     autoRun?: boolean;
     removeSubtitle?: boolean;
+    /** 性能对照必须使用指定硬件参数，避免把 CPU 回退结果记录为硬件实测。 */
+    disableHardwareFallback?: boolean;
     /** Benchmark/testing override: bypass adaptive parallel burn and use the original single-process path. */
     disableParallelBurn?: boolean;
     /** Benchmark/testing override: cap adaptive parallel burn worker count. */
@@ -1418,20 +1614,65 @@ export const mergeAssMp4 = async (
     autoRun: false,
   };
   options = { ...defaultOptions, ...options };
+  // 调用方可能在异步探测或排队期间复用参数对象。
+  files = { ...files };
+  ffmpegOptions = { ...ffmpegOptions };
   const videoInput = files.videoFilePath;
   const output = files.outputPath;
 
-  if (!(await pathExists(videoInput))) {
-    log.error("mergrAssMp4, file not exist", videoInput);
-    throw new Error("输入文件不存在");
+  // 同一份输入清单用于覆盖保护和清理，顺序即成功后的清理顺序。
+  const origin = options.removeOrigin ? "origin" : undefined;
+  const inputs: MediaInput[] = [];
+  if (files.sourceXmlPath != null && files.assFilePath) {
+    // 沿用原有语义，显式传空 XML 路径时 ASS 只读，不扩大清理范围。
+    inputs.push({ file: files.assFilePath, cleanup: files.sourceXmlPath ? "tempAss" : undefined });
   }
-  if (!options.override && (await pathExists(output))) {
-    log.error("mergrAssMp4, 文件已存在，跳过", output);
-    throw new Error(`${output}文件已存在`);
+  inputs.push({ file: videoInput, cleanup: origin, sourceVersion: files.sourceVersions?.video });
+  const sourceDanmu = files.sourceXmlPath ?? files.assFilePath;
+  if (sourceDanmu) {
+    inputs.push({ file: sourceDanmu, cleanup: origin, sourceVersion: files.sourceVersions?.danmu });
+  }
+  if (files.hotProgressFilePath) inputs.push({ file: files.hotProgressFilePath, cleanup: "overlay" });
+  if (files.subtitlePath) {
+    inputs.push({ file: files.subtitlePath, cleanup: options.removeSubtitle ? "subtitle" : undefined });
   }
 
-  const assFile = files.assFilePath;
+  if (!(await pathExists(videoInput))) {
+    log.error("mergeAssMp4 input file missing");
+    throw new Error("输入文件不存在");
+  }
+
+  // 无音轨拼接只读分片清单，FFmpeg 看不到原视频。覆盖选项也不能覆盖输入或待清理的文件。
+  const protectedFiles = inputs.map(({ file }) => file);
+  const localOutput = output.replace(/^file:/, "");
+  const validateOutput = async () => {
+    try {
+      if (options.override || !(await pathExists(localOutput))) {
+        await checkMergeOutput(protectedFiles, output);
+        return;
+      }
+    } catch (error) {
+      if (error instanceof VideoMergeOutputConflictError) {
+        throw new Error("压制输出不能与输入文件指向同一文件，请选择其他输出文件");
+      }
+      // 系统错误通常包含完整路径，不传给任务日志和界面。
+      throw new Error("无法确认压制输出与输入文件是否冲突，请检查文件和访问权限");
+    }
+    throw new Error("输出文件已存在，请选择其他输出文件");
+  };
+  await validateOutput();
+  const extraArgs = ffmpegOptions.extraOptions?.split(" ") ?? [];
+  if (!options.override && extraArgs.includes("-y")) {
+    throw new Error("已关闭覆盖输出，请移除自定义参数中的 -y");
+  }
+  const cleanup = await prepareMediaCleanup(inputs, output, "压制");
+
+  if (!options.disableHardwareFallback) {
+    ffmpegOptions = await resolveVideoAcceleration(ffmpegOptions, () => getBinPath().ffmpegPath);
+  }
+
   const startTimestamp = options.startTimestamp || 0;
+  let cancelled = false;
   const taskCallbacks = {
     onProgress(progress) {
       if (ffmpegOptions.ss) {
@@ -1444,33 +1685,18 @@ export const mergeAssMp4 = async (
       }
       return progress;
     },
-    onEnd: async () => {
-      // XML 转换出的 ASS 仅供本次压制使用，清理时不受移除源文件开关影响。
-      if (files.sourceXmlPath && assFile) {
-        await deleteFile(assFile);
-      }
-      if (options.removeOrigin) {
-        await trashItem(videoInput);
-        const sourceDanmu = files.sourceXmlPath ?? assFile;
-        if (sourceDanmu) {
-          await trashItem(sourceDanmu);
-        }
-      }
-      if (files.hotProgressFilePath) {
-        log.info("mergrAssMp4, remove hot progress origin file", assFile);
-        await fs.unlink(files.hotProgressFilePath);
-      }
-      if (files.subtitlePath && options.removeSubtitle) {
-        log.info("mergrAssMp4, remove subtitle origin file", files.subtitlePath);
-        await fs.unlink(files.subtitlePath);
-      }
+    onCancel: () => {
+      cancelled = true;
     },
-    onError: async () => {
-      if (files.hotProgressFilePath) {
-        log.info("mergrAssMp4, remove hot progress origin file", assFile);
-        await fs.unlink(files.hotProgressFilePath);
-      }
+    // Keep the no-cleanup path synchronous. FFmpegTask can then publish
+    // completion in the same turn as the end event, while cleanup-enabled
+    // jobs still return the cleanup promise and remain pending until their
+    // guarded file checks finish.
+    onEnd: () => {
+      if (cancelled || !cleanup) return;
+      return cleanup(true);
     },
+    onError: () => cleanup?.(false),
   };
 
   // 高密度 / 长视频：按关键帧切段并行渲染，最后无损拼接并复用原始音轨。
@@ -1479,8 +1705,8 @@ export const mergeAssMp4 = async (
     if (!options.disableParallelBurn) {
       parallelPlan = await prepareParallelBurn(files, options, ffmpegOptions);
     }
-  } catch (error) {
-    log.warn("prepareParallelBurn failed, fallback to single ffmpeg task", error);
+  } catch {
+    log.warn("prepareParallelBurn failed, fallback to single ffmpeg task");
   }
   if (parallelPlan) {
     log.info(
@@ -1498,19 +1724,37 @@ export const mergeAssMp4 = async (
         concatArgs: parallelPlan.concatArgs,
         collectWorkerResourceStats: options.collectParallelWorkerResourceStats ?? false,
       },
-      taskCallbacks,
+      { ...taskCallbacks, beforeConcat: validateOutput },
     );
     log.debug("mergeAssMp4 start parallel task", task.taskId);
     taskQueue.addTask(task, options.autoRun ?? false);
     return task;
   }
 
-  log.debug("genMergeAssMp4Command start", startTimestamp);
-  const command = await genMergeAssMp4Command(files, ffmpegOptions, {
+  log.debug("genMergeAssMp4Command start");
+  // fluent-ffmpeg 会给普通文件自动加 -y。显式 file: 协议可让 -n 独立生效，
+  // 避免启动复查与 FFmpeg 打开文件之间出现的成品被覆盖。任务仍使用原输出路径。
+  const target = options.override ? files : { ...files, outputPath: `file:${localOutput}` };
+  const command = await genMergeAssMp4Command(target, ffmpegOptions, {
     startTimestamp: startTimestamp,
     timestampFont: options.timestampFont,
   });
-  log.debug("mergrAssMp4, command");
+  // 成功后会回收原片或删除字幕时，即使允许覆盖也要从最后一块进度确认视频非空。
+  const requireVideoFrames = inputs.some(
+    ({ cleanup }) => cleanup === "origin" || cleanup === "subtitle",
+  );
+  if (!options.override) command.outputOptions("-n");
+  if (!options.override || requireVideoFrames) {
+    const index = extraArgs.indexOf("-progress");
+    if (index === -1) {
+      command.outputOptions("-progress", "pipe:1");
+    } else if (
+      extraArgs.lastIndexOf("-progress") !== index ||
+      !["pipe:1", "pipe:", "-"].includes(extraArgs[index + 1])
+    ) {
+      throw new Error("压制结果校验需要标准输出，请移除自定义进度参数或只保留一个 -progress pipe:1");
+    }
+  }
 
   await setFfmpegPath();
   const task = new FFmpegTask(
@@ -1519,11 +1763,13 @@ export const mergeAssMp4 = async (
       output,
       name: `压制任务:${parse(output).name}`,
       limitTime: options.limitTime,
+      requireProgressEnd: !options.override,
+      requireVideoFrames,
       inputFiles: [files.videoFilePath, files.assFilePath, files.sourceXmlPath].filter(
         (file): file is string => typeof file === "string" && file.length > 0,
       ),
     },
-    taskCallbacks,
+    { ...taskCallbacks, beforeRun: validateOutput },
   );
   log.debug("mergeAssMp4 start task", task.taskId);
   taskQueue.addTask(task, options.autoRun ?? false);
@@ -1565,7 +1811,7 @@ export const cut = async (
     });
     outputFile = path.join(savePath, output);
   }
-  log.debug("Cut function call", outputFile);
+  log.debug("cut preparing output");
 
   return mergeAssMp4(
     {
@@ -1691,13 +1937,164 @@ export const buildConcatFileList = (inputFiles: string[]) => {
   return inputFiles.map((file) => `file '${file.replaceAll("'", "'\\''")}'`).join("\n");
 };
 
+/** 只在启动时从快照生成清单，避免排队期间被改写。 */
+function prepareMergeList(inputFiles: string[]) {
+  const file = join(getTempPath(), `${uuid()}.txt`);
+  let writing: Promise<void> | undefined;
+  let created = false;
+  let removed = false;
+  let removing: Promise<void> | undefined;
+  async function writeList() {
+    // 独占创建失败时不能清理别人的文件。
+    const handle = await open(file, "wx");
+    created = true;
+    try {
+      await handle.writeFile(buildConcatFileList(inputFiles));
+    } finally {
+      await handle.close();
+    }
+  }
+
+  return {
+    file,
+    async write() {
+      writing = writeList();
+      try {
+        await writing;
+      } catch {
+        throw new Error("无法写入合并临时清单，请检查临时目录和访问权限");
+      }
+    },
+    async remove() {
+      if (removed) return;
+      if (removing) return removing;
+      // 取消可以先于 open、writeFile 或 close 返回。等句柄释放后再删除。
+      removing = (async () => {
+        await writing?.catch(() => undefined);
+        if (!created) return;
+        try {
+          await fs.unlink(file);
+          removed = true;
+        } catch {
+          log.warn("合并临时清单清理未完成，请检查文件和访问权限");
+        }
+      })();
+      try {
+        await removing;
+      } finally {
+        removing = undefined;
+      }
+    },
+  };
+}
+
+/**
+ * Replace a completed merge beside its requested destination.
+ *
+ * FFmpeg writes to a unique sibling first, so a failed process cannot truncate
+ * an existing deliverable. Renaming the old destination out of the way keeps
+ * the final rename usable on Windows, where rename-over-existing is not
+ * consistently supported. A failed second rename restores the old file.
+ * When `targetWasPresent` is false, the destination is never moved out of the way.
+ */
+export function replaceStagedMergeOutput(
+  staged: string,
+  output: string,
+  targetWasPresent = true,
+) {
+  const target = output.replace(/^file:/, "");
+
+  // When the destination was absent at launch, do not move anything out of the
+  // way. A same-directory hard link is the fast create-without-replace path.
+  // Some Windows volumes reject hard links, so COPYFILE_EXCL is the safe
+  // fallback for those volumes. Both paths refuse a destination created after
+  // the launch snapshot.
+  if (!targetWasPresent) {
+    const externalDestination = () => {
+      const error = new Error(
+        "合并成品替换失败，请检查输出文件占用和访问权限；目标在任务启动后被创建，external file preserved",
+      );
+      error.name = "MergeDestinationRaceError";
+      return error;
+    };
+    try {
+      try {
+        linkSync(staged, target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+          throw externalDestination();
+        }
+        try {
+          copyFileSync(staged, target, constants.COPYFILE_EXCL);
+        } catch (copyError) {
+          if (
+            (copyError as NodeJS.ErrnoException).code === "EEXIST" ||
+            (copyError as NodeJS.ErrnoException).code === "ENOENT"
+          ) {
+            throw externalDestination();
+          }
+          throw copyError;
+        }
+      }
+      unlinkSync(staged);
+    } catch (error) {
+      if (error instanceof Error && error.name === "MergeDestinationRaceError") throw error;
+      throw new Error("合并成品替换失败，请检查输出文件占用和访问权限");
+    }
+    return;
+  }
+
+  const backup = `${target}.${uuid()}.previous`;
+  let movedExisting = false;
+
+  try {
+    renameSync(target, backup);
+    movedExisting = true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw new Error("合并成品替换失败，请检查输出文件占用和访问权限");
+    }
+  }
+
+  try {
+    renameSync(staged, target);
+  } catch {
+    if (movedExisting) {
+      try {
+        renameSync(backup, target);
+      } catch {
+        // Keep the original backup if the destination is still unavailable.
+      }
+    }
+    throw new Error("合并成品替换失败，请检查输出文件占用和访问权限");
+  }
+
+  if (movedExisting) {
+    try {
+      unlinkSync(backup);
+    } catch {
+      log.warn("合并旧成品清理未完成，请检查文件和访问权限");
+    }
+  }
+}
+
+function removeStagedMergeOutput(staged: string) {
+  try {
+    unlinkSync(staged);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      log.warn("合并临时成品清理未完成，请检查文件和访问权限");
+    }
+  }
+}
+
 export class VideoMergeOutputConflictError extends Error {
   constructor() {
     super("合并输出不能与输入视频指向同一文件，请选择其他输出文件");
   }
 }
 
-async function checkMergeOutput(inputFiles: string[], outputFile: string) {
+async function checkMergeOutput(inputFiles: string[], outputFile: string): Promise<MediaState | undefined> {
   // FFmpeg 也接受带 file: 前缀的本地路径。
   const outputPath = outputFile.replace(/^file:/, "");
   const inputPaths = inputFiles.map((file) => file.replace(/^file:/, ""));
@@ -1717,6 +2114,7 @@ async function checkMergeOutput(inputFiles: string[], outputFile: string) {
       throw new VideoMergeOutputConflictError();
     }
   }
+  return mediaStateFromStat(output);
 }
 
 /**
@@ -1745,6 +2143,12 @@ export const mergeVideos = async (
     throw new Error("inputVideos length must be greater than 1");
   }
 
+  // 自动命名和输出检查都会等待。清单、探测、任务历史与回收必须使用同一次选择。
+  // concat 按清单所在目录解释相对路径，其他文件操作按工作目录解释。
+  inputFiles = inputFiles.map((file) =>
+    path.isAbsolute(file) || /^[a-z][a-z0-9+.-]*:/i.test(file) ? file : path.resolve(file),
+  );
+  options = { ...options };
   let outputFile: string | undefined = undefined;
   if (options.saveOriginPath) {
     const { dir, name } = path.parse(inputFiles[0]);
@@ -1757,53 +2161,127 @@ export const mergeVideos = async (
   if (!outputFile) {
     throw new Error("output is required or saveOriginPath should be true");
   }
-  await checkMergeOutput(inputFiles, outputFile);
+  const output = outputFile;
+  let outputVersionBeforeRun: string | undefined;
+  let outputWasPresentBeforeRun = false;
+  const validateOutput = async (captureVersion = false) => {
+    try {
+      const outputState = await checkMergeOutput(inputFiles, output);
+      if (captureVersion) {
+        outputWasPresentBeforeRun = outputState !== undefined;
+        outputVersionBeforeRun = outputState?.version;
+      }
+    } catch (error) {
+      if (error instanceof VideoMergeOutputConflictError) throw error;
+      throw new Error("无法确认合并输出与输入视频是否冲突，请检查文件和访问权限");
+    }
+  };
+  await validateOutput();
+  let cleanup = options.removeOrigin
+    ? await prepareMediaCleanup(
+        inputFiles.map((file) => ({ file, cleanup: "origin" })),
+        output,
+        "合并",
+      )
+    : undefined;
   await setFfmpegPath();
 
-  const fileTxtPath = join(getTempPath(), `${uuid()}.txt`);
-  await fs.writeFile(fileTxtPath, buildConcatFileList(inputFiles));
-
-  const command = ffmpeg(fileTxtPath).inputOptions("-f concat").inputOptions("-safe 0");
+  const list = prepareMergeList(inputFiles);
+  const outputPath = output.replace(/^file:/, "");
+  const parsedOutput = path.parse(outputPath);
+  const stagedOutput = join(
+    path.dirname(outputPath),
+    `.${parsedOutput.name}.${uuid()}.merge-tmp${parsedOutput.ext}`,
+  );
+  let cancelled = false;
+  // concat 读取后续片段失败时仍可能正常退出并报告前段帧数。让 FFmpeg 以失败状态结束，
+  // 由任务的错误回调清理清单，避免将残片标记为完成或触发原片回收。
+  const command = ffmpeg(list.file).inputOptions(["-xerror", "-f", "concat", "-safe", "0"]);
   if (options.keepFirstVideoMeta) {
     command.input(inputFiles[0]).outputOptions("-map 0").outputOptions(`-map_metadata 1`);
   }
-  command.outputOptions(getVideoMergeEncodingOptions(options.reencode)).output(outputFile);
+  command.outputOptions(getVideoMergeEncodingOptions(options.reencode)).output(stagedOutput);
+  if (options.removeOrigin) command.outputOptions("-progress", "pipe:1");
 
   let duration = 1;
-  let videoMetas: Awaited<ReturnType<typeof readVideoMeta>>[] = [];
+  let allHaveVideo = false;
   try {
-    videoMetas = await Promise.all(inputFiles.map((file) => readVideoMeta(file)));
+    const videoMetas = await Promise.all(inputFiles.map((file) => readVideoMeta(file)));
     duration = sumBy(videoMetas, (meta) => Number(meta?.format?.duration ?? 0));
-  } catch (error) {
-    log.error("mergeVideos, read video meta error", error);
+    if (cleanup) {
+      allHaveVideo = videoMetas.every((meta) =>
+        meta?.streams?.some((stream) => stream.codec_type === "video"),
+      );
+    }
+  } catch {
+    log.error("mergeVideos: video metadata read failed");
+  }
+  if (cleanup && !allHaveVideo) {
+    log.warn("无法确认每个合并输入都包含视频流，已跳过原片回收，请检查输入文件");
+    cleanup = undefined;
   }
   // 时长仅用来计算进度，优先保持任务进行
   if (!duration) {
-    log.error("mergeVideos, read video meta duration error", videoMetas);
+    log.error("mergeVideos: video duration unavailable");
     duration = 1;
   }
 
   const task = new FFmpegTask(
     command,
     {
-      output: outputFile,
+      output,
       name: `合并视频任务: ${path.dirname(inputFiles[0])}等文件`,
       inputFiles,
+      requireVideoFrames: options.removeOrigin,
     },
     {
+      beforeRun: async () => {
+        await list.write();
+        await validateOutput(true);
+      },
+      onCancel: () => {
+        // Cancellation may arrive while the async completion callback is waiting
+        // for the concat list to close. Do not replace an existing deliverable or
+        // remove source files after that point.
+        cancelled = true;
+      },
       onProgress(progress) {
         const currentTime = timemarkToSeconds(progress.timemark);
 
         return { ...progress, percentage: Math.round((currentTime / duration) * 100) };
       },
       onEnd: async () => {
-        fs.remove(fileTxtPath);
-        if (options.removeOrigin) {
-          await Promise.all(inputFiles.map((videoInput) => trashItem(videoInput)));
+        await list.remove();
+        // FFmpegTask 会把取消或提交异常交给 onError，临时成品只在那里清理。
+        if (cancelled) return;
+        if (outputWasPresentBeforeRun) {
+          const currentOutput = await readMediaState(output).catch((error: NodeJS.ErrnoException) => {
+            if (error.code === "ENOENT") return undefined;
+            throw error;
+          });
+          // 等待文件属性期间也能取消，在同步替换前做最后一次确认。
+          if (cancelled) return;
+          // A previously independent destination may be removed while FFmpeg
+          // is producing the sibling staging file. With no destination left,
+          // there is no external content to overwrite, so the staged commit is
+          // still safe. A replacement or in-place edit remains a conflict.
+          if (currentOutput && currentOutput.version !== outputVersionBeforeRun) {
+            throw new Error("合并成品在任务期间发生变化，已保留原成品和输入文件");
+          }
+        } else {
+          // The requested destination was absent at launch. The exclusive commit
+          // below detects a destination created by another process without a
+          // second TOCTOU stat.
         }
+        replaceStagedMergeOutput(stagedOutput, output, outputWasPresentBeforeRun);
+        await cleanup?.(true);
       },
-      onError: async () => {
-        fs.remove(fileTxtPath);
+      onError: () => {
+        removeStagedMergeOutput(stagedOutput);
+        void list.remove();
+        // Keep completion and cleanup failures visible without exposing paths
+        // or process diagnostics. The input files remain untouched.
+        log.warn("merge output or temporary list processing did not complete; source files kept");
       },
     },
   );
@@ -1857,7 +2335,8 @@ export const burn = async (
   }
 
   const { videoFilePath, subtitleFilePath } = files;
-  let assFilePath: string | undefined = options.ignoreDanmu ? undefined : subtitleFilePath;
+  const ignoreDanmu = options.ignoreDanmu;
+  let assFilePath: string | undefined = ignoreDanmu ? undefined : subtitleFilePath;
   let sourceXmlPath: string | undefined;
   let hotProgressInput: string | undefined = undefined;
   let startTimestamp = 0;
@@ -1867,6 +2346,10 @@ export const burn = async (
   const override = options.override || false;
   const removeOrigin = options.removeOrigin || false;
 
+  // 转换期间原片可能继续增长，XML 也可能已被用户改写。只为要回收的源文件取快照。
+  const sourceVersions = removeOrigin
+    ? await captureBurnSources(videoFilePath, assFilePath)
+    : undefined;
   const videoMeta = await readVideoMeta(videoFilePath);
   const videoStream = videoMeta.streams.find((stream) => stream.codec_type === "video");
   const { width, height } = videoStream || {};
@@ -1874,7 +2357,7 @@ export const burn = async (
 
   // 弹幕转换
   if (subtitleFilePath.endsWith(".xml")) {
-    if (!options.ignoreDanmu) {
+    if (!ignoreDanmu) {
       if (await isEmptyDanmu(subtitleFilePath)) {
         throw new Error("弹幕文件为空，无需压制");
       }
@@ -1906,14 +2389,14 @@ export const burn = async (
     }
     if (options.ffmpegOptions.addTimestamp) {
       startTimestamp = await readXmlTimestamp(subtitleFilePath);
-      log.debug("readXmlTimestamp end", startTimestamp);
+      log.debug("readXmlTimestamp end");
     }
     if (options.ffmpegOptions.timestampFollowDanmu) {
       timestampFont = options.danmaOptions.fontname;
     }
   }
   // 高能进度条转换
-  if (hasHotProgress && !options.ignoreDanmu) {
+  if (hasHotProgress && !ignoreDanmu) {
     const hotProgressOptions = options.hotProgressOptions;
     const task = await genHotProgress(subtitleFilePath, {
       ...hotProgressOptions,
@@ -1933,12 +2416,13 @@ export const burn = async (
     });
     outputFile = path.join(savePath, output);
   }
-  log.debug("burn function call", outputFile);
+  log.debug("burn preparing output");
   const task = await mergeAssMp4(
     {
       videoFilePath,
       assFilePath,
       sourceXmlPath,
+      sourceVersions,
       outputPath: outputFile,
       hotProgressFilePath: hotProgressInput,
     },

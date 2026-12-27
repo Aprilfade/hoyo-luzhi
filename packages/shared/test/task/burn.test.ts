@@ -5,9 +5,36 @@ import { appConfig } from "../../src/config.js";
 import { APP_DEFAULT_CONFIG } from "../../src/enum.js";
 import { DANMU_DEAFULT_CONFIG } from "../../src/presets/danmuPreset.js";
 import { burn } from "../../src/task/video.js";
-import { DanmuTask, taskQueue } from "../../src/task/task.js";
+import { DanmuTask, FFmpegTask, taskQueue } from "../../src/task/task.js";
 import * as danmu from "../../src/task/danmu.js";
 import * as utils from "../../src/utils/index.js";
+
+const { versions, inspectFile } = vi.hoisted(() => ({
+  versions: new Map<string, bigint>(),
+  inspectFile: vi.fn(),
+}));
+
+// 压制用例的输入、临时文件和成品均为模拟文件，清理复查时同一路径应返回同一文件号。
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  const ids = new Map<string, bigint>();
+  return {
+    ...fs,
+    stat: async (file: string, options?: { bigint?: boolean }) => {
+      if (!options?.bigint) return fs.stat(file, options);
+      inspectFile(file);
+      if (!ids.has(file)) ids.set(file, BigInt(ids.size + 1));
+      return {
+        dev: 1n,
+        ino: ids.get(file)!,
+        size: 100n,
+        mtimeNs: versions.get(file) ?? 1n,
+        ctimeNs: 1n,
+        isFile: () => true,
+      };
+    },
+  };
+});
 
 describe("burn", () => {
   afterEach(() => {
@@ -33,6 +60,11 @@ describe("burn", () => {
   });
 
   describe("弹幕压制文件清理", () => {
+    function serialCommand(task: Awaited<ReturnType<typeof burn>>) {
+      if (!(task instanceof FFmpegTask) || !task.command) throw new Error("预期串行压制命令");
+      return task.command;
+    }
+
     const files = { videoFilePath: "input.mp4", subtitleFilePath: "input.xml" };
     const options: Parameters<typeof burn>[2] = {
       danmaOptions: DANMU_DEAFULT_CONFIG,
@@ -46,6 +78,8 @@ describe("burn", () => {
 
     beforeEach(() => {
       vi.useRealTimers();
+      versions.clear();
+      inspectFile.mockReset();
       vi.spyOn(utils, "trashItem").mockResolvedValue(undefined);
       vi.spyOn(utils, "deleteFile").mockResolvedValue(undefined);
       vi.spyOn(utils, "getTempPath").mockReturnValue("temp");
@@ -64,6 +98,38 @@ describe("burn", () => {
       });
     });
 
+    it.each(["input.xml", "input.mp4"])("转换期间改写 %s 时保留整批文件", async (file) => {
+      vi.mocked(taskQueue.addTask).mockImplementationOnce((task) => {
+        if (!(task instanceof DanmuTask)) throw new Error("预期弹幕转换任务");
+        vi.spyOn(task.danmu!, "convertXml2Ass").mockImplementation(async () => {
+          await setImmediate();
+          versions.set(file, 2n);
+        });
+        task.exec();
+      });
+      const task = await burn(files, "output.mp4", options);
+      expect(versions.get(file)).toBe(2n);
+      serialCommand(task).emit("end", "frame=2\nprogress=end\n");
+      await setImmediate();
+      expect(task.status).toBe("completed");
+      expect(utils.trashItem).not.toHaveBeenCalled();
+      expect(utils.deleteFile).not.toHaveBeenCalled();
+    });
+
+    it("首次获取原片属性失败时不以转换后的属性作为回收依据", async () => {
+      inspectFile.mockImplementation((file: string) => {
+        if (file === "input.mp4" && !vi.mocked(taskQueue.addTask).mock.calls.length) {
+          throw new Error("unavailable");
+        }
+      });
+      const task = await burn(files, "output.mp4", options);
+      serialCommand(task).emit("end", "frame=2\nprogress=end\n");
+      await setImmediate();
+      expect(task.status).toBe("completed");
+      expect(utils.trashItem).not.toHaveBeenCalled();
+      expect(utils.deleteFile).not.toHaveBeenCalled();
+    });
+
     it.each([false, true])(
       "压制成功后清理 XML 转换出的临时 ASS，按设置移除源文件 removeOrigin=%s",
       async (removeOrigin) => {
@@ -72,7 +138,7 @@ describe("burn", () => {
         expect(tempAss).toMatch(/\.ass$/);
         expect(utils.deleteFile).not.toHaveBeenCalled();
         expect(utils.trashItem).not.toHaveBeenCalled();
-        task.command!.emit("end");
+        serialCommand(task).emit("end", removeOrigin ? "frame=2\nprogress=end\n" : "");
         await setImmediate();
         expect(utils.deleteFile).toHaveBeenCalledExactlyOnceWith(tempAss);
         expect(utils.trashItem).toHaveBeenCalledTimes(removeOrigin ? 2 : 0);
@@ -88,14 +154,27 @@ describe("burn", () => {
         ...options,
         removeOrigin,
       });
-      task.command!.emit("end");
+      serialCommand(task).emit("end", removeOrigin ? "frame=2\nprogress=end\n" : "");
       await setImmediate();
       expect(utils.deleteFile).not.toHaveBeenCalled();
       expect(utils.trashItem).toHaveBeenCalledTimes(removeOrigin ? 2 : 0);
       if (removeOrigin) {
         expect(utils.trashItem).toHaveBeenCalledWith("input.ass");
         expect(utils.trashItem).toHaveBeenCalledWith("input.mp4");
+      } else {
+        // 模拟成品已存在，只需在覆盖检查时各查询一次成品与两个输入。
+        expect(inspectFile).toHaveBeenCalledTimes(3);
       }
+    });
+
+    it("压制未输出视频帧时保留原片、XML 和临时 ASS", async () => {
+      const task = await burn(files, "output.mp4", options);
+      serialCommand(task).emit("end", "frame=0\nprogress=end\n");
+      await setImmediate();
+      expect(task.status).toBe("error");
+      expect(task.error).toContain("未输出视频帧");
+      expect(utils.trashItem).not.toHaveBeenCalled();
+      expect(utils.deleteFile).not.toHaveBeenCalled();
     });
 
     it("目标视频已存在时保留源文件", async () => {
@@ -115,18 +194,23 @@ describe("burn", () => {
 
     it.each(["压制失败", "取消排队"])("%s 时保留源文件", async (reason) => {
       const task = await burn(files, "output.mp4", options);
-      if (reason === "压制失败") task.command!.emit("error", new Error("FFmpeg error"));
+      if (reason === "压制失败") serialCommand(task).emit("error", new Error("FFmpeg error"));
       else task.kill();
       await setImmediate();
       expect(utils.trashItem).not.toHaveBeenCalled();
     });
 
-    it("忽略弹幕时保留 XML，仅移除源视频", async () => {
-      const task = await burn(files, "output.mp4", { ...options, ignoreDanmu: true });
-      task.command!.emit("end");
+    it.each([false, true])("忽略弹幕时仅移除源视频，调用方复用参数=%s", async (reuse) => {
+      const config = { ...options, ignoreDanmu: true };
+      const pending = burn(files, "output.mp4", config);
+      if (reuse) config.ignoreDanmu = false;
+      const task = await pending;
+      serialCommand(task).emit("end", "frame=2\nprogress=end\n");
       await setImmediate();
+      expect(taskQueue.addTask).toHaveBeenCalledOnce();
       expect(utils.deleteFile).not.toHaveBeenCalled();
       expect(utils.trashItem).toHaveBeenCalledExactlyOnceWith("input.mp4");
+      expect(inspectFile).not.toHaveBeenCalledWith("input.xml");
     });
   });
 

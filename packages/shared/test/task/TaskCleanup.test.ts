@@ -90,6 +90,93 @@ describe("媒体任务资源清理", () => {
     expect(command.eventNames()).toHaveLength(0);
   });
 
+  it("waits for asynchronous FFmpeg completion cleanup before task-end", async () => {
+    const command = Object.assign(new EventEmitter(), {
+      _getArguments: () => [],
+      run: vi.fn(),
+      kill: vi.fn(),
+      ffmpegProc: { stdin: { write: vi.fn() } },
+    });
+    let release!: () => void;
+    const onEnd = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const task = new FFmpegTask(
+      command as unknown as ffmpeg.FfmpegCommand,
+      { output: "output.mp4", name: "视频处理" },
+      { onEnd },
+    );
+    const end = vi.fn();
+    task.on("task-end", end);
+
+    command.emit("start", "ffmpeg");
+    command.emit("end");
+    expect(task.status).toBe("running");
+    expect(end).not.toHaveBeenCalled();
+    expect(task.command).toBeDefined();
+
+    release();
+    await vi.waitFor(() => expect(task.status).toBe("completed"));
+    expect(end).toHaveBeenCalledOnce();
+    expect(task.command).toBeUndefined();
+  });
+
+  it("reports asynchronous completion cleanup failures as task errors", async () => {
+    const command = Object.assign(new EventEmitter(), {
+      _getArguments: () => [],
+      run: vi.fn(),
+      kill: vi.fn(),
+      ffmpegProc: { stdin: { write: vi.fn() } },
+    });
+    const task = new FFmpegTask(
+      command as unknown as ffmpeg.FfmpegCommand,
+      { output: "output.mp4", name: "视频处理" },
+      { onEnd: vi.fn().mockRejectedValue(new Error("替换失败")) },
+    );
+    const error = vi.fn();
+    task.on("task-error", error);
+
+    command.emit("start", "ffmpeg");
+    command.emit("end");
+    await vi.waitFor(() => expect(task.status).toBe("error"));
+    expect(error).toHaveBeenCalledOnce();
+    expect(task.error).toContain("替换失败");
+    expect(task.command).toBeUndefined();
+  });
+
+  it("does not resurrect a task after a late process error", async () => {
+    const command = Object.assign(new EventEmitter(), {
+      _getArguments: () => [],
+      run: vi.fn(),
+      kill: vi.fn(),
+      ffmpegProc: { stdin: { write: vi.fn() } },
+    });
+    let release!: () => void;
+    const task = new FFmpegTask(
+      command as unknown as ffmpeg.FfmpegCommand,
+      { output: "output.mp4", name: "视频处理" },
+      {
+        onEnd: () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+      },
+    );
+    const end = vi.fn();
+    task.on("task-end", end);
+
+    command.emit("start", "ffmpeg");
+    command.emit("end");
+    command.emit("error", new Error("late process error"));
+    release();
+    await vi.waitFor(() => expect(task.status).toBe("error"));
+    expect(end).not.toHaveBeenCalled();
+    expect(task.error).toContain("late process error");
+  });
+
   it("FFmpeg 失败后释放 FfmpegCommand 及其监听器", () => {
     const { task, command } = createFFmpegTask();
 

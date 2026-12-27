@@ -453,6 +453,7 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
           removeOrigin: false,
           override: true,
           autoRun: true,
+          disableHardwareFallback: true,
         },
         {
           encoder: "h264_nvenc",
@@ -636,6 +637,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             removeOrigin: false,
             override: true,
             autoRun: true,
+            disableHardwareFallback: true,
             disableParallelBurn: !isParallel,
             parallelBurnMaxWorkers: workerLimit,
             parallelBurnStrategy: mode === "parallel-workload" ? "workload" : "uniform",

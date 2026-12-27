@@ -16,6 +16,7 @@ import { statisticsService } from "../db/index.js";
 import { SpeedCalculator } from "../utils/speedCalculator.js";
 import { appConfig } from "../config.js";
 import { AbstractTask } from "./core/index.js";
+import { createFFmpegProgress } from "./ffmpegProgress.js";
 
 import type ffmpeg from "@renmu/fluent-ffmpeg";
 import type { Client, WebVideoUploader } from "@renmu/bili-api";
@@ -136,6 +137,10 @@ export class FFmpegTask extends AbstractTask {
   command?: ffmpeg.FfmpegCommand;
   type = TaskType.ffmpeg;
   isInterrupted: boolean = false;
+  private killState?: "requested" | "sent";
+  private beforeRun?: () => Promise<void>;
+  private onError?: (error: string) => void;
+  private onCancel?: () => void;
 
   constructor(
     command: ffmpeg.FfmpegCommand,
@@ -144,16 +149,24 @@ export class FFmpegTask extends AbstractTask {
       name: string;
       limitTime?: [] | [string, string];
       inputFiles?: string[];
+      requireProgressEnd?: boolean;
+      requireVideoFrames?: boolean;
     },
     callback: {
+      beforeRun?: () => Promise<void>;
       onStart?: () => void;
-      onEnd?: (output: string) => void;
+      onEnd?: (output: string) => void | Promise<void>;
       onError?: (err: string) => void;
+      /** Synchronously marks output cleanup as cancelled before a process is stopped. */
+      onCancel?: () => void;
       onProgress?: (progress: Progress) => any;
     },
   ) {
     super();
     this.command = command;
+    this.beforeRun = callback.beforeRun;
+    this.onError = callback.onError;
+    this.onCancel = callback.onCancel;
     this.output = options.output;
     this.extra = options.inputFiles?.length
       ? { inputFiles: options.inputFiles.filter((file) => typeof file === "string" && file.length > 0) }
@@ -165,13 +178,20 @@ export class FFmpegTask extends AbstractTask {
       this.name = options.name;
     }
 
-    log.info(
-      `ffmpeg task ${this.taskId} has been added, command: ${command._getArguments().join(" ")}`,
-    );
+    // 命令、任务名和异常都可能含媒体路径。日志只按任务编号和阶段定位。
+    log.info(`ffmpeg task ${this.taskId} queued`);
 
-    command.on("start", (commandLine: string) => {
+    // 启动复查期间状态已经是 running，只有 start 事件能确认进程已经创建。
+    let started = false;
+    command.on("start", () => {
+      // run() 返回到子进程创建之间也能取消。迟到的 start 只负责补发终止信号。
+      if (this.killState) {
+        this.stopProcess();
+        return;
+      }
+      started = true;
       this.progress = 0;
-      log.info(`task ${this.taskId} start, command: ${commandLine}`);
+      log.info(`ffmpeg task ${this.taskId} start`);
       this.status = "running";
 
       callback.onStart && callback.onStart();
@@ -179,44 +199,60 @@ export class FFmpegTask extends AbstractTask {
 
       this.startTime = Date.now();
     });
-    command.on("end", async () => {
-      try {
-        this.endTime = Date.now();
-        // 如果任务是被中断的，走这个逻辑
-        if (this.isInterrupted) {
-          const msg = `task ${this.taskId} error: isInterrupted`;
-          log.error(msg);
-          this.status = "error";
-
-          callback.onError && callback.onError(msg);
-          this.error = msg;
-          this.emitter.emit("task-error", { taskId: this.taskId, error: msg });
-        } else {
-          log.info(`task ${this.taskId} end`);
-          this.status = "completed";
-          this.progress = 100;
-
-          callback.onEnd && callback.onEnd(options.output);
-          this.emitter.emit("task-end", { taskId: this.taskId });
+    command.on("end", (stdout) => {
+      // 进程退出与事件投递之间仍可能收到取消。成功回调会回收原片。
+      if (this.killState || this.isInterrupted) {
+        this.finishError(this.killState ? "任务取消" : `task ${this.taskId} error: isInterrupted`);
+        return;
+      }
+      if (options.requireProgressEnd || options.requireVideoFrames) {
+        // -n 拒写可能正常退出。空视频甚至会有 progress=end，不能仅凭结束标记回收输入。
+        const progress = createFFmpegProgress();
+        progress.push(stdout ?? "");
+        const { ended, finalFrameCount } = progress.finish();
+        if (!ended) {
+          this.finishError("未确认视频处理完成，请检查输出文件是否已存在或可写", "verification");
+          return;
         }
-      } finally {
-        this.releaseCommand();
+        if (options.requireVideoFrames && !finalFrameCount) {
+          this.finishError(
+            finalFrameCount === 0
+              ? "未输出视频帧，已保留源文件，请检查输入视频、裁剪范围和滤镜"
+              : "无法确认成品的视频帧数，已保留源文件，请检查 FFmpeg 进度输出",
+            "verification",
+          );
+          return;
+        }
       }
-    });
-    command.on("error", (err) => {
-      try {
-        log.error(`task ${this.taskId} error: ${err}`);
-        this.status = "error";
-
-        callback.onError && callback.onError(String(err));
-        this.error = String(err);
-        this.emitter.emit("task-error", { taskId: this.taskId, error: String(err) });
-      } finally {
+      const finishSuccess = () => {
+        if (this.status === "error" || !this.command) return;
+        if (this.killState || this.isInterrupted) {
+          this.finishError(this.killState ? "任务取消" : `task ${this.taskId} error: isInterrupted`);
+          return;
+        }
         this.endTime = Date.now();
+        log.info(`ffmpeg task ${this.taskId} end`);
+        this.status = "completed";
+        this.progress = 100;
+        this.emitter.emit("task-end", { taskId: this.taskId });
         this.releaseCommand();
+      };
+      try {
+        const onEnd = callback.onEnd?.(options.output);
+        if (onEnd && typeof (onEnd as Promise<void>).then === "function") {
+          void onEnd.then(finishSuccess).catch((error) => {
+            this.finishError(String(error), "process");
+          });
+        } else {
+          finishSuccess();
+        }
+      } catch (error) {
+        this.finishError(String(error), "process");
       }
     });
+    command.on("error", (err) => this.finishError(String(err), started ? "process" : "launch"));
     command.on("progress", (progress) => {
+      if (this.killState) return;
       // @ts-ignore
       progress.percentage = progress.percent;
       // console.log("progress", progress);
@@ -231,16 +267,49 @@ export class FFmpegTask extends AbstractTask {
       this.emitter.emit("task-progress", { taskId: this.taskId });
     });
   }
-  exec() {
-    if (this.status !== "pending") console.warn("ffmpeg task is not pending when exec");
-    if (!this.command) return;
 
-    this.status = "running";
-    this.command.run();
+  private finishError(
+    error: string,
+    phase: "preflight" | "launch" | "process" | "verification" = "process",
+  ) {
+    try {
+      this.endTime = Date.now();
+      this.status = "error";
+      this.error = error;
+      const outcome = this.killState || this.isInterrupted ? "cancelled" : `failed during ${phase}`;
+      log.error(`ffmpeg task ${this.taskId} ${outcome}`);
+      this.onError?.(error);
+      this.emitter.emit("task-error", { taskId: this.taskId, error });
+    } finally {
+      this.releaseCommand();
+    }
   }
+
+  exec() {
+    if (this.status !== "pending" || !this.command || this.killState) return;
+    this.status = "running";
+    if (!this.beforeRun) {
+      this.command.run();
+      return;
+    }
+    this.startTime = Date.now();
+    void this.runAfterCheck(this.beforeRun);
+  }
+
+  private async runAfterCheck(check: () => Promise<void>) {
+    try {
+      await check();
+      if (!this.command || this.killState) return;
+      this.beforeRun = undefined;
+      this.command.run();
+    } catch (error) {
+      if (this.command) this.finishError(String(error), this.beforeRun ? "preflight" : "launch");
+    }
+  }
+
   pause() {
-    if (this.status !== "running" || this.isInterrupted) return;
-    if (!this.command) return;
+    if (this.status !== "running" || this.isInterrupted || this.killState) return;
+    if (!this.command?.ffmpegProc) return;
     if (isWin32) {
       getNtSuspend().suspend(this.command.ffmpegProc.pid);
     } else {
@@ -252,7 +321,7 @@ export class FFmpegTask extends AbstractTask {
     return true;
   }
   resume() {
-    if (this.status !== "paused") return;
+    if (this.status !== "paused" || this.killState) return;
     if (!this.command) return;
     if (isWin32) {
       getNtSuspend().resume(this.command.ffmpegProc.pid);
@@ -267,13 +336,15 @@ export class FFmpegTask extends AbstractTask {
   interrupt(): boolean | undefined {
     if (this.status === "completed" || this.status === "error" || this.status === "canceled")
       return;
-    if (this.status === "pending") return this.kill();
+    // 复查期间没有进程可接收 q，和排队时一样直接取消。
+    if (this.status === "pending" || this.beforeRun) return this.kill();
     const stdin = this.command?.ffmpegProc?.stdin;
-    if (!stdin || this.isInterrupted) return;
+    if (!stdin || this.isInterrupted || this.killState) return;
 
     // 暂停的进程无法读取 q，恢复后等待 end 或 error 事件再结束任务。
     if (this.status === "paused") this.resume();
     this.isInterrupted = true;
+    this.onCancel?.();
     this.action = ["kill"];
     stdin.write("q");
     log.warn(`task ${this.taskId} interrupted`);
@@ -283,20 +354,49 @@ export class FFmpegTask extends AbstractTask {
     if (this.status === "completed" || this.status === "error" || this.status === "canceled")
       return;
     if (!this.command) return;
+    this.onCancel?.();
     if (this.status === "pending") {
       this.status = "canceled";
       this.endTime = Date.now();
       this.releaseCommand();
       return true;
     }
-    if (isWin32) {
-      getNtSuspend().resume(this.command.ffmpegProc.pid);
+    // 先记录取消，kill 可能同步触发 end。仍由 end 或 error 负责通知和释放。
+    this.killState = "requested";
+    this.action = ["kill"];
+    log.warn(`task ${this.taskId} cancellation requested`);
+    // 输出复查期间尚未调用 run，不会再有进程事件负责结束任务。
+    if (this.beforeRun) {
+      this.finishError("任务取消");
+      return true;
     }
-    this.command.kill("SIGKILL");
-    log.warn(`task ${this.taskId} killed`);
-    // 不需要额外触发error事件，因为ffmpeg会触发error事件，ffmpeg没有取消事件
+    return this.stopProcess();
+  }
+
+  private stopProcess() {
+    const command = this.command;
+    if (this.killState !== "requested" || !command?.ffmpegProc) return true;
+    const previous = this.status;
+    this.killState = "sent";
     this.status = "error";
-    return true;
+    if (isWin32 && command.ffmpegProc.pid) {
+      try {
+        getNtSuspend().resume(command.ffmpegProc.pid);
+      } catch {
+        log.warn(`task ${this.taskId} resume before kill failed`);
+      }
+    }
+    try {
+      command.kill("SIGKILL");
+      return true;
+    } catch {
+      // 同步终态通知可能已释放命令。仅在进程仍待处理时允许重试，不能撤销取消意图。
+      if (!this.command) return true;
+      this.killState = "requested";
+      this.status = previous;
+      log.warn(`task ${this.taskId} kill failed`);
+      return false;
+    }
   }
 
   /**
@@ -304,6 +404,9 @@ export class FFmpegTask extends AbstractTask {
    */
   releaseCommand() {
     if (!this.command) return;
+    this.beforeRun = undefined;
+    this.onError = undefined;
+    this.onCancel = undefined;
     this.command.removeAllListeners();
     this.command = undefined;
   }
