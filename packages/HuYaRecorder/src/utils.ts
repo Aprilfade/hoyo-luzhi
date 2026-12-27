@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { range } from "lodash-es";
 
-import type { StreamResult, SourceProfile } from "./types.js";
+import type { SourceProfile, StreamProfile, StreamResult } from "./types.js";
 
 /**
  * 从数组中按照特定算法提取一些值（允许同个索引重复提取）。
@@ -68,6 +68,33 @@ export function assertNumberType(data: unknown, msg?: string): asserts data is n
 
 export function assertObjectType(data: unknown, msg?: string): asserts data is object {
   assert(typeof data === "object", msg);
+}
+
+export function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+// 仅判断名称中是否有可读文字，保留文字内部的组合字符。
+export function normalizeDisplayName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  return /[^\s\p{Control}\p{Default_Ignorable_Code_Point}]/u.test(value) ? value.trim() : undefined;
+}
+
+// 网页和移动端共用平台档位。只有网页接口会在有效列表后追加本地真原画。
+export function parseStreamProfiles(
+  list: { iBitRate: number; sDisplayName: string }[],
+): StreamProfile[] {
+  const streams: StreamProfile[] = [];
+  for (const item of list) {
+    const bitRate = item?.iBitRate;
+    if (!Number.isSafeInteger(bitRate) || bitRate < 0) continue;
+
+    const desc =
+      normalizeDisplayName(item.sDisplayName) ??
+      (bitRate === 0 ? "原画" : `未命名画质 ${streams.length + 1}`);
+    streams.push({ desc, bitRate });
+  }
+  return streams;
 }
 
 // 根据formatPriorities获取最终的sources

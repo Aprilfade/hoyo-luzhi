@@ -2,6 +2,7 @@ import { getRoomInfo, selectRandomAPI } from "./douyin_api.js";
 import { globalLoadBalancer } from "./loadBalancer/loadBalancer.js";
 
 import type { Recorder } from "@bililive-tools/manager";
+import type { SourceProfile, StreamInfo } from "./douyin_api.js";
 import type { APIType, RealAPIType } from "./types.js";
 
 export async function getInfo(
@@ -56,6 +57,38 @@ export async function getInfo(
   };
 }
 
+const defaultSourceName = "自动";
+
+function normalizeSourceName(value: unknown): string {
+  return typeof value === "string" && value.trim() !== "" ? value : defaultSourceName;
+}
+
+function getPlayableStream(
+  source: SourceProfile,
+  stream: StreamInfo,
+  formats: Array<"flv" | "hls">,
+) {
+  for (const format of formats) {
+    const value = stream[format];
+    if (typeof value !== "string") continue;
+    const url = value.trim();
+    if (!/^https?:\/\//i.test(url)) continue;
+
+    try {
+      const parsed = new URL(url);
+      return {
+        name: stream.name || "未知",
+        source: source.name,
+        url,
+        onlyAudio: parsed.searchParams.get("only_audio") === "1",
+      };
+    } catch {
+      // URL 解析异常可能包含完整地址，直接尝试下一个格式。
+      continue;
+    }
+  }
+}
+
 export async function getStream(
   opts: Pick<Recorder, "channelId" | "quality" | "streamPriorities" | "sourcePriorities"> & {
     rejectCache?: boolean;
@@ -96,62 +129,41 @@ export async function getStream(
     throw new Error("It must be called getStream when living");
   }
 
-  // 抖音为自动cdn，所以指定选择第一个
-  const sources = info.sources[0];
+  const sources: SourceProfile[] = [];
+  for (const source of Array.isArray(info.sources) ? info.sources : []) {
+    if (!Array.isArray(source?.streams)) continue;
+    const name = normalizeSourceName(source.name);
+    sources.push(name === source.name ? source : { ...source, name });
+  }
   const formatPriorities = getFormatPriorities(
     opts.formatPriorities || ["flv", "hls"],
     opts.preferAlternativeStream,
   );
 
-  // 查找指定质量的流
-  let targetStream = sources.streams.find((s) => s.quality === opts.quality);
-  let qualityName = targetStream?.name ?? "未知";
+  // 保留首个可用的降级候选，优先在所有线路中查找指定画质。
+  let fallback: ReturnType<typeof getPlayableStream>;
+  let hasRequestedQuality = false;
+  for (const source of sources) {
+    for (const stream of source.streams) {
+      if (!stream?.quality) continue;
+      const matches = stream.quality === opts.quality;
+      if (matches) hasRequestedQuality = true;
+      if (!matches && (opts.strictQuality || fallback)) continue;
 
-  if (!targetStream && opts.strictQuality) {
+      const currentStream = getPlayableStream(source, stream, formatPriorities);
+      if (!currentStream) continue;
+      if (matches) return { ...info, sources, currentStream };
+      fallback = currentStream;
+    }
+  }
+
+  if (opts.strictQuality && !hasRequestedQuality) {
     throw new Error("Can not get expect quality because of strictQuality");
   }
-
-  // 如果找不到指定质量的流，按照流顺序选择第一个可用的流
-  if (!targetStream) {
-    targetStream = sources.streams.find((stream) => stream.flv || stream.hls);
-    if (targetStream) {
-      qualityName = targetStream.name;
-    }
-  }
-  if (!targetStream) {
+  if (!fallback) {
     throw new Error("未找到对应的流");
   }
-
-  // 根据格式优先级选择 URL
-  let url: string | undefined;
-  for (const format of formatPriorities) {
-    url = targetStream[format];
-    if (url) break;
-  }
-
-  if (!url) {
-    throw new Error("未找到对应的流");
-  }
-
-  let onlyAudio = false;
-  try {
-    const urlObj = new URL(url);
-    if (urlObj.searchParams.get("only_audio") == "1") {
-      onlyAudio = true;
-    }
-  } catch (error) {
-    console.warn("解析流 URL 失败", error);
-  }
-
-  return {
-    ...info,
-    currentStream: {
-      name: qualityName,
-      source: "自动",
-      url: url,
-      onlyAudio,
-    },
-  };
+  return { ...info, sources, currentStream: fallback };
 }
 
 export function getFormatPriorities(

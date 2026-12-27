@@ -4,9 +4,64 @@
 import { requester } from "./requester.js";
 
 import { utils } from "@bililive-tools/manager";
-import { assert, getFormatSources } from "./utils.js";
+import { assert, isNonEmptyString, parseStreamProfiles } from "./utils.js";
 
-import type { StreamResult, StreamProfile } from "./types.js";
+import type { SourceProfile, StreamResult } from "./types.js";
+
+function parseSources(
+  lines: CacheProfileOnData["stream"]["baseSteamInfoList"],
+  format: keyof StreamResult,
+) {
+  const sources: SourceProfile[] = [];
+  const flv = format === "flv";
+  for (const line of lines) {
+    if (!isNonEmptyString(line?.sCdnType) || !isNonEmptyString(line.sStreamName)) continue;
+    const base = flv ? line.sFlvUrl : line.sHlsUrl;
+    const suffix = flv ? line.sFlvUrlSuffix : line.sHlsUrlSuffix;
+    const query = flv ? line.sFlvAntiCode : line.sHlsAntiCode;
+    if (!isNonEmptyString(base) || !isNonEmptyString(suffix) || !isNonEmptyString(query)) {
+      continue;
+    }
+    sources.push({
+      name: line.sCdnType,
+      url: `${base}/${line.sStreamName}.${suffix}?${query}`,
+      streamName: line.sStreamName,
+      presenterUid: line.lPresenterUid,
+      subChannelId: line.lSubChannelId,
+      channelId: line.lChannelId,
+      suffix,
+    });
+  }
+  return sources;
+}
+
+function selectFormat(stream: CacheProfileOnData["stream"], priorities: Array<"flv" | "hls">) {
+  const lines = stream?.baseSteamInfoList;
+  const noFormat = "No format sources found";
+  assert(Array.isArray(lines), noFormat);
+  let emptySources: SourceProfile[] | undefined;
+  let hasSources = false;
+  // 移动端每种格式有独立画质表，不能借用另一格式的档位或线路。
+  for (const format of new Set(priorities)) {
+    if (format !== "flv" && format !== "hls") continue;
+    const sources = parseSources(lines, format);
+    if (!sources.length) continue;
+    hasSources = true;
+
+    const rates = stream[format]?.rateArray;
+    if (!Array.isArray(rates)) continue;
+    if (!rates.length) {
+      emptySources ??= sources;
+      continue;
+    }
+    const streams = parseStreamProfiles(rates);
+    if (streams.length) return { streams, sources };
+  }
+
+  // 有明确空表时保留原有的无流提示，把表损坏与无线路区分开。
+  if (emptySources) return { streams: [], sources: emptySources };
+  throw new Error(hasSources ? "虎牙移动端画质列表异常" : noFormat);
+}
 
 export async function getRoomInfo(
   roomIdOrShortId: string,
@@ -30,73 +85,25 @@ export async function getRoomInfo(
 
   const profile: CacheProfileOnData = html.data;
 
-  const sources: StreamResult = {
-    flv: [],
-    hls: [],
-  };
-  // console.log("profile", JSON.stringify(profile, null, 2));
-
-  // const uid = await getAnonymousUid();
-  for (const item of profile?.stream?.baseSteamInfoList ?? []) {
-    if (item.sFlvAntiCode && item.sFlvAntiCode.length > 0) {
-      // const { uid, urlQuery, seq_id, ws_time, ws_secret } = generateStreamParams({
-      //   sFlvAntiCode: item.sFlvAntiCode,
-      //   sStreamName: item.sStreamName,
-      // });
-      // console.log("uid", uid, urlQuery);
-      // const url = `${item.sFlvUrl}/${item.sStreamName}.${item.sFlvUrlSuffix}?wsSecret=${ws_secret}&wsTime=${ws_time}&seqid=${seq_id}&ctype=${urlQuery.get("ctype")}&ver=1&fs=${urlQuery.get("fs")}&t=${urlQuery.get("t")}&uid=${uid}`;
-      const url = `${item.sFlvUrl}/${item.sStreamName}.${item.sFlvUrlSuffix}?${item.sFlvAntiCode}`;
-      sources.flv.push({
-        name: item.sCdnType,
-        url,
-        streamName: item.sStreamName,
-        presenterUid: item.lPresenterUid,
-        subChannelId: item.lSubChannelId,
-        channelId: item.lChannelId,
-        suffix: item.sFlvUrlSuffix,
-      });
-    }
-    if (item.sHlsAntiCode && item.sHlsAntiCode.length > 0) {
-      const url = `${item.sHlsUrl}/${item.sStreamName}.${item.sHlsUrlSuffix}?${item.sHlsAntiCode}`;
-      sources.hls.push({
-        name: item.sCdnType,
-        url,
-        streamName: item.sStreamName,
-        presenterUid: item.lPresenterUid,
-        subChannelId: item.lSubChannelId,
-        channelId: item.lChannelId,
-        suffix: item.sHlsUrlSuffix,
-      });
-    }
-  }
-  const streams: { hls: StreamProfile[]; flv: StreamProfile[] } = {
-    hls: profile.stream.hls.rateArray.map((info) => ({
-      desc: info.sDisplayName,
-      bitRate: info.iBitRate,
-    })),
-    flv: profile.stream.flv.rateArray.map((info) => ({
-      desc: info.sDisplayName,
-      bitRate: info.iBitRate,
-    })),
-  };
-
-  const startTime = new Date(profile.liveData?.startTime * 1000);
-  const formatSources = getFormatSources(sources, formatPriorities);
-  if (!formatSources) {
-    throw new Error("No format sources found");
-  }
+  const selected = selectFormat(profile?.stream, formatPriorities);
+  const { liveData } = profile;
+  assert(
+    liveData && typeof liveData === "object" && !Array.isArray(liveData),
+    "虎牙移动端直播信息异常",
+  );
+  const startTime = new Date(liveData.startTime * 1000);
 
   return {
     living: profile.liveStatus === "ON",
     api: "mp",
-    id: profile.liveData.profileRoom,
-    owner: profile.liveData.nick,
-    title: profile.liveData.introduction,
-    roomId: profile.liveData.profileRoom,
-    avatar: profile.liveData.avatar180,
-    cover: profile.liveData.screenshot,
-    streams: formatSources.formatName === "hls" ? streams.hls : streams.flv,
-    sources: formatSources.sources,
+    id: liveData.profileRoom,
+    owner: liveData.nick,
+    title: liveData.introduction,
+    roomId: liveData.profileRoom,
+    avatar: liveData.avatar180,
+    cover: liveData.screenshot,
+    streams: selected.streams,
+    sources: selected.sources,
     startTime,
     liveId: utils.md5(`${roomIdOrShortId}-${startTime?.getTime()}`),
   };

@@ -3,8 +3,8 @@ import type { LiveInfo, ParseResult, RequestOptions, SourceInfo, StreamInfo } fr
 import { ParseError } from "../errors.js";
 import { fetchTikTokData, getTikTokLiveRoom } from "./api.js";
 import type {
+  TikTokLiveRoom,
   TikTokParserOptions,
-  TikTokPullData,
   TikTokResponse,
   TikTokSdkParams,
   TikTokStreamData,
@@ -40,48 +40,76 @@ function parseStartTime(value?: number | string): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
+function hasLiveStreamData(room?: TikTokLiveRoom): boolean {
+  // 普通流沿用原有判断。仅有 HEVC 时忽略空占位，画质和地址仍在取流时解析。
+  if (room?.streamData) return true;
+  const data = room?.hevcStreamData?.pull_data?.stream_data;
+  return typeof data === "string" && data.trim() !== "";
+}
+
 function appendCodec(url: string, codec: string): string {
   if (!codec || /[?&]codec=/.test(url)) return url;
   return `${url}${url.includes("?") ? "&" : "?"}codec=${encodeURIComponent(codec)}`;
 }
 
-function parseQualities(streamData: TikTokStreamData): ParsedQuality[] {
+function parseStreamUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || value === "" || value.trim() !== value) return;
+  if (/[\\\s\p{Control}]/u.test(value)) return;
+  if (!/^https?:\/\/[^/?#@]+(?:[/?#]|$)/i.test(value)) return;
+
+  try {
+    const parsed = new URL(value);
+    if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) {
+      return;
+    }
+    return value;
+  } catch {
+    return;
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function parseObject(value: unknown) {
+  if (typeof value !== "string") return undefined;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return isObject(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+// 空数组表示没有画质，undefined 表示本组数据损坏，仍可尝试另一组编码。
+function parseQualities(streamData: TikTokStreamData): ParsedQuality[] | undefined {
   const rawStreamData = streamData.pull_data?.stream_data;
   if (!rawStreamData) return [];
-
-  let pullData: TikTokPullData;
-  try {
-    pullData = JSON.parse(rawStreamData) as TikTokPullData;
-  } catch (error) {
-    throw new ParseError(`解析 TikTok 流数据失败: ${(error as Error).message}`, "tiktok");
-  }
+  const pullData = parseObject(rawStreamData);
+  if (!pullData || (pullData.data != null && !isObject(pullData.data))) return undefined;
 
   const qualities: ParsedQuality[] = [];
   for (const [key, stream] of Object.entries(pullData.data ?? {})) {
+    if (!isObject(stream) || !isObject(stream.main)) continue;
     const main = stream.main;
-    if (!main?.sdk_params) continue;
+    const flv = parseStreamUrl(main.flv);
+    const hls = parseStreamUrl(main.hls);
+    if (!flv && !hls) continue;
+    const sdkParams = parseObject(main.sdk_params);
+    if (!sdkParams) continue;
 
-    let sdkParams: TikTokSdkParams;
-    try {
-      sdkParams = JSON.parse(main.sdk_params) as TikTokSdkParams;
-    } catch {
-      continue;
-    }
-
-    const bitrate = Number(sdkParams.vbitrate ?? 0);
-    const resolution = sdkParams.resolution ?? "";
-    if (!main.flv && !main.hls) {
-      continue;
-    }
-
+    const { vbitrate, resolution, VCodec, definition } = sdkParams;
+    const bitrate = typeof vbitrate === "string" ? Number(vbitrate) : vbitrate;
     qualities.push({
-      bitrate,
-      codec: sdkParams.VCodec ?? "",
-      definition: sdkParams.definition ?? key,
+      bitrate: typeof bitrate === "number" && Number.isFinite(bitrate) ? bitrate : 0,
+      // 孤立代理码元会使 encodeURIComponent 抛错，按缺失编码处理。
+      codec: typeof VCodec === "string" && !/\p{Surrogate}/u.test(VCodec) ? VCodec : "",
+      definition: typeof definition === "string" ? definition : key,
       key,
-      main,
+      main: { flv, hls },
       raw: sdkParams,
-      resolution,
+      resolution: typeof resolution === "string" ? resolution : "",
     });
   }
 
@@ -99,7 +127,9 @@ export class TikTokParser extends PlatformParser<string> {
 
   matchURL(url: string): boolean {
     try {
-      const hostname = new URL(url).hostname.toLowerCase();
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      const hostname = parsed.hostname.toLowerCase();
       return hostname === "tiktok.com" || hostname.endsWith(".tiktok.com");
     } catch {
       return false;
@@ -108,9 +138,12 @@ export class TikTokParser extends PlatformParser<string> {
 
   async extractRoomId(urlOrRoomId: string): Promise<string> {
     const input = urlOrRoomId.trim();
-    const match = input.match(/tiktok\.com\/@([^/?#]+)\/live(?:[/?#]|$)/i);
-    if (match) {
-      return decodeURIComponent(match[1]);
+    if (this.matchURL(input)) {
+      const match = new URL(input).pathname.match(/^\/\@([^/]+)\/live(?:\/|$)/i);
+      if (match) {
+        return decodeURIComponent(match[1]);
+      }
+      throw new ParseError(`无法从 URL 提取 TikTok 用户 ID: ${urlOrRoomId}`, this.platform);
     }
 
     if (!input.includes("://") && /^@?[\w.-]+$/.test(input)) {
@@ -149,7 +182,7 @@ export class TikTokParser extends PlatformParser<string> {
     return {
       platform: this.platform,
       roomId,
-      living: Number(user?.status ?? 4) === 2 && Boolean(room?.streamData),
+      living: Number(user?.status ?? 4) === 2 && hasLiveStreamData(room),
       title: room?.title ?? "",
       owner: user?.nickname ?? user?.uniqueId ?? "",
       avatar: user?.avatarMedium ?? "",
@@ -170,13 +203,20 @@ export class TikTokParser extends PlatformParser<string> {
     const streamDataList = [room?.streamData, room?.hevcStreamData].filter(
       (streamData): streamData is TikTokStreamData => Boolean(streamData),
     );
-    if (streamDataList.length === 0) {
-      throw new ParseError("解析错误", this.platform);
-    }
+    // Online state and stream fields can be updated separately. Missing both
+    // stream groups is an empty result, while supplied malformed data
+    // still follows the existing parse-error boundary.
+    if (streamDataList.length === 0) return [];
 
     const streams: StreamInfo<string>[] = [];
+    let hasInvalidData = false;
     for (const streamData of streamDataList) {
-      for (const quality of parseQualities(streamData)) {
+      const qualities = parseQualities(streamData);
+      if (!qualities) {
+        hasInvalidData = true;
+        continue;
+      }
+      for (const quality of qualities) {
         for (const format of options.format) {
           const url = quality.main[format];
           if (!url) continue;
@@ -194,6 +234,9 @@ export class TikTokParser extends PlatformParser<string> {
       }
     }
 
+    if (!streams.length && hasInvalidData) {
+      throw new ParseError("解析 TikTok 流数据失败", this.platform);
+    }
     return streams.length > 0 ? [{ name: "自动", streams }] : [];
   }
 

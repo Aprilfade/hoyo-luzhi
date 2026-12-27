@@ -68,6 +68,8 @@ function createRecorder(opts: RecorderCreateOpts): Recorder {
         quality: this.quality,
         streamPriorities: this.streamPriorities,
         sourcePriorities: this.sourcePriorities,
+        api: this.api,
+        formatPriorities: this.formatPriorities,
       });
       return res.currentStream;
     },

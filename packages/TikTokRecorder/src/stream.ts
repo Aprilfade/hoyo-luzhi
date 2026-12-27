@@ -65,17 +65,50 @@ type TikTokRecorderStreamOptions = Pick<
   "channelId" | "quality" | "api" | "auth" | "proxy" | "codecName" | "formatPriorities"
 > & {
   strictQuality?: boolean;
+  forRecording?: boolean;
 };
 
 type TikTokStream = StreamInfo<string>;
 
-function selectQuality(streams: TikTokStream[], quality: Recorder["quality"]) {
-  const qualities = streams.filter(
-    (stream, index, list) => list.findIndex((item) => item.quality === stream.quality) === index,
-  );
-  if (qualities.length === 0) return undefined;
+function getUsableStreams(streams: TikTokStream[]): TikTokStream[] {
+  const usable: TikTokStream[] = [];
+  for (const stream of streams) {
+    if (typeof stream?.url !== "string") continue;
+    const url = stream.url.trim();
+    // 录制器使用原始地址，不能依赖 URL 解析器自动修正斜杠或转义控制字符。
+    if (!/^https?:\/\/[^/]/i.test(url) || /[\\\s\p{Control}]/u.test(url)) continue;
+    if (!URL.canParse(url)) continue;
+    usable.push(url === stream.url ? stream : { ...stream, url });
+  }
+  return usable;
+}
 
-  return qualities.find((stream) => stream.quality === quality)?.quality;
+function qualityText(value: unknown): string {
+  if (typeof value !== "string") return "";
+  // 仅有零宽字符或控制字符时也需要兜底，保留可读文本中的组合字符。
+  return /[^\s\p{Control}\p{Default_Ignorable_Code_Point}]/u.test(value) ? value.trim() : "";
+}
+
+function getQualityLabels(streams: TikTokStream[]) {
+  const labels = new Map<string, string>();
+  for (const stream of streams) {
+    const key = stream.quality;
+    // 保持原始键的首次出现顺序，允许同画质的其他格式或编码补全空描述。
+    if (!labels.get(key)) labels.set(key, qualityText(stream.qualityDesc));
+  }
+
+  const unnamed: string[] = [];
+  for (const [key, desc] of labels) {
+    if (desc) continue;
+    const text = qualityText(key);
+    if (text) labels.set(key, text);
+    else unnamed.push(key);
+  }
+  // 多档均无可读名称时才编号，当前画质与列表共用同一个编号。
+  unnamed.forEach((key, index) => {
+    labels.set(key, unnamed.length === 1 ? "未知画质" : `未知画质 ${index + 1}`);
+  });
+  return labels;
 }
 
 function isExpectedCodec(stream: TikTokStream, codecName: Recorder["codecName"]) {
@@ -95,6 +128,47 @@ function selectCodec(streams: TikTokStream[], codecName: Recorder["codecName"]) 
     return stream ?? (codecName === "avc" ? streams[0] : undefined);
   }
   return streams[0];
+}
+
+function normalizedQualityKey(quality: unknown) {
+  return typeof quality === "string" ? quality.trim().toLowerCase() : "";
+}
+
+function isAudioOnly(stream: TikTokStream) {
+  return (
+    normalizedQualityKey(stream.quality) === "ao" ||
+    new URL(stream.url).searchParams.get("only_audio") === "1"
+  );
+}
+
+function selectStream(streams: TikTokStream[], opts: TikTokRecorderStreamOptions) {
+  const wantsAudio = normalizedQualityKey(opts.quality) === "ao";
+  const sameMedia = (item: TikTokStream) => isAudioOnly(item) === wantsAudio;
+  // 录制时同档地址也可能只有音频。观看仍按指定格式预览，并返回实际音频标记。
+  let matching = streams.filter(
+    (item) => item.quality === opts.quality && (!opts.forRecording || sameMedia(item)),
+  );
+  if (!matching[0]?.quality && opts.strictQuality) {
+    throw new Error("Can not get expect quality because of strictQuality");
+  }
+
+  if (!matching.length) {
+    // 缺档时先找同类型的首档，允许无名画质。同档不同格式也可能只有一个包含视频。
+    const first = streams.find(sameMedia);
+    if (!first || !opts.codecName || opts.codecName === "auto") return first;
+    matching = streams.filter((item) => item.quality === first.quality && sameMedia(item));
+  }
+
+  const selected = selectCodec(matching, opts.codecName);
+  if (selected || opts.strictQuality) return selected;
+
+  // 仅强制编码未命中时继续跨档查找，保留媒体类型和解析器顺序。
+  return streams.find(
+    (item) =>
+      normalizedQualityKey(item.quality) &&
+      isExpectedCodec(item, opts.codecName) &&
+      sameMedia(item),
+  );
 }
 
 const qualityList = [
@@ -144,55 +218,44 @@ export async function getStream(opts: TikTokRecorderStreamOptions): Promise<{
     api: opts.api as TikTokApiMode | undefined,
     format: formatPriorities,
   });
-  const source = sources[0];
-  if (!source || source.streams.length === 0) {
+  const availableSources = Array.isArray(sources)
+    ? sources
+        .filter(
+          (candidate) =>
+            typeof candidate?.name === "string" &&
+            candidate.name.trim() !== "" &&
+            Array.isArray(candidate.streams),
+        )
+        .map((candidate) => ({ ...candidate, streams: getUsableStreams(candidate.streams) }))
+    : [];
+  const source = availableSources.find((candidate) => candidate.streams.length > 0);
+  if (!source) {
     throw new Error("没有可用的 TikTok 直播流");
   }
-  const streams = source.streams;
+  const streams: TikTokStream[] = source.streams;
 
-  const selectedQuality = selectQuality(streams, opts.quality);
-  if (!selectedQuality && opts.strictQuality) {
-    throw new Error("Can not get expect quality because of strictQuality");
-  }
-
-  const quality = selectedQuality ?? streams[0].quality;
-  const stream = selectCodec(
-    streams.filter((item) => item.quality === quality),
-    opts.codecName,
-  );
+  const stream = selectStream(streams, opts);
   if (!stream) {
     throw new Error("未找到可用的录制流");
   }
 
-  const availableStreams = streams.filter(
-    (item, index, list) =>
-      list.findIndex((candidate) => candidate.quality === item.quality) === index,
-  );
-
+  const labels = getQualityLabels(streams);
+  // 纯音频地址也可能挂在视频档位下。保留原始列表，当前选择显示音频流。
+  const displayQuality = normalizedQualityKey(opts.quality) === "ao" ? "ao" : stream.quality;
   const qualityDesc =
-    qualityList.find((item) => item.key === stream.quality)?.desc ?? stream.qualityDesc;
-
-  let onlyAudio = false;
-  try {
-    const urlObj = new URL(stream.url);
-    if (urlObj.searchParams.get("only_audio") == "1") {
-      onlyAudio = true;
-    }
-  } catch (error) {
-    console.warn("解析流 URL 失败", error);
-  }
+    qualityList.find((item) => item.key === displayQuality)?.desc ||
+    qualityText(stream.qualityDesc) ||
+    labels.get(stream.quality)!;
 
   return {
     living: true,
-    sources,
-    streams: availableStreams.map((item) => ({
-      desc: item.qualityDesc || item.quality,
-    })),
+    sources: availableSources,
+    streams: Array.from(labels.values(), (desc) => ({ desc })),
     currentStream: {
       source: source.name,
       name: qualityDesc,
       url: stream.url,
-      onlyAudio,
+      onlyAudio: isAudioOnly(stream),
     },
   };
 }

@@ -5,14 +5,62 @@
 
 import type { HttpClient } from "../http.js";
 import { ParseError, NetworkError } from "../errors.js";
-import type {
-  RoomInfo,
-  LiveInfoResult,
-  // SourceProfile,
-  // StreamProfile,
-} from "./types.js";
+import type { GetH5PlaySuccessData, LiveInfoResult, RoomInfo, StreamProfile } from "./types.js";
 import { getH5Play } from "./h5-play.js";
 import { getH5PlayV1 } from "./h5-play-v1.js";
+
+function parseStreamUrl(value: unknown) {
+  if (typeof value !== "string") return;
+  const url = value.trim();
+  // 播放器使用原文，不能依靠 URL 自动补全主机、修正反斜杠或转义空格。
+  if (!/^https?:\/\/[^/?#@]+\/+[^/?#]/i.test(url) || /[\\#\s\p{Control}]/u.test(url)) return;
+  try {
+    const { searchParams } = new URL(url);
+    return {
+      url,
+      source: searchParams.get("fcdn") ?? "",
+      onlyAudio: searchParams.get("only-audio") === "1",
+    };
+  } catch {
+    // URL 异常可能携带完整播放地址。
+    return;
+  }
+}
+
+function getDefaultStream(data: GetH5PlaySuccessData) {
+  const { rtmp_url: base, rtmp_live: live } = data;
+  // 先检查两个字段，避免把缺失值拼成看似合法的路径。
+  if (typeof base !== "string" || typeof live !== "string") return;
+  const baseUrl = base.trim();
+  const path = live.trim();
+  // 基础地址必须自带主机，否则多级路径的首段可能被误作主机。
+  if (!/^https?:\/\/[^/?#@]+(?:\/[^?#]*)?$/i.test(baseUrl)) return;
+  if (!/^\/?[^/?#]/.test(path) || /^[a-z][\w+.-]*:\/\//i.test(path)) return;
+  return parseStreamUrl(`${baseUrl}/${path}`);
+}
+
+// 画质表只提供展示信息。缺表不影响已取得的流，也不能据此推断实际档位。
+function parseQualities(profiles: StreamProfile[], currentRate: number) {
+  const streams: StreamProfile[] = [];
+  let currentName: string | undefined;
+  let fallbackName: string | undefined;
+  for (const profile of Array.isArray(profiles) ? profiles : []) {
+    const rate = profile?.rate;
+    if (!Number.isFinite(rate)) continue;
+    const label = profile.name;
+    const readable =
+      typeof label === "string" && /[^\s\p{Control}\p{Default_Ignorable_Code_Point}]/u.test(label);
+    const name = readable ? label.trim() : `未命名画质 ${streams.length + 1}`;
+    streams.push(name === label ? profile : { ...profile, name });
+
+    // 同档位可能有多项，优先采用首个可读名称，缺名时沿用列表中的编号。
+    if (rate === currentRate) {
+      if (readable) currentName ??= name;
+      else fallbackName ??= name;
+    }
+  }
+  return { streams, name: currentName ?? fallbackName ?? "未知" };
+}
 
 /**
  * 对斗鱼 getH5Play 接口的封装
@@ -41,38 +89,23 @@ export async function getLiveInfo(
       throw new ParseError("Unexpected error code: " + json.error, "douyu");
     }
 
-    let streamUrl = `${json.data.rtmp_url}/${json.data.rtmp_live}`;
-    if (opts.hevc && json.data.player_1) {
-      streamUrl = json.data.player_1;
-    }
-    let cdn = json.data.rtmp_cdn;
-    let onlyAudio = false;
+    const data = json.data;
+    const preferred = opts.hevc ? parseStreamUrl(data?.player_1) : undefined;
+    const stream = preferred ?? (data && getDefaultStream(data));
+    if (!stream) throw new ParseError("没有可用的斗鱼直播地址", "douyu");
 
-    try {
-      const url = new URL(streamUrl);
-      cdn = url.searchParams.get("fcdn") ?? "";
-      if (url.searchParams.get("only-audio") === "1") {
-        onlyAudio = true;
-      }
-    } catch (error) {
-      console.warn("解析 rtmp_url 失败", error);
-    }
-
+    const { rate, rateSwitch, multirates } = data;
+    const { streams, name } = parseQualities(multirates, rate);
     return {
       living: true,
-      sources: json.data.cdnsWithName,
-      streams: json.data.multirates,
-      isSupportRateSwitch: json.data.rateSwitch === 1,
-      isOriginalStream: json.data.rateSwitch !== 1,
+      sources: data.cdnsWithName,
+      streams,
+      isSupportRateSwitch: rateSwitch === 1,
+      isOriginalStream: rateSwitch !== 1,
       currentStream: {
-        onlyAudio,
-        source: cdn,
-        name:
-          json.data.rateSwitch !== 1
-            ? "原画"
-            : (json.data.multirates.find(({ rate }) => rate === json.data.rate)?.name ?? "未知"),
-        rate: json.data.rate,
-        url: streamUrl,
+        ...stream,
+        name: rateSwitch === 1 ? name : "原画",
+        rate,
       },
     };
   } catch (error) {

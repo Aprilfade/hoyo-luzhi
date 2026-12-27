@@ -188,6 +188,7 @@ const checkLiveStatusAndRecord: Recorder["checkLiveStatusAndRecord"] = async fun
       codecName: this.codecName,
       formatPriorities: this.formatPriorities,
       strictQuality,
+      forRecording: true,
     });
   } catch (error) {
     if (qualityRetryLeft > 0) {

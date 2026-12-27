@@ -3,9 +3,10 @@
  */
 import path from "node:path";
 import { PlatformParser } from "../types.js";
-import type { RequestOptions, LiveInfo, SourceInfo, StreamInfo } from "../types.js";
+import type { RequestOptions, LiveInfo, SourceInfo } from "../types.js";
 import { ParseError } from "../errors.js";
 import { HttpClient } from "../http.js";
+import type { CodecInfo, ProtocolInfo, StreamProfile } from "./types.js";
 import {
   getRoomInit,
   getRoomBaseInfo,
@@ -13,6 +14,81 @@ import {
   getMasterInfo,
   getRoomPlayInfo,
 } from "./api.js";
+
+function hasName(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isRoomBaseInfo(value: unknown): value is {
+  title: string;
+  uname: string;
+  live_time: string;
+  cover?: unknown;
+  keyframe?: unknown;
+} {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  return (
+    typeof data.title === "string" &&
+    typeof data.uname === "string" &&
+    typeof data.live_time === "string" &&
+    !Number.isNaN(new Date(data.live_time).getTime())
+  );
+}
+
+function isRoomInfo(value: unknown): value is { title: string; user_cover?: unknown } {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const data = value as Record<string, unknown>;
+  return typeof data.title === "string";
+}
+
+function isMasterInfo(value: unknown): value is { info: { uname: string; face?: unknown } } {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const info = (value as Record<string, unknown>).info;
+  if (info === null || typeof info !== "object" || Array.isArray(info)) return false;
+  const data = info as Record<string, unknown>;
+  return typeof data.uname === "string";
+}
+
+function indexQualities(descriptions: StreamProfile[]) {
+  const qualities = new Map<number, string>();
+  for (const item of descriptions) {
+    if (Number.isFinite(item?.qn) && hasName(item.desc) && !qualities.has(item.qn)) {
+      qualities.set(item.qn, item.desc);
+    }
+  }
+  return qualities;
+}
+
+// 局部字段异常只影响所在分支，按原顺序继续处理其他协议、格式和编码。
+function* getCodecs(streams: ProtocolInfo[]) {
+  for (const stream of streams) {
+    if (!hasName(stream?.protocol_name) || !Array.isArray(stream.format)) continue;
+    for (const format of stream.format) {
+      if (!hasName(format?.format_name) || !Array.isArray(format.codec)) continue;
+      for (const codec of format.codec) {
+        if (!hasName(codec?.codec_name) || !Array.isArray(codec.accept_qn)) continue;
+        if (!Array.isArray(codec.url_info) || !codec.url_info.length) continue;
+        yield { protocol: stream.protocol_name, format: format.format_name, codec };
+      }
+    }
+  }
+}
+
+function getStreamUrl(baseUrl: string, info: CodecInfo["url_info"][number]): string | undefined {
+  if (typeof baseUrl !== "string" || !baseUrl.startsWith("/")) return;
+  if (typeof info?.host !== "string" || typeof info.extra !== "string") return;
+  const { host, extra } = info;
+  // 校验各段的边界，防止缺失的主机或路径在拼接后被当成合法地址。
+  if (!/^https?:\/\/[^/?#@]+(?:\/[^?#]*)?$/i.test(host)) return;
+  if (extra && !extra.startsWith("?") && !(extra.startsWith("&") && baseUrl.includes("?"))) {
+    return;
+  }
+
+  const url = host + baseUrl + extra;
+  if (/[\\#\s\p{Control}]/u.test(url) || !URL.canParse(url)) return;
+  return url;
+}
 
 export class BilibiliParser extends PlatformParser<number> {
   readonly platform = "bilibili";
@@ -24,7 +100,15 @@ export class BilibiliParser extends PlatformParser<number> {
   }
 
   matchURL(url: string): boolean {
-    return /live\.bilibili\.com/.test(url);
+    try {
+      const parsed = new URL(url);
+      return (
+        (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+        parsed.hostname.toLowerCase() === "live.bilibili.com"
+      );
+    } catch {
+      return false;
+    }
   }
 
   async extractRoomId(url: string) {
@@ -38,8 +122,6 @@ export class BilibiliParser extends PlatformParser<number> {
   }
 
   async getRoomInfo(roomId: string, opts?: RequestOptions): Promise<LiveInfo> {
-    const mergedOpts = this.mergeOptions(opts);
-    console.log(`BilibiliParser.getLiveInfo: roomId=${roomId}, options=`, mergedOpts);
     const roomIdNum = Number(roomId);
 
     try {
@@ -50,7 +132,13 @@ export class BilibiliParser extends PlatformParser<number> {
       const roomInfo = await getRoomInfo(this.httpClient, roomInit.room_id);
 
       if (roomInfo) {
+        if (!isRoomInfo(roomInfo)) {
+          throw new ParseError("房间详情信息缺失", this.platform);
+        }
         const master = await getMasterInfo(this.httpClient, roomInit.uid);
+        if (!isMasterInfo(master)) {
+          throw new ParseError("房间详情信息缺失", this.platform);
+        }
         const liveStartTime = new Date(roomInit.live_time * 1000);
         return {
           platform: this.platform,
@@ -58,8 +146,8 @@ export class BilibiliParser extends PlatformParser<number> {
           living: roomInit.live_status === 1 && !roomInit.encrypted,
           title: roomInfo.title,
           owner: master.info.uname,
-          avatar: master.info.face,
-          cover: roomInfo.user_cover,
+          avatar: typeof master.info.face === "string" ? master.info.face : "",
+          cover: typeof roomInfo.user_cover === "string" ? roomInfo.user_cover : "",
           liveStartTime,
           area: "",
           // 平台特定字段
@@ -70,7 +158,10 @@ export class BilibiliParser extends PlatformParser<number> {
       } else {
         // 如果获取不到状态信息，尝试使用 getRoomBaseInfo
         const baseInfo = await getRoomBaseInfo(this.httpClient, roomIdNum);
-        const roomData = baseInfo[roomIdNum];
+        const roomData = baseInfo?.[roomIdNum];
+        if (!isRoomBaseInfo(roomData)) {
+          throw new ParseError("房间基础信息缺失", this.platform);
+        }
 
         const liveStartTime = new Date(roomData.live_time);
         return {
@@ -80,7 +171,12 @@ export class BilibiliParser extends PlatformParser<number> {
           title: roomData.title,
           owner: roomData.uname,
           avatar: "",
-          cover: roomData.cover || roomData.keyframe,
+          cover:
+            typeof roomData.cover === "string" && roomData.cover
+              ? roomData.cover
+              : typeof roomData.keyframe === "string"
+                ? roomData.keyframe
+                : "",
           liveStartTime,
           area: "",
           // 平台特定字段
@@ -91,6 +187,7 @@ export class BilibiliParser extends PlatformParser<number> {
         };
       }
     } catch (error) {
+      if (error instanceof ParseError) throw error;
       throw new ParseError(`获取直播间信息失败: ${(error as Error).message}`, this.platform);
     }
   }
@@ -107,53 +204,48 @@ export class BilibiliParser extends PlatformParser<number> {
         onlyAudio: mergedOpts.onlyAudio,
       });
 
-      const sources: SourceInfo<number>[] = [];
-      const playurl = res.playurl_info.playurl;
+      const playurl = res?.playurl_info?.playurl;
+      if (
+        !Array.isArray(playurl?.stream) ||
+        (playurl.stream.length > 0 && !Array.isArray(playurl.g_qn_desc))
+      ) {
+        throw new ParseError("播放信息缺失或格式错误", this.platform);
+      }
+      if (!playurl.stream.length) return [];
 
-      // 遍历所有协议、格式、编码组合
-      for (const stream of playurl.stream) {
-        for (const format of stream.format) {
-          for (const codec of format.codec) {
-            // 为每个 URL 信息创建流
-            codec.url_info.forEach((urlInfo, idx) => {
-              const url = urlInfo.host + codec.base_url + urlInfo.extra;
+      const qualityNames = indexQualities(playurl.g_qn_desc);
+      const sources: (SourceInfo<number> | undefined)[] = [];
 
-              // 为每个支持的画质创建流信息
-              codec.accept_qn.forEach((qn) => {
-                const qnDesc = playurl.g_qn_desc.find((desc) => desc.qn === qn);
-                if (!qnDesc) return;
+      for (const { protocol, format, codec } of getCodecs(playurl.stream)) {
+        const qualities = codec.accept_qn.flatMap((quality) => {
+          const qualityDesc = qualityNames.get(quality);
+          return qualityDesc ? [{ quality, qualityDesc }] : [];
+        });
+        if (!qualities.length) continue;
 
-                const streamInfo: StreamInfo<number> = {
-                  url,
-                  quality: qn,
-                  qualityDesc: qnDesc.desc,
-                  format: format.format_name,
-                  // 平台特定字段
-                  protocol: stream.protocol_name,
-                  codec: codec.codec_name,
-                  currentQn: codec.current_qn,
-                };
+        for (const [idx, urlInfo] of codec.url_info.entries()) {
+          const url = getStreamUrl(codec.base_url, urlInfo);
+          if (!url) continue;
 
-                // 按 CDN 线路分组
-                const sourceName = idx === 0 ? "主线" : `备线${idx}`;
-                let source = sources.find((s) => s.name === sourceName);
-                if (!source) {
-                  source = {
-                    name: sourceName,
-                    streams: [],
-                  };
-                  sources.push(source);
-                }
-
-                source.streams.push(streamInfo);
-              });
+          // 各编码按原始 CDN 下标对齐，避免备线被重命名或先于主线返回。
+          sources[idx] ??= { name: idx === 0 ? "主线" : `备线${idx}`, streams: [] };
+          for (const { quality, qualityDesc } of qualities) {
+            sources[idx].streams.push({
+              url,
+              quality,
+              qualityDesc,
+              format,
+              protocol,
+              codec: codec.codec_name,
+              currentQn: codec.current_qn,
             });
           }
         }
       }
 
-      return sources;
+      return sources.filter((source) => source !== undefined);
     } catch (error) {
+      if (error instanceof ParseError) throw error;
       throw new ParseError(`获取流地址失败: ${(error as Error).message}`, this.platform);
     }
   }

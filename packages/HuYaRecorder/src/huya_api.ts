@@ -1,11 +1,35 @@
 import { requester } from "./requester.js";
 
 import { utils } from "@bililive-tools/manager";
-import { assert, getFormatSources } from "./utils.js";
+import {
+  assert,
+  getFormatSources,
+  isNonEmptyString,
+  normalizeDisplayName,
+  parseStreamProfiles,
+} from "./utils.js";
 import { initInfo } from "./anticode.js";
 import type { Recorder } from "@bililive-tools/manager";
 
 import type { StreamResult, StreamProfile } from "./types.js";
+
+function parseQualities(list: HYPlayerConfig["stream"]["vMultiStreamInfo"]): StreamProfile[] {
+  // 空数组是网页原有的未开播信号。损坏的表不能用本地的真原画冒充有效流。
+  const message = "虎牙网页画质列表异常";
+  assert(Array.isArray(list), message);
+  if (list.length === 0) return [];
+
+  const streams = parseStreamProfiles(list);
+  assert(streams.length > 0, message);
+  streams.push({ desc: "真原画", bitRate: -1 });
+  return streams;
+}
+
+function parseRoomId(value: unknown): number | undefined {
+  // 兼容十进制文本，避免隐式转换布尔值、数组或指数形式的字符串。
+  const id = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
 
 export async function getRoomInfo(
   roomIdOrShortId: string,
@@ -16,7 +40,7 @@ export async function getRoomInfo(
 ) {
   const res = await requester.get<string>(`https://www.huya.com/${roomIdOrShortId}`);
   const html = res.data;
-  const match = html.match(/var hyPlayerConfig = ({[^]+?};)/);
+  const match = html.match(/var hyPlayerConfig = ({[^]*?};)/);
   const hyPlayerConfigString = match?.[1];
 
   const hyPlayerConfig: HYPlayerConfig = new Function(`return ${hyPlayerConfigString}`)();
@@ -24,16 +48,22 @@ export async function getRoomInfo(
 
   // console.log(JSON.stringify(hyPlayerConfig, null, 2));
 
-  const { vMultiStreamInfo } = hyPlayerConfig.stream;
-  const streams: StreamProfile[] = vMultiStreamInfo.map((info) => ({
-    desc: info.sDisplayName,
-    bitRate: info.iBitRate,
-  }));
-  streams.push({ desc: "真原画", bitRate: -1 });
+  const invalidInfo = "虎牙网页直播信息异常";
+  const { stream } = hyPlayerConfig;
+  assert(stream, invalidInfo);
+  const streams = parseQualities(stream.vMultiStreamInfo);
 
-  const data = hyPlayerConfig.stream.data[0];
-  assert(data, `Unexpected resp, data is null`);
+  // 未开播时解析房间链接也需要真实房间号，先校验再构造播放地址。
+  const data = Array.isArray(stream.data) ? stream.data[0] : undefined;
+  assert(data, invalidInfo);
+  const info = data.gameLiveInfo;
+  assert(info && typeof info === "object" && !Array.isArray(info), invalidInfo);
+  const roomId = parseRoomId(info.profileRoom);
+  assert(roomId !== undefined, invalidInfo);
 
+  // 未开播的网页可能仍带有旧线路，无需为它们构造播放地址。
+  const lines = Array.isArray(data.gameStreamInfoList) ? data.gameStreamInfoList : [];
+  const living = streams.length > 0 && lines.length > 0;
   const sources = {
     flv: [],
     hls: [],
@@ -48,8 +78,17 @@ export async function getRoomInfo(
   //     _sessionId: Date.now(),
   //   }),
   // }));
-  for (const item of data?.gameStreamInfoList ?? []) {
-    if (item.sFlvAntiCode && item.sFlvAntiCode.length > 0) {
+  for (const item of living ? lines : []) {
+    if (!item || typeof item !== "object") continue;
+    // 先排除无名线路，避免它占用首选格式后才被选流器丢弃。
+    const name = normalizeDisplayName(item.sCdnType);
+    if (!name) continue;
+    if (
+      isNonEmptyString(item.sFlvAntiCode) &&
+      isNonEmptyString(item.sFlvUrl) &&
+      isNonEmptyString(item.sFlvUrlSuffix) &&
+      isNonEmptyString(item.sStreamName)
+    ) {
       let sStreamName = item.sStreamName;
       if (opts.quality === -1) {
         sStreamName = sStreamName.replace("-imgplus", "");
@@ -62,7 +101,7 @@ export async function getRoomInfo(
         _sessionId: Date.now(),
       });
       sources.flv.push({
-        name: item.sCdnType,
+        name,
         url,
         streamName: sStreamName,
         presenterUid: item.lPresenterUid,
@@ -71,7 +110,12 @@ export async function getRoomInfo(
         suffix: item.sFlvUrlSuffix,
       });
     }
-    if (item.sHlsAntiCode && item.sHlsAntiCode.length > 0) {
+    if (
+      isNonEmptyString(item.sHlsAntiCode) &&
+      isNonEmptyString(item.sHlsUrl) &&
+      isNonEmptyString(item.sHlsUrlSuffix) &&
+      isNonEmptyString(item.sStreamName)
+    ) {
       let sStreamName = item.sStreamName;
       if (opts.quality === -1) {
         sStreamName = sStreamName.replace("-imgplus", "");
@@ -84,7 +128,7 @@ export async function getRoomInfo(
         _sessionId: Date.now(),
       });
       sources.hls.push({
-        name: item.sCdnType,
+        name,
         url,
         streamName: sStreamName,
         presenterUid: item.lPresenterUid,
@@ -95,23 +139,23 @@ export async function getRoomInfo(
     }
   }
 
-  const startTime = new Date(data.gameLiveInfo?.startTime * 1000);
+  const startTime = new Date(info.startTime * 1000);
   const formatSources = getFormatSources(sources, opts.formatPriorities);
   return {
-    living: vMultiStreamInfo.length > 0 && data.gameStreamInfoList.length > 0,
+    living,
     api: "web",
-    id: data.gameLiveInfo.profileRoom,
-    owner: data.gameLiveInfo.nick,
-    title: data.gameLiveInfo.introduction,
-    roomId: data.gameLiveInfo.profileRoom,
-    avatar: data.gameLiveInfo.avatar180,
-    cover: data.gameLiveInfo.screenshot,
+    id: roomId,
+    owner: info.nick,
+    title: info.introduction,
+    roomId,
+    avatar: info.avatar180,
+    cover: info.screenshot,
     streams,
     sources: formatSources?.sources ?? [],
     startTime,
     liveId: utils.md5(`${roomIdOrShortId}-${startTime?.getTime()}`),
-    gid: data.gameLiveInfo.gid,
-    area: data.gameLiveInfo.gameFullName,
+    gid: info.gid,
+    area: info.gameFullName,
   };
 }
 

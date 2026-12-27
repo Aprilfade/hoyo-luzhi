@@ -51,6 +51,12 @@ export async function getInfo(channelId: string): Promise<{
   };
 }
 
+function isStreamUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const url = value.trim();
+  return /^https?:\/\//i.test(url) && URL.canParse(url);
+}
+
 export async function getStream(
   opts: Pick<
     Recorder,
@@ -68,30 +74,31 @@ export async function getStream(
     url: string;
   };
 }> {
-  const parser = new XhsParser();
-  const info = await parser.getStreams(opts.channelId, {
-    format: opts.formatPriorities ?? ["flv", "hls"],
-  });
-
-  const [expectSource] = info;
-  if (!expectSource?.streams.length) {
+  const formats: Array<"flv" | "hls"> = opts.formatPriorities ?? ["flv", "hls"];
+  if (formats.length === 0) {
     throw new Error("没有可用的流");
   }
-  let stream = expectSource.streams.find((s) => s.format === "flv");
-  if (!stream) {
-    stream = expectSource.streams[0];
+
+  const parser = new XhsParser();
+  const sources = await parser.getStreams(opts.channelId, { format: formats });
+  const streams = sources[0]?.streams;
+  const candidates = Array.isArray(streams) ? streams : [];
+
+  // 解析器按固定顺序列出已启用的格式，选流时按用户顺序逐个尝试。
+  for (const format of formats) {
+    const stream = candidates.find((item) => item?.format === format && isStreamUrl(item.url));
+    if (!stream) continue;
+
+    return {
+      living: true,
+      sources,
+      streams: [{ desc: stream.quality ?? "原画" }],
+      currentStream: {
+        name: "原画",
+        source: "自动",
+        url: stream.url.trim(),
+      },
+    };
   }
-
-  let url = stream.url;
-
-  return {
-    living: true,
-    sources: info,
-    streams: stream ? [{ desc: stream.quality }] : [],
-    currentStream: {
-      name: "原画",
-      source: "自动",
-      url,
-    },
-  };
+  throw new Error("没有可用的流");
 }

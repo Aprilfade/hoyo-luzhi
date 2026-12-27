@@ -8,6 +8,10 @@ import { assert } from "./utils.js";
 
 import type { SourceProfile, StreamProfile } from "./types.js";
 
+function isStreamProfile(value: unknown): value is StreamProfile {
+  return typeof value === "object" && value !== null;
+}
+
 export async function getInfo(channelId: string): Promise<{
   living: boolean;
   owner: string;
@@ -44,37 +48,16 @@ async function getRoomInfo(
     quality?: Recorder["quality"];
   },
 ): ReturnType<typeof getRoomInfoByMobile> {
-  if (options.api == "auto") {
-    const info = await getRoomInfoByWeb(channelId, {
-      formatPriorities: options.formatPriorities,
-      quality: options.quality,
-    });
-    if (info.gid == 1663 || info.gid == 1) {
-      // 1663=星秀区，1=英雄联盟区
-      // return getRoomInfoByMobile(channelId, options.formatPriorities);
-      return getRoomInfo(channelId, {
-        api: "wup",
-        formatPriorities: options.formatPriorities,
-        quality: options.quality,
-      });
-    }
-    return info;
-  } else if (options.api == "mp") {
-    return getRoomInfoByMobile(channelId, options.formatPriorities);
-  } else if (options.api == "web") {
-    return getRoomInfoByWeb(channelId, {
-      formatPriorities: options.formatPriorities,
-      quality: options.quality,
-    });
-  } else if (options.api == "wup") {
-    // 参数与web一致，之后anticode有额外处理
-    const info = await getRoomInfoByWeb(channelId, {
-      formatPriorities: options.formatPriorities,
-      quality: options.quality,
-    });
-    return { ...info, api: "wup" };
+  const { api, formatPriorities, quality } = options;
+  if (api === "mp") {
+    return getRoomInfoByMobile(channelId, formatPriorities);
   }
-  assert(false, "Invalid api");
+  assert(api === "auto" || api === "web" || api === "wup", "Invalid api");
+
+  // WUP 只影响选源后的处理。自动模式下，星秀区和英雄联盟区沿用本次网页结果。
+  const info = await getRoomInfoByWeb(channelId, { formatPriorities, quality });
+  const useWup = api === "wup" || (api === "auto" && (info.gid == 1663 || info.gid == 1));
+  return useWup ? { ...info, api: "wup" } : info;
 }
 
 export async function getStream(
@@ -94,35 +77,47 @@ export async function getStream(
   if (!info.living) {
     throw new Error("It must be called getStream when living");
   }
-  if (info.streams.length === 0) {
+  const streams = Array.isArray(info.streams) ? info.streams.filter(isStreamProfile) : [];
+  if (streams.length === 0) {
     throw new Error(`No stream found in huya ${opts.channelId} room`);
   }
 
   const qn = (
     HuYaQualities.includes(opts.quality as any) ? opts.quality : 0
   ) as (typeof HuYaQualities)[number];
-  let expectStream: StreamProfile | undefined = info.streams.find(
+  let expectStream: StreamProfile | undefined = streams.find(
     (stream) => stream.bitRate === qn,
   );
   if (!expectStream && opts.strictQuality) {
     throw new Error("Can not get expect quality because of strictQuality");
   }
   if (!expectStream) {
-    expectStream = info.streams[0];
+    expectStream = streams[0];
   }
   if (!expectStream) {
     throw new Error("未找到对应的流");
   }
 
+  // 画质列表和线路分别生成，有画质时仍可能没有可用线路。
+  const sources = Array.isArray(info.sources)
+    ? info.sources.filter(
+        (source) =>
+          typeof source?.name === "string" &&
+          source.name.trim() !== "" &&
+          typeof source.url === "string" &&
+          source.url.trim() !== "",
+      )
+    : [];
+  if (sources.length === 0) {
+    throw new Error("没有可用的虎牙直播线路");
+  }
+
   let expectSource: SourceProfile | null = null;
-  const sourcesWithPriority = sortAndFilterSourcesByPriority(info.sources, opts.sourcePriorities);
+  const sourcesWithPriority = sortAndFilterSourcesByPriority(sources, opts.sourcePriorities);
   if (sourcesWithPriority.length > 0) {
     expectSource = sourcesWithPriority[0];
   } else {
-    expectSource = info.sources.find((source) => source.name === "TX") ?? null;
-    if (!expectSource) {
-      expectSource = info.sources[0];
-    }
+    expectSource = sources.find((source) => source.name === "TX") ?? sources[0];
     if (expectSource.name === "TX") {
       expectSource.url = expectSource.url
         .replace("&ctype=tars_mp", "&ctype=huya_webh5")
@@ -146,8 +141,8 @@ export async function getStream(
         newUrl += "&codec=264";
       }
       url = newUrl;
-    } catch (e) {
-      console.warn("Get stream url by WUP failed, fallback to original url", e);
+    } catch {
+      console.warn("Get stream url by WUP failed, fallback to original url");
     }
   }
   // MP协议下原画不需要添加ratio参数
@@ -157,6 +152,7 @@ export async function getStream(
 
   return {
     ...info,
+    sources,
     currentStream: {
       ua: ua,
       name: expectStream.desc,

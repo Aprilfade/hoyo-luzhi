@@ -4,6 +4,36 @@ import { ParseError } from "../errors.js";
 import { HttpClient } from "../http.js";
 import { getLiveInfo, getRoomInfo } from "./api.js";
 
+function hasText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "";
+}
+
+function isHttpStreamUrl(value: unknown): value is string {
+  if (!hasText(value) || value.trim() !== value) return false;
+  if (/[\\@\s\p{Control}]/u.test(value)) return false;
+
+  try {
+    const parsed = new URL(value);
+    return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.hostname !== "";
+  } catch {
+    return false;
+  }
+}
+
+function isCurrentStream(
+  value: unknown,
+): value is { url: string; rate: number; name: string; source?: string; onlyAudio?: boolean } {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const stream = value as Record<string, unknown>;
+  return (
+    isHttpStreamUrl(stream.url) &&
+    hasText(stream.name) &&
+    typeof stream.rate === "number" &&
+    Number.isFinite(stream.rate) &&
+    (stream.source === undefined || typeof stream.source === "string")
+  );
+}
+
 export class DouyuParser extends PlatformParser<number> {
   readonly platform = "douyu";
   readonly siteURL = "https://www.douyu.com/";
@@ -14,12 +44,22 @@ export class DouyuParser extends PlatformParser<number> {
   }
 
   matchURL(url: string): boolean {
-    return /douyu\.com/.test(url);
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+      const hostname = parsed.hostname.toLowerCase();
+      return hostname === "douyu.com" || hostname.endsWith(".douyu.com");
+    } catch {
+      return false;
+    }
   }
 
   async extractRoomId(url: string) {
     // 支持：https://www.douyu.com/2140934
     url = url.trim();
+    if (!this.matchURL(url)) {
+      throw new ParseError(`无法从 URL 提取房间 ID: ${url}`, this.platform);
+    }
 
     // 从 URL 参数中获取 rid
     try {
@@ -64,8 +104,19 @@ export class DouyuParser extends PlatformParser<number> {
 
   async getRoomInfo(roomId: string): Promise<LiveInfo> {
     const roomInfo = await getRoomInfo(this.httpClient, Number(roomId));
-    const room = roomInfo.room;
-    const liveStartTime = new Date(room.show_time * 1000);
+    const room = roomInfo?.room;
+    if (
+      room === null ||
+      typeof room !== "object" ||
+      !hasText(room.room_name) ||
+      !hasText(room.nickname)
+    ) {
+      throw new ParseError("斗鱼房间信息缺失", this.platform);
+    }
+
+    const showTime = Number(room.show_time);
+    const liveStartTime =
+      Number.isFinite(showTime) && showTime > 0 ? new Date(showTime * 1000) : undefined;
 
     return {
       platform: this.platform,
@@ -73,9 +124,9 @@ export class DouyuParser extends PlatformParser<number> {
       living: room.show_status == 1 && room.videoLoop !== 1,
       title: room.room_name,
       owner: room.nickname,
-      avatar: room.owner_avatar,
-      cover: room.room_pic,
-      area: room.second_lvl_name,
+      avatar: typeof room.owner_avatar === "string" ? room.owner_avatar : "",
+      cover: typeof room.room_pic === "string" ? room.room_pic : "",
+      area: typeof room.second_lvl_name === "string" ? room.second_lvl_name : "",
       liveStartTime,
     };
   }
@@ -141,6 +192,10 @@ export class DouyuParser extends PlatformParser<number> {
         return [];
       }
 
+      if (!isCurrentStream(liveInfo.currentStream)) {
+        throw new ParseError("斗鱼直播流信息缺失", this.platform);
+      }
+
       const sources: SourceInfo<number>[] = [];
 
       // 如果没有获取到任何流，但有当前流，至少返回当前流
@@ -161,6 +216,7 @@ export class DouyuParser extends PlatformParser<number> {
 
       return sources;
     } catch (error) {
+      if (error instanceof ParseError) throw error;
       throw new ParseError(`获取流地址失败: ${(error as Error).message}`, this.platform);
     }
   }
