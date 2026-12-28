@@ -32,6 +32,12 @@ const enabled = process.env.BILI_E2E === "1";
 const video = process.env.BILI_E2E_VIDEO ?? "";
 const ass = process.env.BILI_E2E_ASS ?? "";
 const hot = process.env.BILI_E2E_HOT || undefined;
+const cudaAss = process.env.BILI_E2E_CUDA_ASS === "1";
+const configuredMaxWorkers = Number(process.env.BILI_E2E_MAX_WORKERS ?? "4");
+const benchmarkMaxWorkers =
+  Number.isInteger(configuredMaxWorkers) && configuredMaxWorkers >= 2 && configuredMaxWorkers <= 10
+    ? configuredMaxWorkers
+    : 4;
 const output = process.env.BILI_E2E_OUTPUT ?? "";
 const ffmpegPath = process.env.BILI_E2E_FFMPEG ?? "";
 const ffprobePath = process.env.BILI_E2E_FFPROBE ?? "";
@@ -53,6 +59,7 @@ const benchmarkEncoderThreads =
     ? configuredEncoderThreads
     : 6;
 const benchmarkHardwareDecode = process.env.BILI_E2E_HARDWARE_DECODE === "1";
+const parallelHardwareDecode = cudaAss || benchmarkHardwareDecode;
 const configuredFilterComplexThreads = Number(process.env.BILI_E2E_FILTER_COMPLEX_THREADS ?? "0");
 const benchmarkFilterComplexThreads =
   Number.isInteger(configuredFilterComplexThreads) &&
@@ -424,8 +431,9 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
   it(
     "dense 弹幕应走 ParallelFFmpegTask 并产出可播放 MP4",
     async () => {
-      const tempRoot = path.join(os.tmpdir(), "bililive-e2e-temp");
-      await fs.promises.mkdir(tempRoot, { recursive: true });
+      // A fixed temp directory reused stale config.json across modes (and thus
+      // silently kept an earlier FFmpeg path). Use a fresh unique root per run.
+      const tempRoot = await fs.promises.mkdtemp(path.join(os.tmpdir(), "bililive-e2e-temp-"));
       appConfig.init(path.join(tempRoot, "config.json"), {
         ...APP_DEFAULT_CONFIG,
         customExecPath: true,
@@ -453,9 +461,12 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
           removeOrigin: false,
           override: true,
           autoRun: true,
+          parallelBurnCudaAss: cudaAss,
+          parallelBurnMaxWorkers: benchmarkMaxWorkers,
         },
         {
           encoder: "h264_nvenc",
+          decode: benchmarkHardwareDecode,
           bitrateControl: "VBR",
           bitrate: 5000,
           preset: "p1",
@@ -464,7 +475,7 @@ describe.skipIf(!enabled)("真实 FFmpeg 并行压制 E2E", () => {
         },
       );
       // eslint-disable-next-line no-console
-      console.log("E2E task class:", task.constructor.name, "id:", task.taskId);
+      console.log("E2E task class:", task.constructor.name, "id:", task.taskId, "CUDA ASS:", cudaAss);
       expect(task).toBeInstanceOf(ParallelFFmpegTask);
       const progress: number[] = [];
       task.on("task-progress", () => progress.push(task.progress));
@@ -642,6 +653,7 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
             parallelBurnMinSegmentDuration: benchmarkMinSegmentSeconds,
             parallelBurnFilterComplexThreads:
               benchmarkFilterComplexThreads > 0 ? benchmarkFilterComplexThreads : undefined,
+            parallelBurnCudaAss: cudaAss,
             collectParallelWorkerResourceStats: isParallel,
           },
           baseOptions,
@@ -1032,11 +1044,13 @@ describe.skipIf(!benchmarkEnabled)("真实 FFmpeg 压制性能对照", () => {
         videoBytes: (await fs.promises.stat(video)).size,
         assBytes: (await fs.promises.stat(ass)).size,
         hotProgress: Boolean(hot),
-        encoder: baseOptions,
+        encoder: { ...baseOptions, decode: parallelHardwareDecode },
         benchmarkTuning: {
           minSegmentDurationSeconds: benchmarkMinSegmentSeconds,
           requestedEncoderThreads: benchmarkEncoderThreads,
-          hardwareDecode: benchmarkHardwareDecode,
+          hardwareDecode: parallelHardwareDecode,
+          serialHardwareDecodeRequested: benchmarkHardwareDecode,
+          cudaAss,
           filterComplexThreads: benchmarkFilterComplexThreads > 0 ? benchmarkFilterComplexThreads : null,
           collectWorkerResourceStats: true,
           note: "Benchmark-only overrides; production defaults and automatic strategy are unchanged.",

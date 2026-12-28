@@ -1070,7 +1070,7 @@ function probeParallelBurnInput(
           "-show_format",
           "-show_frames",
           "-show_entries",
-          "format=duration:stream=codec_type,start_time:frame=best_effort_timestamp_time",
+          "format=duration:stream=codec_type,start_time,pix_fmt,width,height:frame=best_effort_timestamp_time",
           "-of",
           "json",
           input,
@@ -1129,6 +1129,8 @@ async function prepareParallelBurn(
     parallelBurnMinSegmentDuration?: number;
     /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
     parallelBurnFilterComplexThreads?: number;
+    /** Experimental opt-in: run ASS compositing on CUDA NV12 frames; only for 8-bit 4:2:0 NVENC jobs without hot-progress overlay. */
+    parallelBurnCudaAss?: boolean;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   },
@@ -1208,6 +1210,17 @@ async function prepareParallelBurn(
   } catch {
     return null;
   }
+  const useCudaAss = options.parallelBurnCudaAss === true;
+  if (
+    useCudaAss &&
+    (hardware !== "nvenc" || hotAbs || videoStream.pix_fmt !== "yuv420p" ||
+      !videoStream.width || !videoStream.height || videoStream.width % 2 !== 0 || videoStream.height % 2 !== 0)
+  ) {
+    log.debug("prepareParallelBurn skip: CUDA ASS requires NVENC, 8-bit yuv420p, even dimensions and no hot overlay", {
+      hardware, pixelFormat: videoStream.pix_fmt, width: videoStream.width, height: videoStream.height, hasHotOverlay: Boolean(hotAbs),
+    });
+    return null;
+  }
   let maxSegments = heavy
     ? Math.min(10, Math.max(2, Math.floor(cpuCount * 0.75)))
     : Math.min(
@@ -1283,7 +1296,19 @@ async function prepareParallelBurn(
   const filterComplexThreads = resolveParallelBurnFilterComplexThreads(
     options.parallelBurnFilterComplexThreads,
   );
-  const subtitleInput = `[0:v]subtitles=${escaped(assAbs)}`;
+  const useNvdec = useCudaAss || (ffmpegOptions.decode && hardware === "nvenc");
+  // Only 8-bit 4:2:0 inputs have the NV12 surface expected by this download.
+  const downloadNv12 = useNvdec && !useCudaAss && videoStream.pix_fmt === "yuv420p";
+  // FFmpeg 7.1.1 defaults NVDEC to 16 decoder threads (33 decode surfaces),
+  // which exceeds the 32-surface limit and makes cuvidCreateDecoder fail.
+  // Cap the input decoder threads; the output `-threads` below only controls
+  // the encoder and must not be relied on for NVDEC.
+  const NVDEC_DECODER_THREADS = 4;
+  const subtitleInput = useCudaAss
+    ? `[0:v]subtitles=${escaped(assAbs)}:cuda=1`
+    : downloadNv12
+      ? `[0:v]hwdownload,format=nv12,format=yuv420p,subtitles=${escaped(assAbs)}`
+      : `[0:v]subtitles=${escaped(assAbs)}`;
   const workers: ParallelBurnLaunchPlan["workers"] = [];
 
   for (let i = 0; i < workerCount; i++) {
@@ -1303,9 +1328,11 @@ async function prepareParallelBurn(
       "-start_at_zero",
     ];
     args.push(...buildParallelBurnWorkerBoundaryArgs(start, segmentDuration, isLast));
-    // Match the serial experiment: NVDEC decodes, then frames are downloaded
-    // for the software subtitles filter (no hwaccel_output_format=cuda).
-    if (ffmpegOptions.decode && hardware === "nvenc") args.push("-hwaccel", "cuda");
+    if (useNvdec) {
+      args.push("-hwaccel", "cuda");
+      if (useCudaAss || downloadNv12) args.push("-hwaccel_output_format", "cuda");
+      args.push("-threads", String(NVDEC_DECODER_THREADS));
+    }
     args.push("-i", videoAbs);
     if (hotAbs) args.push("-i", hotAbs);
 
@@ -1398,6 +1425,8 @@ export const mergeAssMp4 = async (
     parallelBurnMinSegmentDuration?: number;
     /** Benchmark-only: override FFmpeg complex-filter graph thread count (1..32); unset keeps FFmpeg default. */
     parallelBurnFilterComplexThreads?: number;
+    /** Experimental opt-in: run ASS compositing on CUDA NV12 frames; defaults off. */
+    parallelBurnCudaAss?: boolean;
     /** Benchmark-only: collect FFmpeg CPU time and peak RSS for each parallel worker. */
     collectParallelWorkerResourceStats?: boolean;
   } = {

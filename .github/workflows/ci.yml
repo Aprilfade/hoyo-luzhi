@@ -40,6 +40,8 @@ jobs:
           [void][scriptblock]::Create($timingDiagnostics)
           $compatibilityE2E = Get-Content -LiteralPath scripts/run-parallel-burn-e2e.ps1 -Raw
           [void][scriptblock]::Create($compatibilityE2E)
+          $cudaParity = Get-Content -LiteralPath scripts/test-ffmpeg-ass-cuda-parity.ps1 -Raw
+          [void][scriptblock]::Create($cudaParity)
           & (Join-Path $PWD "scripts/test-gpu-telemetry.ps1")
 
       - name: Install pnpm

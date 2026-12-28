@@ -1,0 +1,245 @@
+name: FFmpeg 7.1.1 ASS AVX2 Windows build
+
+on:
+  pull_request:
+    paths:
+      - "patches/ffmpeg/7.1.1-ass-avx2.patch"
+      - "scripts/test-ffmpeg-ass-avx2.py"
+      - "patches/ffmpeg/7.1.1-ass-cuda-backport.patch"
+      - "scripts/test-ffmpeg-ass-cuda-parity.ps1"
+      - "scripts/run-parallel-burn-e2e.ps1"
+      - ".github/workflows/ffmpeg-ass-avx2-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-mingw-build-and-parity:
+    name: Build and test native Windows x64 FFmpeg
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Install MSYS2 MinGW64 toolchain and ASS dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            make
+            python
+            diffutils
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-libass
+            mingw-w64-x86_64-freetype
+            mingw-w64-x86_64-fontconfig
+            mingw-w64-x86_64-fribidi
+
+      - name: Checkout project patch and parity test
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Fetch exact FFmpeg baseline
+        run: |
+          git -c core.autocrlf=false clone --no-checkout --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+          git -C ffmpeg-src config core.autocrlf false
+          git -C ffmpeg-src checkout --detach 276bd388f33b5071799691aee6e0cd99c7133d61
+
+      - name: Apply backport patch
+        run: |
+          cd ffmpeg-src
+          git config --show-origin --get core.autocrlf || true
+          python - <<'PY'
+          from pathlib import Path
+          p = Path('libavfilter/drawutils.c').read_bytes()
+          print(f'drawutils.c bytes={len(p)} CRLF={p.count(bytes([13,10]))} LF={p.count(bytes([10]))}')
+          PY
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
+          # FFmpeg's checkout can use CRLF on Windows; treat CR as line ending, not trailing whitespace.
+          git -c core.whitespace=cr-at-eol diff --check
+
+      - name: Install FFmpeg 7.1.1-compatible NVIDIA codec headers
+        run: |
+          git clone --depth 1 --branch n12.2.72.0 https://github.com/FFmpeg/nv-codec-headers.git nv-codec-headers
+          cd nv-codec-headers
+          make PREFIX=/mingw64 install
+
+      - name: Configure and compile Windows FFmpeg
+        run: |
+          cd ffmpeg-src
+          ./configure --enable-libass --enable-ffnvcodec --enable-nvenc --disable-doc --disable-ffplay
+          make -j2
+
+      - name: Inspect Windows FFmpeg runtime dependencies
+        run: |
+          cd ffmpeg-src
+          echo "PATH=$PATH"
+          ldd ./ffmpeg.exe
+          ./ffmpeg.exe -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]' || (echo 'ASS filter missing from build' && exit 1)
+          ./ffmpeg.exe -hide_banner -encoders | grep -E 'h264_nvenc' || (echo 'NVENC encoder missing from build' && exit 1)
+          test -f ./ffprobe.exe && ./ffprobe.exe -version
+
+      - name: Package isolated Windows FFmpeg build
+        run: |
+          cd ffmpeg-src
+          mkdir -p ../ffmpeg-win64-artifact
+          cp ./ffmpeg.exe ./ffprobe.exe ../ffmpeg-win64-artifact/
+          { ldd ./ffmpeg.exe; ldd ./ffprobe.exe; } | awk '/=> \/mingw64\/bin\// { print $3 }' | sort -u | while read dll; do
+            cp "$dll" ../ffmpeg-win64-artifact/
+          done
+          ./ffmpeg.exe -version > ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          ./ffmpeg.exe -buildconf >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          ./ffprobe.exe -version >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          printf 'nv-codec-headers: n12.2.72.0\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          printf '\nSource commit: 276bd388f33b5071799691aee6e0cd99c7133d61\n' >> ../ffmpeg-win64-artifact/BUILD-INFO.txt
+          ./ffmpeg.exe -hide_banner -filters > ../ffmpeg-win64-artifact/FILTERS.txt
+          ./ffmpeg.exe -hide_banner -encoders > ../ffmpeg-win64-artifact/ENCODERS.txt
+          ./ffmpeg.exe -hide_banner -decoders > ../ffmpeg-win64-artifact/DECODERS.txt
+          ./ffmpeg.exe -hide_banner -hwaccels > ../ffmpeg-win64-artifact/HWACCELS.txt
+          cat > ../ffmpeg-win64-artifact/README-TESTING.txt <<'EOF'
+          Experimental FFmpeg 7.1.1 ASS AVX2 build for isolated validation only.
+          Includes FFmpeg, ffprobe, libass, NVENC support, and MinGW runtime DLLs.
+          Requires a compatible installed NVIDIA driver for NVENC runtime use.
+          Do not overwrite the application's bundled FFmpeg with this build.
+          Validate DLL loading, fonts, all required encoders/filters, and end-to-end
+          danmaku burn-in against the application's existing binary first.
+          EOF
+          cd ../ffmpeg-win64-artifact
+          sha256sum $(find . -maxdepth 1 -type f ! -name SHA256SUMS.txt -printf '%f\n' | sort) > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload isolated Windows FFmpeg artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-7.1.1-ass-avx2-win64-${{ github.sha }}
+          path: ffmpeg-win64-artifact/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Verify Windows AVX2/scalar frame parity
+        run: |
+          cd ffmpeg-src
+          export PATH="/mingw64/bin:$PATH"
+          python ../project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg.exe
+  windows-static-btb-build-and-parity:
+    env:
+      HOME: ${{ github.workspace }}/.wine-home
+      WINEPREFIX: ${{ github.workspace }}/.wine-home/.wine-prefix
+    name: Build static Windows FFmpeg with matching app profile and test parity
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/ffmpeg-builds/ffmpeg-builds/win64-gpl-7.1:latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout project patch and parity test
+        uses: actions/checkout@v4
+        with:
+          path: project
+
+      - name: Fetch exact bundled FFmpeg 7.1.1 source
+        run: |
+          git clone --no-checkout --filter=blob:none https://github.com/FFmpeg/FFmpeg.git ffmpeg-src
+          git -C ffmpeg-src checkout --detach 276bd388f33b5071799691aee6e0cd99c7133d61
+          cd ffmpeg-src
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-avx2.patch
+          git apply --check --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
+          git apply --ignore-whitespace ../project/patches/ffmpeg/7.1.1-ass-cuda-backport.patch
+          git -c core.whitespace=cr-at-eol diff --check
+
+      - name: Pin FFmpeg 7.1.1-compatible NVIDIA codec headers
+        run: |
+          git clone --depth 1 --branch n12.2.72.0 https://github.com/FFmpeg/nv-codec-headers.git nv-codec-headers
+          cd nv-codec-headers
+          make PREFIX=/opt/ffbuild install
+          export PKG_CONFIG_PATH="/opt/ffbuild/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          pkg-config --modversion ffnvcodec
+
+      - name: Configure with app-matching codec and filter profile
+        run: |
+          cd ffmpeg-src
+          ./configure --prefix="$GITHUB_WORKSPACE/prefix" --pkg-config-flags="--static" $FFBUILD_TARGET_FLAGS \
+            --enable-gpl --enable-version3 --disable-debug --disable-w32threads --enable-pthreads \
+            --enable-iconv --enable-zlib --enable-libfreetype --enable-libfribidi --enable-gmp --enable-libxml2 \
+            --enable-lzma --enable-fontconfig --enable-libharfbuzz --enable-libvorbis --enable-opencl \
+            --disable-libpulse --enable-libvmaf --disable-libxcb --disable-xlib --enable-amf --enable-libaom \
+            --enable-libaribb24 --enable-avisynth --enable-chromaprint --enable-libdav1d --enable-libdavs2 \
+            --enable-libdvdread --enable-libdvdnav --disable-libfdk-aac --enable-ffnvcodec --enable-cuda-llvm \
+            --enable-frei0r --enable-libgme --enable-libkvazaar --enable-libaribcaption --enable-libass \
+            --enable-libbluray --enable-libjxl --enable-libmp3lame --enable-libopus --enable-librist \
+            --enable-libssh --enable-libtheora --enable-libvpx --enable-libwebp --enable-libzmq --enable-lv2 \
+            --enable-libvpl --enable-openal --enable-libopencore-amrnb --enable-libopencore-amrwb \
+            --enable-libopenh264 --enable-libopenjpeg --enable-libopenmpt --enable-librav1e --enable-librubberband \
+            --enable-schannel --enable-sdl2 --enable-libsnappy --enable-libsoxr --enable-libsrt --disable-libsvtav1 \
+            --enable-libtwolame --enable-libuavs3d --disable-libdrm --enable-vaapi --enable-libvidstab \
+            --enable-vulkan --enable-libshaderc --enable-libplacebo --disable-libvvenc --enable-libx264 \
+            --enable-libx265 --enable-libxavs2 --enable-libxvid --enable-libzimg --disable-libzvbi \
+            --extra-cflags="-DLIBTWOLAME_STATIC" --extra-libs="-lgomp" --extra-ldflags="-pthread" \
+            --cc="$CC" --cxx="$CXX" --ar="$AR" --ranlib="$RANLIB" --nm="$NM"
+
+      - name: Build static Windows FFmpeg and ffprobe
+        run: |
+          cd ffmpeg-src
+          make -j2
+          make install
+
+      - name: Verify feature parity and ASS AVX2/scalar output
+        run: |
+          mkdir -p "$HOME" "$WINEPREFIX"
+          chmod 700 "$HOME" "$WINEPREFIX"
+          export HOME="$GITHUB_WORKSPACE/.wine-home"
+          mkdir -p "$HOME"
+          chmod 700 "$HOME"
+          export WINEPREFIX="$HOME/.wine-prefix"
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -E '(^|[[:space:]])ass[[:space:]]'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -filters | grep -F 'hwupload_cuda'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -hwaccels | grep -F 'cuda'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -h filter=ass 2>&1 | grep -F 'cuda'
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -h filter=subtitles 2>&1 | grep -F 'cuda'
+          for encoder in libx264 libx265 h264_nvenc hevc_nvenc av1_nvenc h264_amf h264_qsv; do
+            wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" -hide_banner -encoders | grep -F "$encoder" || (echo "Missing required encoder: $encoder" && exit 1)
+          done
+          wine "$GITHUB_WORKSPACE/prefix/bin/ffprobe.exe" -version
+          cat > "$GITHUB_WORKSPACE/ffmpeg-wine" <<'EOF'
+          #!/bin/sh
+          exec wine "$GITHUB_WORKSPACE/prefix/bin/ffmpeg.exe" "$@"
+          EOF
+          chmod +x "$GITHUB_WORKSPACE/ffmpeg-wine"
+          python3 project/scripts/test-ffmpeg-ass-avx2.py ./ffmpeg-wine
+
+      - name: Package static app-compatible test build
+        run: |
+          mkdir -p "$HOME" "$WINEPREFIX"
+          chmod 700 "$HOME" "$WINEPREFIX"
+          mkdir -p static-ffmpeg-artifact
+          cp prefix/bin/ffmpeg.exe prefix/bin/ffprobe.exe static-ffmpeg-artifact/
+          wine prefix/bin/ffmpeg.exe -version > static-ffmpeg-artifact/BUILD-INFO.txt
+          wine prefix/bin/ffmpeg.exe -buildconf >> static-ffmpeg-artifact/BUILD-INFO.txt
+          wine prefix/bin/ffprobe.exe -version >> static-ffmpeg-artifact/BUILD-INFO.txt
+          wine prefix/bin/ffmpeg.exe -hide_banner -filters > static-ffmpeg-artifact/FILTERS.txt
+          wine prefix/bin/ffmpeg.exe -hide_banner -encoders > static-ffmpeg-artifact/ENCODERS.txt
+          wine prefix/bin/ffmpeg.exe -hide_banner -decoders > static-ffmpeg-artifact/DECODERS.txt
+          printf 'Source commit: 276bd388f33b5071799691aee6e0cd99c7133d61\n' >> static-ffmpeg-artifact/BUILD-INFO.txt
+          printf 'Build profile: FFmpeg-Builds win64-gpl-7.1\n' >> static-ffmpeg-artifact/BUILD-INFO.txt
+          cd static-ffmpeg-artifact
+          sha256sum ffmpeg.exe ffprobe.exe BUILD-INFO.txt FILTERS.txt ENCODERS.txt DECODERS.txt > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+      - name: Upload static app-compatible test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-7.1.1-ass-avx2-static-win64-${{ github.sha }}
+          path: static-ffmpeg-artifact/
+          if-no-files-found: error
+          retention-days: 14

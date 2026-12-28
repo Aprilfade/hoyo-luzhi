@@ -9,7 +9,18 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$FfprobePath,
 
-  [string]$ReportDirectory = ""
+  [string]$ReportDirectory = "",
+
+  [switch]$CudaAss,
+
+  [switch]$HardwareDecode,
+
+  [ValidateRange(2, 10)]
+  [int]$MaxWorkers = 4,
+
+  [switch]$Benchmark,
+
+  [string]$WorkerCounts = "4"
 )
 
 $ErrorActionPreference = "Stop"
@@ -54,6 +65,21 @@ foreach ($input in @($video, $ass, $FfmpegPath, $FfprobePath)) {
     throw "Required E2E input not found: $input"
   }
 }
+
+if ($CudaAss) {
+  $filterHelp = (& $FfmpegPath -hide_banner -h filter=subtitles 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $filterHelp -notmatch "cuda") {
+    throw "The selected FFmpeg does not expose subtitles=cuda=1. Use the CUDA-enabled FFmpeg test artifact."
+  }
+  $encoderList = (& $FfmpegPath -hide_banner -encoders 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $encoderList -notmatch "h264_nvenc") {
+    throw "The selected FFmpeg does not expose h264_nvenc."
+  }
+  $hwaccels = (& $FfmpegPath -hide_banner -hwaccels 2>&1 | Out-String)
+  if ($LASTEXITCODE -ne 0 -or $hwaccels -notmatch "cuda") {
+    throw "The selected FFmpeg does not expose CUDA hardware acceleration."
+  }
+}
 foreach ($input in @($video, $ass)) {
   $stream = [System.IO.File]::OpenRead($input)
   try {
@@ -73,6 +99,15 @@ if ([string]::IsNullOrWhiteSpace($ReportDirectory)) {
 }
 New-Item -ItemType Directory -Force -Path $ReportDirectory | Out-Null
 $ReportDirectory = (Resolve-Path $ReportDirectory).Path
+
+if ($CudaAss) {
+  & (Join-Path $PSScriptRoot "test-ffmpeg-ass-cuda-parity.ps1") `
+    -Video $video `
+    -Ass $ass `
+    -FfmpegPath $FfmpegPath `
+    -Seconds 10 `
+    -ReportDirectory (Join-Path $ReportDirectory "cuda-parity")
+}
 $stamp = "{0}-{1}" -f (Get-Date -Format "yyyyMMdd-HHmmss-fff"), ([guid]::NewGuid().ToString("N").Substring(0, 8))
 $output = Join-Path $ReportDirectory "dense-output-$stamp.mp4"
 $logPath = Join-Path $ReportDirectory "dense-e2e-$stamp.log"
@@ -91,7 +126,7 @@ $systemInfo = [ordered]@{
 $envNames = @(
   "BILI_E2E", "BILI_E2E_BENCHMARK", "BILI_E2E_VIDEO", "BILI_E2E_ASS",
   "BILI_E2E_HOT", "BILI_E2E_OUTPUT", "BILI_E2E_FFMPEG", "BILI_E2E_FFPROBE",
-  "BILI_E2E_GPU_INFO", "BILI_E2E_SYSTEM_INFO"
+  "BILI_E2E_GPU_INFO", "BILI_E2E_SYSTEM_INFO", "BILI_E2E_CUDA_ASS", "BILI_E2E_HARDWARE_DECODE", "BILI_E2E_MAX_WORKERS", "BILI_E2E_WORKER_COUNTS"
 )
 $previousEnv = @{}
 foreach ($name in $envNames) {
@@ -103,7 +138,11 @@ $testExitCode = 1
 $gpuDetails = $null
 try {
   $env:BILI_E2E = "1"
-  $env:BILI_E2E_BENCHMARK = "0"
+  $env:BILI_E2E_BENCHMARK = if ($Benchmark) { "1" } else { "0" }
+  $env:BILI_E2E_CUDA_ASS = if ($CudaAss) { "1" } else { "0" }
+  $env:BILI_E2E_HARDWARE_DECODE = if ($HardwareDecode) { "1" } else { "0" }
+  $env:BILI_E2E_MAX_WORKERS = [string]$MaxWorkers
+  $env:BILI_E2E_WORKER_COUNTS = $WorkerCounts
   $env:BILI_E2E_VIDEO = $video
   $env:BILI_E2E_ASS = $ass
   $env:BILI_E2E_HOT = ""
@@ -115,6 +154,10 @@ try {
   $env:BILI_E2E_SYSTEM_INFO = $systemInfo | ConvertTo-Json -Depth 6 -Compress
 
   Write-Host "Running one compatibility E2E only; performance benchmark remains disabled."
+  Write-Host "CUDA ASS opt-in: $([bool]$CudaAss)"
+  Write-Host "Parallel NVDEC hardware decode: $($HardwareDecode -or $CudaAss)"
+  Write-Host "Parallel worker cap: $MaxWorkers"
+  Write-Host "Performance benchmark enabled: $([bool]$Benchmark); worker counts: $WorkerCounts"
   Write-Host "GPU: $gpuIdentity"
   Write-Host "Video: $video"
   Write-Host "ASS: $ass"
@@ -155,6 +198,11 @@ $summary = [ordered]@{
   outputBytes = if (Test-Path -LiteralPath $output -PathType Leaf) { (Get-Item -LiteralPath $output).Length } else { $null }
   logFile = [System.IO.Path]::GetFileName($logPath)
   performanceBenchmarkEnabled = $false
+  cudaAssEnabled = [bool]$CudaAss
+  hardwareDecodeEnabled = $HardwareDecode -or $CudaAss
+  maxWorkers = $MaxWorkers
+  benchmarkEnabled = [bool]$Benchmark
+  benchmarkWorkerCounts = $WorkerCounts
 }
 $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $summaryPath -Encoding UTF8
 Write-Host "E2E summary: $summaryPath"
