@@ -14,7 +14,8 @@ import {
   douyuApi,
 } from "@renderer/apis";
 import { deepRaw } from "@renderer/utils";
-import { useSubtitles } from "./subtitles";
+import { useSubtitles, type SubtitleItem } from "./subtitles";
+import { useHistoryStore, reconcileNextSegmentIndex, reconcileSelectedSegmentId, resetHistoryForProjectLoad, seedHistoryForBatch } from "./segmentHistory";
 
 import type { Task } from "@renderer/types";
 
@@ -380,47 +381,8 @@ export const useAppConfig = defineStore("appConfig", () => {
   };
 });
 
-function useHistoryStore<T>({ limit }: { limit: number }) {
-  let history: T[] = [];
-  let current = -1;
-
-  const state = ref<T>();
-
-  const add = (newState: T) => {
-    if (current < history.length - 1) {
-      history.splice(current + 1);
-    }
-    history.push(cloneDeep(newState));
-    if (history.length > limit) {
-      history.shift();
-    } else {
-      current++;
-    }
-    state.value = cloneDeep(newState);
-  };
-
-  const undo = () => {
-    if (current > 0) {
-      current--;
-      state.value = cloneDeep(history[current]);
-    }
-  };
-
-  const redo = () => {
-    if (current < history.length - 1) {
-      current++;
-      state.value = cloneDeep(history[current]);
-    }
-  };
-  const clear = () => {
-    history = [];
-    current = -1;
-  };
-
-  return { state, add, undo, redo, clear, history };
-}
-
-export default useHistoryStore;
+export { useHistoryStore } from "./segmentHistory";
+export { default } from "./segmentHistory";
 
 export interface Segment {
   id: string;
@@ -440,6 +402,11 @@ type SegmentEventCallback = (data: {
   id?: string;
 }) => void;
 
+interface SegmentHistorySnapshot {
+  segments: Segment[];
+  subtitles: SubtitleItem[];
+}
+
 export const useSegmentStore = defineStore("segment", () => {
   const duration = ref(0);
   const selectCutId = ref<string | null>(null);
@@ -455,7 +422,7 @@ export const useSegmentStore = defineStore("segment", () => {
       });
     }),
   );
-  const historyStore = useHistoryStore<Segment[]>({ limit: 30 });
+  const historyStore = useHistoryStore<SegmentHistorySnapshot>({ limit: 30 });
   const subtitleStore = useSubtitles();
 
   const index = ref(0);
@@ -483,15 +450,36 @@ export const useSegmentStore = defineStore("segment", () => {
     });
   };
 
+  const getHistorySnapshot = (): SegmentHistorySnapshot => ({
+    segments: rawCuts.value,
+    subtitles: subtitleStore.items,
+  });
   const recordHistory = () => {
-    historyStore.add(rawCuts.value);
+    historyStore.add(getHistorySnapshot());
   };
+  let suppressSubtitleHistory = false;
+  const withSuppressedSubtitleHistory = (callback: () => void) => {
+    suppressSubtitleHistory = true;
+    try {
+      callback();
+    } finally {
+      suppressSubtitleHistory = false;
+    }
+  };
+  subtitleStore.onChange(() => {
+    if (!suppressSubtitleHistory) recordHistory();
+  });
   const clearHistory = () => {
     historyStore.clear();
   };
   const undo = () => {
-    historyStore.undo();
-    rawCuts.value = historyStore.state.value || [];
+    if (!historyStore.undo()) return;
+    const snapshot = historyStore.state.value;
+    if (!snapshot) return;
+    rawCuts.value = snapshot.segments;
+    withSuppressedSubtitleHistory(() => subtitleStore.replaceAll(snapshot.subtitles));
+    index.value = reconcileNextSegmentIndex(index.value, rawCuts.value);
+    selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
     rawCuts.value.forEach((segment) => {
@@ -499,8 +487,13 @@ export const useSegmentStore = defineStore("segment", () => {
     });
   };
   const redo = () => {
-    historyStore.redo();
-    rawCuts.value = historyStore.state.value || [];
+    if (!historyStore.redo()) return;
+    const snapshot = historyStore.state.value;
+    if (!snapshot) return;
+    rawCuts.value = snapshot.segments;
+    withSuppressedSubtitleHistory(() => subtitleStore.replaceAll(snapshot.subtitles));
+    index.value = reconcileNextSegmentIndex(index.value, rawCuts.value);
+    selectCutId.value = reconcileSelectedSegmentId(rawCuts.value, selectCutId.value);
     // 触发 clear 事件清空现有 regions,然后重新添加所有片段
     emit("clear");
     rawCuts.value.forEach((segment) => {
@@ -520,13 +513,39 @@ export const useSegmentStore = defineStore("segment", () => {
     selectCutId.value = id;
   };
 
-  const init = (segments: Omit<Segment, "id" | "index" | "loading">[]) => {
-    rawCuts.value = [];
-    index.value = 0; // 初始化 index
-    segments.forEach((segment) => {
-      if (!segment.start) segment.start = 0;
-      addSegment(segment);
+  const init = (
+    segments: Omit<Segment, "id" | "index" | "loading">[],
+    subtitles?:
+      | Array<Omit<SubtitleItem, "id"> | SubtitleItem>
+      | ((loadedSegments: Segment[]) => Array<Omit<SubtitleItem, "id"> | SubtitleItem>),
+  ) => {
+    const loadedSegments: Segment[] = segments.map((segment) => ({
+      id: uuid(),
+      ...segment,
+      start: segment.start ?? 0,
+      index: 0,
+      loading: false,
+    }));
+
+    loadedSegments.forEach((segment, segmentIndex) => {
+      segment.index = segmentIndex;
     });
+
+    rawCuts.value = loadedSegments;
+    index.value = loadedSegments.length;
+    selectCutId.value = loadedSegments[loadedSegments.length - 1]?.id ?? null;
+
+    if (subtitles) {
+      const loadedSubtitles = typeof subtitles === "function" ? subtitles(loadedSegments) : subtitles;
+      withSuppressedSubtitleHistory(() => subtitleStore.replaceAll(loadedSubtitles));
+    }
+
+    // Project loading is a replacement, not a sequence of user edits.
+    // The baseline includes both segments and their subtitle associations.
+    resetHistoryForProjectLoad(historyStore, getHistorySnapshot());
+
+    emit("clear");
+    loadedSegments.forEach((segment) => emit("add", { segment }));
   };
   const addSegment = (cut: Omit<Segment, "id" | "index" | "loading">) => {
     const data = {
@@ -540,6 +559,24 @@ export const useSegmentStore = defineStore("segment", () => {
     selectCutId.value = data.id; // 自动选中新添加的片段
     recordHistory();
     emit("add", { segment: data });
+  };
+  /** Add multiple segments as one undoable history operation. */
+  const addSegments = (cutsToAdd: Omit<Segment, "id" | "index" | "loading">[]) => {
+    if (cutsToAdd.length === 0) return [];
+    // Seed the undo stack so importing into an empty project is undoable too.
+    seedHistoryForBatch(historyStore, getHistorySnapshot());
+
+    const added = cutsToAdd.map((cut) => ({
+      id: uuid(),
+      ...cut,
+      index: index.value++,
+      loading: false,
+    }));
+    rawCuts.value.push(...added);
+    selectCutId.value = added[added.length - 1].id;
+    recordHistory();
+    added.forEach((segment) => emit("add", { segment }));
+    return added;
   };
   const insertSegmentAfter = (afterId: string, cut: Omit<Segment, "id" | "index" | "loading">) => {
     const targetIndex = rawCuts.value.findIndex((item) => item.id === afterId);
@@ -571,7 +608,7 @@ export const useSegmentStore = defineStore("segment", () => {
         }
       }
       // 级联删除关联的字幕
-      subtitleStore.removeBySourceId(id);
+      withSuppressedSubtitleHistory(() => subtitleStore.removeBySourceId(id));
 
       recordHistory();
       emit("remove", { id });
@@ -616,14 +653,19 @@ export const useSegmentStore = defineStore("segment", () => {
     if (!currentSegment.name && previousSegment.name) {
       currentSegment.name = previousSegment.name;
     }
-    const previousSegmentLyrics = subtitleStore.getBySourceId(previousSegment.id)?.[0]?.content;
-    if (previousSegmentLyrics) {
-      const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
-      subtitleStore.setForSegment(
-        currentSegment.id,
-        previousSegmentLyrics + (currentSegmentLyrics ? `\n${currentSegmentLyrics}` : ""),
-      );
-    }
+    withSuppressedSubtitleHistory(() => {
+      const previousSegmentLyrics = subtitleStore.getBySourceId(previousSegment.id)?.[0]?.content;
+      if (previousSegmentLyrics) {
+        const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
+        subtitleStore.setForSegment(
+          currentSegment.id,
+          previousSegmentLyrics + (currentSegmentLyrics ? `\n${currentSegmentLyrics}` : ""),
+        );
+      }
+
+      // Remove the merged segment's subtitle link; its text is now part of the current segment.
+      subtitleStore.removeBySourceId(previousSegment.id);
+    });
 
     // 删除前一个片段
     rawCuts.value.splice(currentIndex - 1, 1);
@@ -649,14 +691,19 @@ export const useSegmentStore = defineStore("segment", () => {
     if (!currentSegment.name && nextSegment.name) {
       currentSegment.name = nextSegment.name;
     }
-    const nextSegmentLyrics = subtitleStore.getBySourceId(nextSegment.id)?.[0]?.content;
-    if (nextSegmentLyrics) {
-      const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
-      subtitleStore.setForSegment(
-        currentSegment.id,
-        currentSegmentLyrics ? `${currentSegmentLyrics}\n${nextSegmentLyrics}` : nextSegmentLyrics,
-      );
-    }
+    withSuppressedSubtitleHistory(() => {
+      const nextSegmentLyrics = subtitleStore.getBySourceId(nextSegment.id)?.[0]?.content;
+      if (nextSegmentLyrics) {
+        const currentSegmentLyrics = subtitleStore.getBySourceId(currentSegment.id)?.[0]?.content;
+        subtitleStore.setForSegment(
+          currentSegment.id,
+          currentSegmentLyrics ? `${currentSegmentLyrics}\n${nextSegmentLyrics}` : nextSegmentLyrics,
+        );
+      }
+
+      // Remove the merged segment's subtitle link; its text is now part of the current segment.
+      subtitleStore.removeBySourceId(nextSegment.id);
+    });
 
     // 删除后一个片段
     rawCuts.value.splice(currentIndex + 1, 1);
@@ -671,8 +718,8 @@ export const useSegmentStore = defineStore("segment", () => {
     index.value = 0; // 清空时初始化 index
     selectCutId.value = null; // 重置选中状态
 
-    // 清空所有字幕
-    subtitleStore.clear();
+    // 清空所有字幕 as part of the same segment history operation.
+    withSuppressedSubtitleHistory(() => subtitleStore.clear());
 
     recordHistory();
     emit("clear");
@@ -699,6 +746,7 @@ export const useSegmentStore = defineStore("segment", () => {
     duration,
     rawCuts,
     addSegment,
+    addSegments,
     insertSegmentAfter,
     removeSegment,
     updateSegment,

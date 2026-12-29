@@ -34,6 +34,12 @@ export interface SubtitleItem {
 
 export const useSubtitles = defineStore("subtitles", () => {
   const items = ref<SubtitleItem[]>([]);
+  const changeListeners = new Set<() => void>();
+  const notifyChange = () => changeListeners.forEach((listener) => listener());
+  const onChange = (listener: () => void) => {
+    changeListeners.add(listener);
+    return () => changeListeners.delete(listener);
+  };
 
   // ==================== 查询方法 ====================
 
@@ -69,6 +75,7 @@ export const useSubtitles = defineStore("subtitles", () => {
       ...subtitle,
     };
     items.value.push(newItem);
+    notifyChange();
     return newItem;
   };
 
@@ -79,6 +86,7 @@ export const useSubtitles = defineStore("subtitles", () => {
     const item = getById(id);
     if (item) {
       item.content = content;
+      notifyChange();
     }
   };
 
@@ -86,29 +94,55 @@ export const useSubtitles = defineStore("subtitles", () => {
    * 删除指定字幕
    */
   const remove = (id: string) => {
-    items.value = items.value.filter((s) => s.id !== id);
+    const nextItems = items.value.filter((s) => s.id !== id);
+    if (nextItems.length !== items.value.length) {
+      items.value = nextItems;
+      notifyChange();
+    }
   };
 
   /**
    * 删除指定 segment 的所有字幕
    */
   const removeBySourceId = (sourceId: string) => {
-    items.value = items.value.filter((s) => s.sourceId !== sourceId);
+    const nextItems = items.value.filter((s) => s.sourceId !== sourceId);
+    if (nextItems.length !== items.value.length) {
+      items.value = nextItems;
+      notifyChange();
+    }
+  };
+
+  /**
+   * Replace all subtitles while preserving IDs for history restoration.
+   */
+  const replaceAll = (subtitles: Array<{ id?: string; sourceId: string | null; content: string }>) => {
+    items.value = subtitles.map((subtitle) => ({
+      id: subtitle.id ?? uuid(),
+      sourceId: subtitle.sourceId,
+      content: subtitle.content,
+    }));
+    notifyChange();
   };
 
   /**
    * 清空所有字幕
    */
   const clear = () => {
-    items.value = [];
+    if (items.value.length > 0) {
+      items.value = [];
+      notifyChange();
+    }
   };
 
   /**
    * 为指定 segment 设置字幕（会先删除该 segment 的所有现有字幕）
    */
   const setForSegment = (segmentId: string, content: string) => {
-    removeBySourceId(segmentId);
-    return add({ sourceId: segmentId, content });
+    items.value = items.value.filter((item) => item.sourceId !== segmentId);
+    const newItem: SubtitleItem = { id: uuid(), sourceId: segmentId, content };
+    items.value.push(newItem);
+    notifyChange();
+    return newItem;
   };
 
   /**
@@ -117,7 +151,10 @@ export const useSubtitles = defineStore("subtitles", () => {
   const setGlobal = (content: string) => {
     // 删除所有全局字幕
     items.value = items.value.filter((s) => s.sourceId !== null);
-    return add({ sourceId: null, content });
+    const newItem: SubtitleItem = { id: uuid(), sourceId: null, content };
+    items.value.push(newItem);
+    notifyChange();
+    return newItem;
   };
 
   // ==================== 字幕合并逻辑 ====================
@@ -186,6 +223,7 @@ export const useSubtitles = defineStore("subtitles", () => {
 
   return {
     items,
+    onChange,
     // 查询
     getGlobal,
     getBySourceId,
@@ -196,6 +234,7 @@ export const useSubtitles = defineStore("subtitles", () => {
     remove,
     removeBySourceId,
     clear,
+    replaceAll,
     // 便捷方法
     setForSegment,
     setGlobal,

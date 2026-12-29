@@ -252,6 +252,71 @@ router.post("/readLLC", async (ctx) => {
   }
   ctx.body = content;
 });
+router.post("/readJson", async (ctx) => {
+  const body = ctx.request.body;
+  const filepath =
+    body && typeof body === "object" ? (body as { filepath?: unknown }).filepath : undefined;
+  if (typeof filepath !== "string" || !filepath.toLowerCase().endsWith(".json")) {
+    ctx.status = 400;
+    ctx.body = "仅允许读取 JSON 文件";
+    return;
+  }
+
+  const maxBytes = 20 * 1024 * 1024;
+  let fileHandle: Awaited<ReturnType<typeof fs.promises.open>>;
+  try {
+    fileHandle = await fs.promises.open(filepath, "r");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      ctx.status = 400;
+      ctx.body = "文件不存在";
+      return;
+    }
+    throw error;
+  }
+
+  try {
+    const stat = await fileHandle.stat();
+    if (!stat.isFile()) {
+      ctx.status = 400;
+      ctx.body = "目标不是文件";
+      return;
+    }
+    if (stat.size > maxBytes) {
+      ctx.status = 413;
+      ctx.body = "JSON 文件过大（上限 20 MB）";
+      return;
+    }
+
+    // Allocate from the opened handle's size, plus one byte to detect growth
+    // after stat(). This keeps small JSON imports from reserving the full limit.
+    const buffer = Buffer.allocUnsafe(stat.size + 1);
+    let bytesRead = 0;
+    while (bytesRead < buffer.length) {
+      const result = await fileHandle.read(
+        buffer,
+        bytesRead,
+        buffer.length - bytesRead,
+        bytesRead,
+      );
+      if (result.bytesRead === 0) break;
+      bytesRead += result.bytesRead;
+    }
+    if (bytesRead > maxBytes) {
+      ctx.status = 413;
+      ctx.body = "JSON 文件过大（上限 20 MB）";
+      return;
+    }
+    if (bytesRead !== stat.size) {
+      ctx.status = 409;
+      ctx.body = "读取期间文件发生变化，请重新选择文件";
+      return;
+    }
+    ctx.body = buffer.toString("utf-8", 0, bytesRead);
+  } finally {
+    await fileHandle.close();
+  }
+});
 router.post("/writeLLC", async (ctx) => {
   const { filepath, content } = ctx.request.body as {
     filepath: string;

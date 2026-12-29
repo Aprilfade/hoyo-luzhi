@@ -160,6 +160,10 @@ import { useKeyboardShortcuts } from "./composables/useKeyboardShortcuts";
 
 import type { DanmuConfig } from "@biliLive-tools/types";
 import type { Segment } from "@renderer/stores";
+import {
+  excludeExistingBilibiliChapters,
+  parseBilibiliUserscriptChapters,
+} from "./importers/bilibiliUserscriptChapters";
 
 const clientOptions = useStorage("cut-hotprogress", {
   showSetting: true,
@@ -240,6 +244,7 @@ const videoVCutOptions = toReactive(
 const projectMenuItems = computed(() => {
   const list = [
     { label: "导入项目文件", key: "importProject" },
+    { label: "导入 B 站油猴章节 JSON（追加）", key: "importUserscriptChapters" },
     { label: "加载弹幕", key: "importDanmu" },
     { label: "加载字幕", key: "importGlobalSubtitle" },
     ...projectMenuOptions.value,
@@ -455,10 +460,67 @@ const handleProjectMenuClick = async (key?: string | number) => {
     openSubWindow();
   } else if (key === "importProject") {
     await selectLoadFile(["llc"]);
+  } else if (key === "importUserscriptChapters") {
+    await importUserscriptChapters();
   } else if (key === "openQuickSongCut") {
     openWaveformAnalyzerDialog();
   } else {
     handleProjectAction(key);
+  }
+};
+
+/**
+ * 导入 Bilibili 投稿与视频章节导出脚本生成的 JSON。
+ * 采用追加方式，不替换当前切片项目，避免误覆盖用户已有内容。
+ */
+const importUserscriptChapters = async () => {
+  if (!files.value.originVideoPath || !videoDuration.value) {
+    notice.error({ title: "请先加载并等待视频时长识别完成", duration: 2500 });
+    return;
+  }
+
+  const sourceVideoPath = files.value.originVideoPath;
+  const sourcePlayerKey = playerKey.value;
+  const sourceVideoDuration = videoDuration.value;
+  const isSourceVideoCurrent = () =>
+    files.value.originVideoPath === sourceVideoPath && playerKey.value === sourcePlayerKey;
+  const selectedFiles = await showFileDialog({ extensions: ["json"] });
+  if (!selectedFiles?.length || !isSourceVideoCurrent()) return;
+
+  try {
+    const content = await commonApi.readJsonFile(selectedFiles[0]);
+    if (!isSourceVideoCurrent()) return;
+
+    const imported = parseBilibiliUserscriptChapters(content, sourceVideoDuration);
+    const filtered = excludeExistingBilibiliChapters(imported.chapters, segmentStore.rawCuts);
+    if (filtered.chapters.length === 0) {
+      notice.info({
+        title: "没有新增章节",
+        content: `文件中的 ${imported.chapters.length} 个章节均已存在，未修改当前切片。`,
+        duration: 3000,
+      });
+      return;
+    }
+
+    const duplicateHint = filtered.duplicateCount
+      ? `\n已跳过 ${filtered.duplicateCount} 个重复章节。`
+      : "";
+    const [confirmed] = await confirm.warning({
+      content: `识别到《${imported.title || imported.bvid}》P${imported.pageNo ?? "?"}（BV：${imported.bvid}，CID：${imported.cid}）的 ${imported.chapters.length} 个章节。\n本次将新增 ${filtered.chapters.length} 个章节。${duplicateHint}\n\n请确认当前加载的视频与上述 BV/CID 对应。现有的 ${segmentStore.rawCuts.length} 个片段会保留；本次导入作为一次撤销操作。`,
+    });
+    if (!confirmed || !isSourceVideoCurrent()) return;
+
+    segmentStore.addSegments(filtered.chapters);
+    notice.success({
+      title: `已追加 ${filtered.chapters.length} 个章节` + (filtered.duplicateCount ? `，跳过重复 ${filtered.duplicateCount} 个` : ""),
+      duration: 3000,
+    });
+  } catch (error) {
+    notice.error({
+      title: "油猴章节导入失败",
+      content: (error as Error).message,
+      duration: 4000,
+    });
   }
 };
 

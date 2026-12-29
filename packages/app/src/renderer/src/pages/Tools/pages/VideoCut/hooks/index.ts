@@ -4,6 +4,7 @@ import { useAppConfig, useSegmentStore, useSubtitles } from "@renderer/stores";
 import { storeToRefs } from "pinia";
 import { showSaveDialog } from "@renderer/utils/fileSystem";
 import { commonApi } from "@renderer/apis";
+import { restoreProjectSubtitles, serializeProjectSubtitles, validateProjectData } from "./projectSubtitleMapping";
 
 /**
  * 项目管理 Hook
@@ -40,38 +41,18 @@ export function useProjectManager(
   const loadProjectFile = async (filePath: string) => {
     const project = files.value;
     try {
-      const projectData = await readProjectFile(filePath);
+      const projectData = validateProjectData(await readProjectFile(filePath));
       if (files.value !== project) return;
 
-      // 更新项目路径
-      projectFilePath.value = filePath;
-
-      // 初始化切片数据
-      const segments = projectData.cutSegments.map((item: any) => ({
+      // Validate the complete payload before mutating the currently open project.
+      const segments = projectData.cutSegments.map((item) => ({
         ...item,
         checked: true,
       }));
-      segmentStore.init(segments);
 
-      // 加载字幕数据（如果有）
-      subtitleStore.clear();
-      if (projectData.subtitles && Array.isArray(projectData.subtitles)) {
-        projectData.subtitles.forEach((subtitle: any) => {
-          const segment = segmentStore.cuts[subtitle.index];
-          if (segment) {
-            subtitleStore.add({
-              sourceId: segment.id,
-              content: subtitle.content,
-            });
-          } else {
-            // 如果没有对应的 segment，作为全局字幕添加
-            subtitleStore.add({
-              sourceId: null,
-              content: subtitle.content,
-            });
-          }
-        });
-      }
+      // Commit segments and their subtitle links as one history baseline.
+      segmentStore.init(segments, (loadedSegments) => restoreProjectSubtitles(projectData.subtitles, loadedSegments));
+      projectFilePath.value = filePath;
     } catch (error) {
       notice.error({
         title: "项目文件解析失败，请确认文件有效",
@@ -142,13 +123,7 @@ export function useProjectManager(
     const projectData = {
       version: 1,
       mediaFileName: window.path.basename(mediaFileName),
-      subtitles: subtitleStore.items.map(({ sourceId, content }) => {
-        const segmentIndex = segmentStore.cuts.findIndex((segment) => segment.id === sourceId);
-        return {
-          index: segmentIndex >= 0 ? segmentIndex : null,
-          content,
-        };
-      }),
+      subtitles: serializeProjectSubtitles(subtitleStore.items, segmentStore.cuts),
       cutSegments: rawCuts.value.map(({ start, end, name, tags }) => ({
         start,
         end,
